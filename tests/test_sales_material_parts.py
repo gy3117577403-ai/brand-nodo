@@ -9,6 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 import price_library
+import sales_assembly
 import sales_freight
 import sales_material_parts as parts
 import sales_supplies
@@ -123,6 +124,24 @@ class MaterialPartsTests(unittest.TestCase):
         self.db.execute("UPDATE price_catalog SET kind='auxiliary' WHERE id=?", (A4,))
         self.assertEqual(parts.calculate(self.db, "nodo", fields, sheet=sheet), [])
 
+    def test_pre_tree_handoff_keeps_distinct_installations_and_parent_charges(self):
+        item = sales_supplies.current_catalog(self.db, "nodo")[A4]
+        child = {k: item[k] for k in ("id", "name", "code", "unit", "specification")}
+        spec = dict(model="AE-101", hinge="left", width=1000, height=1800, depth=600)
+        sheet = dict(spec=spec, units=2, rows=[])
+        for parent, count, charged in (("covered", 1, False), ("left", 2, True), ("right", 1, True)):
+            sheet["rows"].append(dict(id=parent, path=parent, depth=0, source="标配", kind="auxiliary",
+                                      mode="children" if charged else "self", charged=True, perUnit=1, quantity=2))
+            sheet["rows"].append(dict(child, path=parent+"/"+A4, depth=1, source="子件", kind="auxiliary",
+                                      modelVersion=item["version"], charged=charged, perUnit=count, quantity=count*2))
+        snapshot = dict(standard=sales_assembly.rows_for_display(sheet, set()))
+        fields = dict(model="AE_SINGLE", salesAssembly=snapshot)
+        self.assertTrue(sales_supplies.matches_archive(sheet, fields, [], spec, 2))
+        before = json.dumps([sheet, fields])
+        part, = parts.calculate(self.db, "nodo", fields, sheet=sheet)
+        self.assertEqual((part["quantity"], part["amount"]), (3, 20.37))
+        self.assertEqual(json.dumps([sheet, fields]), before)
+
     def test_each_id_once_per_cabinet_ignores_purchase_and_client_prices(self):
         standard = dict(id=A4, kind="accessory", perUnit=2, total=8, unit="件", name="A4 资料盒")
         purchased = dict(id="auxiliary-1", kind="auxiliary", perUnit=10)
@@ -214,10 +233,12 @@ class MaterialPartsTests(unittest.TestCase):
         self.assertEqual(self.row(A4)["amount"], 6.79)
         rate["price"] = 999
         self.save()
+        revision, = self.db.execute("SELECT revision FROM price_catalog "
+                                    "WHERE kind='sheet' AND json_extract(metadata,'$.code')='SECC'").fetchone()
         self.db.execute("UPDATE price_catalog SET price=?, revision=revision+1 "
                         "WHERE kind='sheet' AND json_extract(metadata,'$.code')='SECC'", (price * 2,))
         changed = self.row(A4)
-        self.assertEqual((changed["amount"], changed["priceRevision"]), (13.58, 2))
+        self.assertEqual((changed["amount"], changed["priceRevision"]), (13.58, revision + 1))
         self.db.execute("UPDATE price_catalog SET archived=1 WHERE kind='sheet'")
         self.missing(self.row(A4), "单价")
         self.library["materials"].append(rate)

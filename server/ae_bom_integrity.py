@@ -6,6 +6,36 @@ import re
 IN_HOUSE = frozenset(("自制", "自制件"))
 BUNDLED = frozenset(("紧固件", "配套", "配套件"))
 BOUGHT = BUNDLED.union(("采购", "采购件"))
+# Only these inner-leaf positions have their own price. Their linked hardware
+# stays in the physical bill even when it is included in the parent price.
+INNER_PRICED = frozenset(("lock", "upper", "lower", "brace", "strip", "lift"))
+
+
+def has_assembly_owner(sheet, row, strips):
+    """Only a real outer-door seat can replace an explicit engineering selection."""
+    role = row.get("assemblyRole")
+    if role == "strip":
+        return bool(strips)
+    if role not in ("stay", "lift", "sensor", "lamp"):
+        return bool(role)  # Legacy kit roles are owned by their original plan.
+    controls = (sheet.get("structurePlan") or {}).get("controls") or {}
+    rule = sheet.get(role + "Rule") or {}
+    names = {row.get("assemblyKit")}
+    if row.get("code") and rule.get("code") == row["code"]:
+        names.add(rule.get("name"))
+    names.difference_update((None, ""))
+    return any((kit.get("perUnit") or 0) > 0 and (
+        (row.get("code") and kit.get("code") == row["code"]) or
+        (not kit.get("code") and kit.get("name") in names))
+        for kit in controls.get("kits") or ())
+
+
+def inner_kit_spec(kit):
+    """Use the installed leaf's own length even when its SKU matches an outer part."""
+    size = kit.get("specification") or ""
+    if kit.get("length"):
+        return " · ".join(filter(None, (size, f'装配长度 {kit["length"]:g} mm')))
+    return size
 
 
 def catalog_kits():
@@ -35,6 +65,8 @@ def annotate_kits(rows, catalog, warn):
                 role = kit["members"][row["code"]]
                 if row.get("rodSide") in ("top", "bottom"):
                     role = "上锁杆" if row["rodSide"] == "top" else "下锁杆"
+                if parent == "kit/innerDoor":
+                    role = "内门" + role
                 row.update(kitKey=key if parent == "item" else key + "/" + parent,
                            kitName=kit["name"], kitCount=count, kitUnit="套", kitRole=role)
                 row["name"] = role

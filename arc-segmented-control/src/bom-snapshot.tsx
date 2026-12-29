@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { mountedBomSheet } from "./assembly-kits";
 import { Box, ChevronRight, ListTree } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -25,7 +26,9 @@ export function BomSnapshot({sheet,compact,label,history,preview,modelRevision,c
   const [view3d,view]=useState(assembly);
   const [error,setError]=useState("");
   const source=useRef<HTMLButtonElement>(null);
-  const row=selected??sheet;
+  const snapshot=selected??sheet;
+  const row=useMemo(()=>open&&engineering&&snapshot?mountedBomSheet(snapshot):snapshot,
+    [open,engineering,snapshot]);
   const s=row?.spec;
   async function show(){
     if(busy)return;

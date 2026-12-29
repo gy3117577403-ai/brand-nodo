@@ -3,6 +3,7 @@
 import numpy as np
 from shapely import MultiLineString, Polygon, area, get_parts, polygons, union_all
 
+from ae_delivery import lock_hole_ids
 from ae_delivery_paper import project
 from ae_sheet_marks import label_width, number
 
@@ -165,7 +166,7 @@ def _leaf(g, ctx):
     # the placement even when the project explicitly has no lock opening.
     u, _, v = ctx.parts["lock"][0]["point"]
     g.cross(x(u), y(v), 5, 7)
-    lock_note = "B  门锁中心" if ctx.schema["lockPlan"][0].get("holes") else "B  门锁中心（仅定位）"
+    lock_note = "B  门锁中心" if lock_hole_ids(ctx.schema["lockPlan"][0]) else "B  门锁中心（仅定位）"
     _callout(g, (x(u), y(v)), (side(16), 89), lock_note)
 
     # Measure from the finished door edges, not the cabinet edges.

@@ -6,7 +6,7 @@ current assembly rules and historical spreadsheets have no role in these forms.
 from collections import defaultdict
 import re
 
-from ae_bom_integrity import BOUGHT, BUNDLED, IN_HOUSE
+from ae_bom_integrity import BOUGHT, BUNDLED, IN_HOUSE, has_assembly_owner, inner_kit_spec
 from ae_delivery import collect_kits, confirmed_mass, fingerprint, group_key, native_measure, parameter
 
 
@@ -110,6 +110,7 @@ def fallback(payload, mesh, issues):
     issues.append("本版暂无出图清单，已按归档三维和工程选料生成，请核对装配和供货范围。")
     seen, codes = set(), {r["code"] for r in rows if r["code"] and r["part"] != "stud"}
     managed = set()
+    strips = any(r["part"] == "strip" for r in rows)
     for key in ("rows", "assembly", "standardParts"):
         source = sheet if key == "rows" else payload
         for item in source.get(key) or []:
@@ -126,7 +127,9 @@ def fallback(payload, mesh, issues):
             if item.get("assemblyRole"):
                 if code:
                     managed.add(code)
-                continue  # Counted through CAD or the linked kit below.
+                if has_assembly_owner(sheet, item, strips):
+                    continue
+                issues.append(item["name"] + "未找到对应装配，暂按本版选料核对。")
             if code:
                 codes.add(code)
             if not path:
@@ -159,15 +162,18 @@ def fallback(payload, mesh, issues):
             code = text(kit.get("code"))
             for rule in ("liftRule", "stayRule"):
                 record = sheet.get(rule) or {}
-                if name == record.get("name"):
+                if key == "controls" and name == record.get("name") and record.get("code"):
                     code = text(record.get("code"))
-            if code in codes:
+            # The inner leaf has its own seats, including locks and hinges
+            # with the same article numbers as the outer leaf.
+            if key != "innerDoor" and code in codes:
                 issues.append(name + "已列入选料，请核对配套范围。")
                 continue
             unit = "件" if key == "controls" and name == (sheet.get("stayRule") or {}).get("name") else kit.get("unit")
-            signature = (key, name, code, kit.get("specification"), unit)
+            spec = inner_kit_spec(kit) if key == "innerDoor" else kit.get("specification")
+            signature = (key, name, code, spec, unit)
             row = kits.setdefault(signature, dict(
-                key=f"kit/{key}/{name}", kind="配套", name=name, code=code, spec=kit.get("specification"),
+                key=f"kit/{key}/{name}", kind="配套", name=name, code=code, spec=spec,
                 unit=unit, per=0, source="联动"))
             row["per"] = row["per"] + count if count and row["per"] is not None else None
     # Different lengths or units under one kit name cannot share an edit key.

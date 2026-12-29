@@ -4,6 +4,7 @@ import numpy as np
 from shapely import LineString, Point, box, get_parts, polygons, union_all
 from shapely.affinity import affine_transform
 
+from ae_delivery import lock_hole_ids
 from ae_sheet_marks import number
 
 
@@ -249,9 +250,10 @@ def lock_view(g, ctx):
     door = ctx.parts["door"][0]
     panel = _section(door, lo[1]+door["solids"][0]["thickness"]/2, (0, 2, 1))
     solid = panel.covers(Point(x, z))
-    if solid and not plan["holes"]:
+    associated = lock_hole_ids(plan)
+    if solid and not associated:
         status = "仅定位，门板未开锁孔。开孔与固定方式待核。"
-    elif not solid and plan["holes"]:
+    elif not solid and associated:
         status = "锁孔见本版门板图。固定方式待核。"
     else:
         status = "锁孔与定位不符，孔位及固定方式待核。"

@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
+from ae_bom_integrity import INNER_PRICED
 import material_standards
 import price_library
 import sales_lock_prices
@@ -38,7 +39,7 @@ def snapshot(db, company, sheet):
     result = []
     for part in parts:
         # Hinges are included in the inner leaf. Guides and fasteners accompany the main article.
-        charge = part["kind"] in ("lock", "upper", "lower", "brace", "strip", "lift")
+        charge = part["kind"] in INNER_PRICED
         row = {k: part[k] for k in ("kind", "name", "code", "unit", "perUnit", "lengthMm", "modelCode",
                                      "modelVersion", "specification") if part[k] is not None}
         row.update(charged=charge, pending=charge, saleCents=None)

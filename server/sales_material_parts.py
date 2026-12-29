@@ -303,7 +303,11 @@ def _configured_parts(sheet):
 def _current_parts(db, company, fields, companions, sheet):
     """Resolve ownership by stable catalogue ID, without changing a saved selection or sale."""
     picks = {}
-    if sheet and "configuration" in sheet:
+    # Archived BOMs can predate configuration trees but still specify which
+    # paths are billed. The flat sales snapshot drops both path and charge mode.
+    rows = (sheet or {}).get("rows", ())
+    explicit_paths = rows and all(r.get("path") and "charged" in r for r in rows)
+    if sheet and ("configuration" in sheet or explicit_paths):
         companions = [*_configured_parts(sheet), *companions]
     else:
         for pick in (fields.get("salesAssembly") or {}).get("standard", []):

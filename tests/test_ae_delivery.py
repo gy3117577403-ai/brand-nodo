@@ -10,6 +10,8 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from ae_delivery import build_bill, attach_measurements
+from ae_bom_integrity import catalog_kits
+import ae_inner_door as inner
 from ae_delivery_cad import reference_placements
 from ae_delivery_excel import costing, exports, mass_values, workbook
 import engineering_drawings as drawings
@@ -42,6 +44,113 @@ def cells(data):
 
 
 class DeliveryTest(unittest.TestCase):
+    def test_reused_and_new_lock_cuts_follow_the_correct_leaf_and_position_export(self):
+        for model, face, doors in (("AE-101", "door", 1), ("AE-202", "door_right", 2)):
+            for fresh, reused, pending, outside, expected in (
+                ([], ["H1"], False, False, "沿用原孔 H1"),
+                (["H9"], ["H1"], False, False, "开孔 H9 · 沿用原孔 H1"),
+                ([], ["H1"], True, False, "沿用原孔 H1 · 锁扣待核"),
+                ([], ["H1"], False, True, "沿用原孔 H1 · 锁孔与定位待核"),
+                ([], [], False, False, "仅定位 · 未开锁孔"),
+            ):
+                with self.subTest(model=model, expected=expected):
+                    request, mesh, scene = fixture()
+                    sheet = request["materialBom"]
+                    sheet["spec"].update(model=model, doors=doors)
+                    sheet["rows"][0].update(name="门锁", kind="auxiliary", code="30104000002",
+                                            perUnit=1, quantity=3)
+                    scene["placements"] = [dict(scene["placements"][0], type="lock")]
+                    sheet["lockPlan"] = [dict(id="sample/0", face=face, holes=[dict(id=i) for i in fresh],
+                                              reused=reused, check=pending, confirmed=False)]
+                    panel = dict(id=face, name="门板", code=face, vertices=[[0, 0, 0]],
+                                 bounds=[[0, 0, 0], [400, 16, 560]],
+                                 holes=[dict(id="H1", cutStatus="outside" if outside else "cut"), dict(id="H9")])
+                    mesh["parts"].append(panel)
+                    if doors == 2:
+                        # An opening on the passive leaf cannot validate the active leaf.
+                        mesh["parts"].append(dict(panel, id="door", code="door", holes=[dict(id="H1")]))
+                    bill = build_bill(request, mesh, scene)
+                    row = bill["rows"][-1]
+                    self.assertEqual(row["points"][0]["mode"], expected)
+                    self.assertEqual(bool(bill["issues"]), outside or pending or not reused)
+                    positions = dict(exports(bill))["positions"]
+                    self.assertEqual(cells(positions)[-1][7], expected)
+
+    def test_inner_and_outer_lock_rods_remain_two_physical_sets_in_excel(self):
+        spec = dict(model="AE-101", doors=1, hinge="left", width=1000, height=1800, depth=600)
+        def part(ident, code, **kwargs):
+            return dict(id=ident, path=ident, name=ident, code=code, kind="auxiliary", unit="根",
+                        perUnit=1, quantity=3, depth=0, source="选配", **kwargs)
+
+        leaf = [part(k, code) for k, code in inner.CODES.items()]
+        settings = dict(inner.DEFAULT, equipment=dict(lock="MS821", hinges=True, foam=True))
+        door = inner.arrange(leaf, spec, settings, {}, 1.5, [], {}, dict(inner.P, **inner.P["postRule"]))
+        self.assertTrue(door["complete"])
+        # Hinge post and leaf mirror the same hardware. Only the kit summary owns it.
+        external = [part("top", "30199000155", rod=dict(side="top", length=920)),
+                    part("bottom", "30199000156", rod=dict(side="bottom", length=890))]
+        sheet = dict(spec=spec, units=3, revision=4, rows=[*leaf, *external], fixingPlan=dict(innerDoor=door))
+        request = dict(materialBom=sheet, parameters=dict(revision="V02"), bomKits=catalog_kits())
+        bill = build_bill(request, dict(parts=[]), dict(issues=[], placements=[]))
+        codes = {"30199000155", "30199000156"}
+        rods = [r for r in bill["rows"] if r["code"] in codes]
+        self.assertEqual([r["name"] for r in rods], ["上锁杆", "下锁杆", "内门上锁杆", "内门下锁杆"])
+        self.assertEqual([r["kitKey"] for r in rods], ["kit:ae:rods"]*2 + ["kit:ae:rods/kit/innerDoor"]*2)
+        self.assertTrue(all(r["kitCount"] == 1 and r.get("charge") is not False for r in rods))
+        self.assertEqual([r["spec"] for r in rods[2:]], ["装配长度 888.5 mm", "装配长度 858.5 mm"])
+        files = dict(exports(bill))
+        files["costing"] = costing(bill)
+        for alias in ("engineering", "purchase", "costing"):
+            values = cells(files[alias])
+            actual = [r for r in values if r[2] in codes]
+            self.assertEqual([r[1] for r in actual], [r["name"] for r in rods])
+            self.assertTrue(all("配套锁杆 · 每台 1 套内分件" in str(r) for r in actual))
+            self.assertEqual([r[1] for r in values if r[2] == "30104000002"], ["内门 MS821 大锁"])
+            self.assertNotIn("配套锁杆", [r[1] for r in values])
+            column = 7 if alias == "costing" else 6
+            self.assertEqual([float(r[column]) for r in actual], [3]*4)
+        methods = {r[1]: r[9] for r in cells(files["costing"])}
+        for name in ("内门静铰链", "内门锁杆导向块", "内门 PU 发泡密封条"):
+            self.assertEqual(methods[name], "不重复计价")
+
+    def test_inner_hinge_cannot_supply_or_invalidate_outer_hinge_count(self):
+        rule = dict(fixedCode="30209000001", pinDiameter=5, pinLength=60)
+        hinge = dict(id="hinge", name="外门铰链", kind="auxiliary", code=rule["fixedCode"], path="hinge",
+                     perUnit=2, quantity=2, depth=0, source="标配", unit="件")
+        inside = dict(kind="hinge", name="内门静铰链", code=rule["fixedCode"], perUnit=2, unit="件")
+        joint = dict(rule=rule, length=25, manual=False, endGap=1)
+        plan = dict(joint=joint, count=2, levels=[60, 510], axis=dict(front=8, edge=9))
+        spec = dict(model="AE-101", doors=1, hinge="left", width=400, height=570, depth=250)
+        sheet = dict(spec=spec, units=1, revision=1, rows=[hinge], hingePlan=plan,
+                     fixingPlan=dict(innerDoor=dict(kits=[inside])))
+        request = dict(materialBom=sheet, parameters=dict(revision="V01"))
+        mesh = dict(parts=[dict(id=f"hinge_{i}", name="动铰链管", bounds=[[0,0,z],[8,8,z+25]])
+                           for i, z in enumerate(plan["levels"])])
+        scene = dict(issues=[], placements=[dict(id=f"pin/{i}", item="@hinge-pin", point=[9,8,z], side="左门")
+                                           for i, z in enumerate(plan["levels"])])
+        rows = build_bill(request, mesh, scene)["rows"]
+        self.assertEqual([(r["name"], r["per"]) for r in rows if r["code"] == rule["fixedCode"]],
+                         [("外门铰链", 2), ("内门静铰链", 2)])
+        sheet["rows"] = []
+        with self.assertRaisesRegex(ValueError, "动静铰链"):
+            build_bill(request, mesh, scene)
+
+    def test_unmatched_control_preserves_one_unconfirmed_selection(self):
+        for role in ("strip", "sensor", "lift", "lamp", "stay"):
+            for rule in (False, True) if role == "stay" else (False,):
+                with self.subTest(role=role, rule=rule):
+                    request, mesh, scene = fixture()
+                    sheet = request["materialBom"]
+                    row = sheet["rows"][0]
+                    row.update(assemblyRole=role, code="2519.000" if role == "stay" else role, charged=False)
+                    if rule:
+                        sheet["stayRule"] = dict(name="门限位器", code=row["code"])
+                    scene["placements"] = []
+                    bill = build_bill(request, mesh, scene)
+                    item, = [r for r in bill["rows"] if r.get("item") == row["id"]]
+                    self.assertEqual((item["per"], item["total"], item["charge"]), (2, 6, False))
+                    self.assertTrue(any("按本版选料核对" in issue["text"] for issue in bill["issues"]))
+
     def test_only_marked_side_filters_stay_on_body_in_open_door_projection(self):
         vent = dict(face="right", model=2, kit="pair")
         config = dict(vents=[vent, dict(vent, filterRow="top"), dict(vent, face="left", filterRow="bottom")])

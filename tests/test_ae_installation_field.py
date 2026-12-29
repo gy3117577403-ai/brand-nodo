@@ -17,6 +17,7 @@ from ae_installation import _leader
 from ae_installation_field import FieldAssembly, _rear_note, _requirements, _spec
 from ae_installation_fittings import _earth, _plate
 from ae_installation_joint import _lock
+from ae_installation_register import _hint
 from ae_installation_views import _Elevation
 from ae_sheet_marks import Paper
 
@@ -118,3 +119,20 @@ class FieldPaperTests(unittest.TestCase):
         with patch("ae_installation_joint._section", side_effect=[box(378, 20, 400, 22), box(3, 4, 397, 566)]):
             _lock(self.g, ctx)
         self.assertIn("锁孔与定位不符", self.text())
+        ctx.schema["lockPlan"][0].update(holes=[], reused=["H1"])
+        for cut in (True, False):
+            self.g.items.clear()
+            panel = box(3, 4, 397, 566)
+            if cut:
+                panel = panel.difference(box(330, 298, 344, 312))
+            with patch("ae_installation_joint._section", side_effect=[box(378, 20, 400, 22), panel]):
+                _lock(self.g, ctx)
+            self.assertIn("锁孔见本版门板图" if cut else "锁孔与定位不符", self.text())
+            self.assertNotIn("未开锁孔", self.text())
+
+    def test_register_checks_each_lock_on_the_leaf(self):
+        def hint(*modes):
+            return _hint(dict(points=[dict(mode=m) for m in modes]), "lock")
+        self.assertEqual(hint("沿用原孔 H1", "开孔 H2"), "锁孔见门板图")
+        self.assertEqual(hint("沿用原孔 H1", "仅定位 · 未开锁孔"), "分处核对定位表")
+        self.assertEqual(hint("沿用原孔 H1 · 锁孔与定位待核"), "锁孔及锁扣待核")

@@ -1,6 +1,6 @@
 """AE revision bill. One quantity owner per item; render geometry never determines demand."""
 from collections import defaultdict
-from ae_bom_integrity import annotate_kits, bind_stay
+from ae_bom_integrity import INNER_PRICED, annotate_kits, bind_stay, has_assembly_owner, inner_kit_spec
 import hashlib
 import math
 import re
@@ -41,16 +41,34 @@ def collect_kits(sheet):
                 yield key, sub
 
 
-def equipment_mode(sheet, p):
+def lock_hole_ids(plan):
+    """A reused drawing cut belongs to the lock but is not machined again."""
+    return {h["id"] for h in plan.get("holes", ())} | set(plan.get("reused", ()))
+
+
+def equipment_mode(sheet, p, door_cuts=None):
     ident = p["item"]
     if p.get("mount"):
         return "简化占位 · 待核" if p.get("placeholder") else "仅定位 · "+{
             "axis":"同轴", "through":"穿板", "pair":"两点连接", "fixed":"板面固定"}[p["mode"]]
     if p["type"] == "lock":
         group = next((g for g in sheet.get("lockPlan", []) if g["id"] == p["id"]), {})
-        if group.get("holes"):
-            return "开孔 " + "、".join(h["id"] for h in group["holes"])
-        return "仅定位 · 核对锁扣" if group.get("check") and not group.get("confirmed") else "仅定位 · 未开锁孔"
+        pending = group.get("check") and not group.get("confirmed")
+        ids = lock_hole_ids(group)
+        if not ids:
+            return "仅定位 · 核对锁扣" if pending else "仅定位 · 未开锁孔"
+        hints = []
+        reused = dict.fromkeys(group.get("reused", ()))
+        fresh = dict.fromkeys(h["id"] for h in group.get("holes", ()) if h["id"] not in reused)
+        if fresh:
+            hints.append("开孔 " + "、".join(fresh))
+        if reused:
+            hints.append("沿用原孔 " + "、".join(reused))
+        if group.get("issue") or (door_cuts and ids - door_cuts.get(group.get("face", "door"), set())):
+            hints.append("锁孔与定位待核")
+        if pending:
+            hints.append("锁扣待核")
+        return " · ".join(hints)
     if p["type"] in ("ring", "wall", "plate"):
         seat = p.get("seat") or {}
         return ("关联 " + seat["holeId"]) if seat.get("holeId") else (
@@ -145,10 +163,13 @@ def attach_measurements(rows, scene, mesh, qty, brace_profile=None):
                 row["unitKg"] = first["kg"]
 
 
-def bill_instances(rows, placements):
-    for row in rows:
-        if row.get("assemblyRole"):
-            continue  # Counted by the door-strip CAD primitive or the linked controls kit.
+def bill_instances(sheet, placements, strips):
+    for row in sheet["rows"]:
+        # bind_stay can restore a selected stay even without a controls kit.
+        if row.get("assemblyRole") == "stay" and (sheet.get("stayRule") or {}).get("code") == row["code"]:
+            continue
+        if has_assembly_owner(sheet, row, strips):
+            continue  # Counted by the actual CAD primitive or linked controls kit.
         pieces = [] if row["depth"] else placements.pop(row["id"], [])
         variants = row.get("coverSizes")
         if not variants:
@@ -282,7 +303,10 @@ def build_bill(request, mesh, scene):
     for p in scene["placements"]:
         placements[p["item"]].append(p)
     reasons = {c["item"]:c["reason"] for c in scene["issues"]}
-    for r, instances in bill_instances(sheet["rows"], placements):
+    door_cuts = {p["id"]: {h["id"] for h in p.get("holes", ()) if h.get("cutStatus") != "outside"}
+                 for p in mesh["parts"] if p["id"] in ("door", "door_right")}
+    strips = any(row.get("part") == "strip" for row in rows)
+    for r, instances in bill_instances(sheet, placements, strips):
         item, code = r["id"], r["code"]
         kind = "自制" if r["kind"]=="accessory" else "采购"
         note = []
@@ -322,7 +346,7 @@ def build_bill(request, mesh, scene):
         for p in instances:
             if p.get("edition") != r.get("mountEdition", {}).get("number"):
                 raise ValueError(r["name"]+"的三维装配与本版清单所用规则不同，请按本柜修订重新生成。")
-            mode = equipment_mode(sheet,p)
+            mode = equipment_mode(sheet, p, door_cuts)
             place(row,p,p["point"],p["side"],mode)
             if p.get("issue"):
                 warn(row,str(p["issue"]))
@@ -334,7 +358,9 @@ def build_bill(request, mesh, scene):
             if key==item or key.startswith(item+"/"):
                 place(row,part,[(a+b)/2 for a,b in zip(*part["bounds"])],"原定位","实体中心")
                 parts.pop(key)
-        if not r["depth"] and r.get("measure")=="piece" and len(row["points"])!=r["perUnit"]:
+        if r.get("assemblyRole"):
+            warn(row, "未匹配装配配置，按本版选料核对")
+        elif not r["depth"] and r.get("measure")=="piece" and len(row["points"])!=r["perUnit"]:
             warn(row,reasons.get(item,"装配实例数与选料不一致"))
     for part in parts.values():
         warn(None,part["name"]+" · 加工实体未匹配物料")
@@ -345,7 +371,6 @@ def build_bill(request, mesh, scene):
             warn(None,"待技术确认固定点或板面加工","holes")
         for kit in group.get("kits",[]):
             name,n = kit["name"],kit["perUnit"]
-            kit_code = kit.get("code", "") if key == "controls" else ""
             if key=="structurePlan" and name.startswith(("安装板种焊螺柱","接地种焊螺柱")):
                 owner = next((r for r in rows if r.get("part")=="stud" and name.startswith(r["name"])),None)
                 if not owner or owner["per"]!=n:
@@ -419,12 +444,24 @@ def build_bill(request, mesh, scene):
                 elif key == "controls" and stay and name==stay["name"]:
                     add(join,"采购件",name,stay["code"],"90°","",n,"件","手动","门板")
                 else:
-                    add(join,"配套",name,kit_code,"", "",n,unit,"联动","配套","规格及价格待核")
+                    # Inner leaf equipment also appears on its hinge post. The
+                    # kit list is the sole owner, independent of outer-door SKUs.
+                    inner = key == "innerDoor"
+                    code = kit.get("code", "") if inner or key == "controls" else ""
+                    size = inner_kit_spec(kit) if inner else ""
+                    included = (kit.get("charged") is False or kit.get("charge") is False
+                                or (inner and kit.get("kind") and kit["kind"] not in INNER_PRICED))
+                    row = add(join,"配套",name,code,size,"",n,unit,"联动","内门" if inner else "配套",
+                              "随主件" if included else "规格及价格待核")
+                    if included:
+                        row["charge"] = False
     if joint:
         pins = placements.pop("@hinge-pin", [])
         rule = joint["rule"]
         count = hp["count"]
-        fixed = sum(r["per"] for r in rows if r["code"] == rule["fixedCode"])
+        # The inner leaf may use the same SKU but has its own hardware and axis.
+        fixed = sum(r["per"] for r in rows if r["code"] == rule["fixedCode"]
+                    and r["key"].startswith("item/") and not r.get("depth"))
         tubes = sum(r["per"] for r in rows if r.get("part") == "tube")
         expected = sorted((round(x, 2), round(hp["axis"]["front"], 2), round(z, 2))
                           for z in hp["levels"] for x in (

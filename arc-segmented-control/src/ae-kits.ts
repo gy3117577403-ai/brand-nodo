@@ -23,6 +23,8 @@ for(const kit of aeKits)kit.codes.forEach((code,i)=>{
   aliases.set(normalize(legacy[kit.id][i]),kit.labels[i]);
 });
 export function aeKitPartName(code:string|undefined,name:string):string {
+  // An assembly can already have resolved the opposite end of a reversed drive.
+  if((name==="上锁杆"||name==="下锁杆")&&rods.some(slot=>slot.code===code?.trim()))return name;
   const label=code&&partLabels.get(code.trim());
   if(label)return label;
   if(!code||!code.trim())return aliases.get(normalize(name))??name;
@@ -35,6 +37,7 @@ export function aeMountedPartName(part:{code?:string;name:string;rod?:{side?:str
   if(part.rod?.side==="top"||part.rod?.side==="bottom")return part.rod.side==="top"?"上锁杆":"下锁杆";
   return aeKitPartName(part.code,part.name);
 }
+
 export function kitWords(code:string) {
   const kit=aeKits.find(v=>v.codes.includes(code));
   return kit?[kit.name,...kit.codes,...kit.labels,...legacy[kit.id]].join(" "):"";

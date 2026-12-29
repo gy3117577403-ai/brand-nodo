@@ -130,6 +130,37 @@ class ProductionSourcesTest(unittest.TestCase):
         self.assertEqual(("冷轧板", 1.2), (top["material"], top["thickness"]))
         self.assertTrue(result["issues"])
 
+    def test_inner_door_has_its_own_demand_even_with_the_same_outer_skus(self):
+        outer = [dict(id=code, path=code, code=code, name="外门" + code,
+                      perUnit=n, unit="件") for code, n in (("L", 1), ("H", 4), ("U", 1))]
+        inner = [dict(code=r["code"], name="内门" + r["code"], unit="件", perUnit=r["perUnit"])
+                 for r in outer]
+        inner[-1].update(length=888.5)
+        sheet = dict(rows=outer, fixingPlan=dict(innerDoor=dict(kits=inner)))
+        payload = dict(quantity=2, materialBom=sheet, assembly=outer, standardParts=outer)
+        before = deepcopy(payload)
+        result = generate(payload, {}, None, [], {}, None, {})
+        rows = result["book"]["parts"]["rows"]
+        self.assertEqual(6, len(rows))
+        self.assertEqual({side + k: n for side in ("内门", "外门") for k, n in (("L", 2), ("H", 8), ("U", 2))},
+                         {r["name"]: r["qty"] for r in rows})
+        self.assertIn("888.5 mm", next(r["spec"] for r in rows if r["name"] == "内门U"))
+        self.assertNotIn("已列入选料", "".join(result["issues"]))
+        self.assertEqual(before, payload)
+
+    def test_missing_control_keeps_selection_once_and_installed_seat_wins(self):
+        stay = dict(id="stay", assemblyRole="stay", name="门限位", code="2519.000", unit="件", perUnit=2)
+        rule = dict(code=stay["code"], name="门限位器")
+        sheet = dict(rows=[stay], stayRule=rule)
+        payload = dict(quantity=2, materialBom=sheet, assembly=[stay])
+        for fitted, expected in ((False, 4), (True, 2)):
+            if fitted:
+                sheet["structurePlan"] = dict(controls=dict(kits=[dict(name=rule["name"], perUnit=1, unit="套")]))
+            result = generate(payload, {}, None, [], {}, None, {})
+            row, = result["book"]["parts"]["rows"]
+            self.assertEqual((stay["code"], "件", expected), (row["code"], row["unit"], row["qty"]))
+            self.assertEqual(not fitted, "未找到对应装配" in "".join(result["issues"]))
+
     def test_no_unverified_gauge_or_assumed_child_factor(self):
         data = fixture()
         data["mesh"] = dict(parts=[dict(id="top", thickness=2, code="MISMATCH")])

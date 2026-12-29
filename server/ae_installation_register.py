@@ -40,10 +40,16 @@ def _hint(row, kind):
         if len(holes) > 4:
             return f"关联 {len(holes)} 孔，见定位表"
         return "关联 " + "、".join(holes)
+    if kind == "lock":
+        if any("待核" in m for m in modes):
+            return "锁孔及锁扣待核"
+        if all(m.startswith(("开孔", "沿用原孔")) for m in modes):
+            return "锁孔见门板图"
+        if all("仅定位" in m for m in modes):
+            return "仅定位"
+        return "分处核对定位表" if len(modes) > 1 else "核对锁扣"
     if "仅定位" in mode:
         return "仅定位"
-    if kind == "lock":
-        return "锁孔见门板图" if mode.startswith("开孔") else "核对锁扣"
     return actions.get(kind) or mode.split(" · ")[0] or row["area"]
 
 

@@ -174,6 +174,10 @@ class Book:
         blanks = [base, VERSIONS["blanks"]]
         solids = [base, VERSIONS["solids"]]
         self.parts_scope = ["parts", base, VERSIONS["parts"]]
+        # Pre-tree handoffs now use the BOM's chargeable installation paths.
+        # Retain current estimates, fitting results and all CAD measurements.
+        if fields.get("salesAssembly") and not fields["salesAssembly"].get("configuration"):
+            self.parts_scope.append("legacy-bom-paths-v1")
         self.keys = {
             "geometry": digest(["geometry", blanks]),
             "blanks": digest(["blanks", blanks]),

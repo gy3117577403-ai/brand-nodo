@@ -1,5 +1,6 @@
 import { aeKitPartName, aeKits, aeMountedPartName } from "./ae-kits";
 import { cadTarget } from "./assembly-structure";
+import { rememberKit } from "./assembly-kits";
 import type { Sheet } from "./bom-data";
 import type { Delivery, DeliveryRow } from "./engineering-delivery";
 import type { EngineeringBomLine as Line } from "./engineering-bom-lines";
@@ -44,11 +45,17 @@ export function archiveBom(data:Delivery,sheet:Sheet|undefined,selection:Line[],
   const duplicateKeys=repeated(data.rows.map(row=>row.key)), duplicateNos=repeated(data.rows.map(row=>row.no));
   const sources = matched ? selection : [];
   const byPath = new Map(sources.map(line=>[line.id,line]));
+  const roles=sources.filter(line=>!line.depth&&line.row?.assemblyRole);
   const lookup = (row:DeliveryRow) => {
     if (row.key.startsWith("item/")) return byPath.get("row/"+row.key.slice(5));
     if (row.key.startsWith("kit/controls/")){
-      const selected=sources.filter(line=>line.row?.assemblyKit && (line.row.id===row.item ||
-        "kit/controls/"+line.row.assemblyKit===row.key));
+      const selected=roles.filter(line=>line.row!.assemblyRole!=="strip" && (row.item
+        ? line.row!.id===row.item : line.row!.assemblyKit && "kit/controls/"+line.row!.assemblyKit===row.key));
+      if(selected.length===1)return selected[0];
+    }
+    // bill_instances emits selected door strips as a CAD group, not an item/path.
+    if(row.part==="strip" && row.key.startsWith("cad/")){
+      const selected=roles.filter(line=>line.row!.assemblyRole==="strip" && (!row.item || line.row!.id===row.item));
       if(selected.length===1)return selected[0];
     }
     if (row.key==="hinge-pin") return byPath.get("pin");
@@ -90,12 +97,17 @@ export function archiveBom(data:Delivery,sheet:Sheet|undefined,selection:Line[],
   });
   for (const line of sources) {
     if (!line.row || found.has(line.id))continue;
-    if (line.row.assemblyKit && data.rows.some(row=>row.key==="kit/controls/"+line.row?.assemblyKit))continue;
     warnings.add("缺件待核 · "+line.name+" 未匹配本版工程明细");
   }
   for (const {row,pair} of groupedBom(lines,matched ? sheet : undefined)) {
     const kit=aeKits.find(kit=>kit.codes.includes(row.code));
-    if (kit && !pair && !row.depth) row.issues.push(kit.name+"待核 · 分件不完整、重复或用量不一致");
+    if(!kit||row.depth)continue;
+    if(pair&&pair.parts.every(item=>item.delivery?.kitCount==null||item.delivery.kitCount===item.perUnit)){
+      rememberKit(row,pair);
+    }else for(const part of pair?.parts??[row]){
+      rememberKit(part);
+      part.issues.push(kit.name+"待核 · 分件不完整、重复或用量不一致");
+    }
   }
   for(const page of data.pages??[]) {
     const ids=new Set(page.nos);

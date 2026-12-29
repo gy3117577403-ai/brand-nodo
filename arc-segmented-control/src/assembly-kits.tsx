@@ -1,20 +1,40 @@
-import {aeKits} from "./ae-kits";
+import {aeKits,aeMountedPartName} from "./ae-kits";
 import profile from "./ae-linkage.json" with {type:"json"};
 import type {BomRow,Sheet} from "./bom-data";
 
 type Kit=typeof aeKits[number];
-export type TechnicalPair<T>={kit:Kit;parts:[T,T];key:string};
+export type TechnicalPair<T>={kit:Kit;parts:T[];key:string};
 export {kitWords} from "./ae-kits";
+
+// Keep the full bill's decision on the view rows only. A filtered subset must
+// neither turn duplicate articles into a kit nor lose a confirmed kit's title.
+const memberships=new WeakMap<object,Pick<TechnicalPair<unknown>,"kit"|"key">|null>();
+export function rememberKit<T extends object>(row:T,pair?:TechnicalPair<T>){
+  if(pair)for(const part of pair.parts)memberships.set(part,{kit:pair.kit,key:pair.key});
+  else memberships.set(row,null);
+}
 
 // No synthetic material is ever passed to a save, review, pick or placement.
 export function kitRows<T>(rows:T[],record:(r:T)=>{code:string;id:string}|undefined,
   owner:(r:T)=>string|undefined, compatible:(a:T,b:T)=>boolean){
   const pairs=new Map<T,TechnicalPair<T>>();
+  const visible=new Map<string,TechnicalPair<T>>();
   for(const kit of aeKits){
     const groups=new Map<string,T[]>();
     for(const row of rows){
       const item=record(row);
       if(!item||!kit.codes.includes(item.code))continue;
+      const source="row" in item&&!("delivery" in item)&&item.row&&typeof item.row==="object"?item.row:item;
+      const known=memberships.get(source);
+      if(known!==undefined){
+        if(known){
+          const pair=visible.get(known.key)??{...known,parts:[] as T[]};
+          pair.parts.push(row);
+          visible.set(pair.key,pair);
+          pairs.set(row,pair);
+        }
+        continue;
+      }
       const parent=owner(row);
       if(!parent)continue;
       if(!groups.has(parent))groups.set(parent,[]);
@@ -55,6 +75,20 @@ export function bomKitRows(sheet:Sheet,rows:BomRow[]){
     if(parents.length===1)return parents[0].id;
   }
   return kitRows(rows,r=>r,owner,equalUsage);
+}
+
+// Use the draft's mounted ends. Index only copies of the engineering view,
+// never the original selection, catalogue material or saved order.
+export function mountedBomSheet(sheet:Sheet):Sheet{
+  const rows=sheet.rows.map(row=>{
+    const kit=aeKits.find(k=>k.codes.includes(row.code));
+    if(!kit)return row;
+    return {...row,name:kit.id==="rods"?aeMountedPartName(row):row.name};
+  });
+  for(const {row,pair} of bomKitRows(sheet,rows)){
+    if(aeKits.some(k=>k.codes.includes(row.code)))rememberKit(row,pair);
+  }
+  return {...sheet,rows};
 }
 
 export function KitSwitch({kit,value,change}:{kit:Kit;value:number;change:(n:number)=>void}){
