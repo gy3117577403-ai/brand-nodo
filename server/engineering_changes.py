@@ -2,6 +2,8 @@
 
 import json
 import logging
+import threading
+from contextlib import closing
 import mount_editions as editions
 import engineering_choices as choices
 import uuid
@@ -560,27 +562,45 @@ def decide(db, task, change_id, owner, data, exchange):
     )
 
 
-def refresh(db, task, exchange, standard_parts, *, cad_root=None):
+def refresh(db, task, exchange, standard_parts, *, cad_root=None, expected_change=None):
     change = open_change(db, task)
-    if not change or change["state"] != "applying":
+    if (not change or change["state"] != "applying" or change["company"] != task["company"]
+            or (expected_change is not None and change["id"] != expected_change)):
         return task
-    items = cabinet.previews(db, task["id"])
-    candidate = next((row for row in items if row["revision"] == change["candidate_revision"]), None)
-    if not candidate:
+    # The decision endpoint reaches refresh only after the approval transaction commits.
+    resume = getattr(db, "resume_quote_changes", None)
+    if resume:
+        resume()
         return task
-    cabinet.synchronize(db, candidate, exchange, cabinet.worker_state(exchange), cad_root=cad_root)
+    change_id, revision = change["id"], change["candidate_revision"]
+    candidate = db.execute(
+        """SELECT task_id,revision,token,payload,state FROM engineering_cabinet_previews
+           WHERE task_id=? AND revision=?""", (task["id"], revision),
+    ).fetchone()
+    if candidate and candidate["state"] == "queued" and current_base(task, line_record(db, task), change):
+        cabinet.synchronize(db, candidate, exchange, cabinet.worker_state(exchange), cad_root=cad_root)
+        # Polling a running model must not take the workspace writer lock.
+        if db.execute("""SELECT 1 FROM engineering_cabinet_previews
+                         WHERE task_id=? AND revision=? AND token=? AND state='queued'""",
+                      (task["id"], revision, candidate["token"])).fetchone():
+            return task
     with db:
         db.execute("BEGIN IMMEDIATE")
         task = engineering.find(db, task["company"], task["id"])
         change = open_change(db, task)
-        if not change or change["state"] != "applying":
+        if (not change or change["id"] != change_id or change["state"] != "applying"
+                or change["candidate_revision"] != revision or change["company"] != task["company"]):
             return task
-        candidate = next((row for row in cabinet.previews(db, task["id"])
-                          if row["revision"] == change["candidate_revision"]), None)
+        archived = db.execute("""SELECT state,token FROM engineering_cabinet_previews
+                                 WHERE task_id=? AND revision=?""", (task["id"], revision)).fetchone()
         line = line_record(db, task)
         if not current_base(task, line, change):
             state = "superseded"
-        elif candidate and candidate["state"] == "ready":
+        elif not archived or archived["state"] == "failed":
+            state = "failed"
+        elif not candidate or archived["token"] != candidate["token"]:
+            return task
+        elif archived["state"] == "ready":
             state = "applied"
             proposal = json.loads(change["proposal"])
             fields = proposal["fields"]
@@ -615,9 +635,62 @@ def refresh(db, task, exchange, standard_parts, *, cad_root=None):
             )
             engineering.event(db, task["id"], task["version"] + 1, "销售批准工程变更", change["decision_by"],
                               "生效工程修订 V" + str(candidate["revision"]).zfill(2), at)
-        elif candidate and candidate["state"] == "failed":
-            state = "failed"
         else:
             return task
-        db.execute("UPDATE engineering_configuration_changes SET state=? WHERE id=?", (state, change["id"]))
+        updated = db.execute("""UPDATE engineering_configuration_changes SET state=?
+                                WHERE id=? AND state='applying' AND candidate_revision=?""",
+                             (state, change_id, revision))
+        need(updated.rowcount == 1, "工程变更状态已更新，请刷新后重试。", 409)
         return engineering.find(db, task["company"], task["id"])
+
+
+def dispatch(db, company, exchange, standard_parts, *, cad_root=None):
+    """Resume approved quote revisions only. The approval owns the single CAD job."""
+    pending = """SELECT c.id,c.task_id FROM engineering_configuration_changes c
+                 JOIN engineering_tasks t ON t.id=c.task_id AND t.company=c.company
+                 JOIN quotes q ON q.id=t.quote_id AND q.company=c.company
+                 WHERE c.company=? AND c.state='applying'"""
+    for row in db.execute(pending, (company,)).fetchall():
+        try:
+            task = engineering.find(db, company, row["task_id"])
+            refresh(db, task, exchange, standard_parts, cad_root=cad_root, expected_change=row["id"])
+        except Exception:
+            db.rollback()
+            logging.exception("Failed to activate quote change %s", row["id"])
+    return exchange is not None and db.execute(pending + " LIMIT 1", (company,)).fetchone() is not None
+
+
+def coordinator(path, company, exchange, cad_root, connect, standard_parts):
+    """Wake after commit and at startup. A wake racing with idle exit is never lost."""
+    lock = threading.Lock()
+    wake = threading.Event()
+    worker = None
+
+    def work():
+        nonlocal worker
+        delay = 1
+        while True:
+            wake.clear()
+            try:
+                with closing(connect(path)) as db:
+                    more = dispatch(db, company, exchange, standard_parts, cad_root=cad_root)
+                delay = 1
+            except Exception:
+                logging.exception("Failed to resume quote changes")
+                more = True
+                delay = min(30, delay * 2)
+            with lock:
+                if not more and not wake.is_set():
+                    worker = None
+                    return
+            wake.wait(delay)
+
+    def start():
+        nonlocal worker
+        with lock:
+            wake.set()
+            if worker is None:
+                worker = threading.Thread(target=work, name="quote-changes", daemon=True)
+                worker.start()
+            return worker
+    return start

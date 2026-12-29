@@ -4614,6 +4614,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(steps) >= 2 and steps[1] == "cabinet":
                 return self.serve_cabinet(db, steps, origin, role, member)
             if len(steps) >= 2 and steps[1] == "changes":
+                if len(steps) == 3:
+                    db.resume_quote_changes = getattr(self.server, "quote_changes", None)
                 return self.serve_configuration_change(db, steps, origin, role, member)
             if self.command in ("GET", "HEAD"):
                 need(role in {"engineering", "admin"}, "当前岗位无权查看技术任务队列。", 403)
@@ -5705,6 +5707,13 @@ class Handler(BaseHTTPRequestHandler):
     do_OPTIONS = do_GET = do_HEAD = do_POST = do_PUT = dispatch
 
 
+def start_quote_changes(service):
+    service.quote_changes = engineering_changes.coordinator(
+        service.db_path, COMPANY, service.cad_exchange, getattr(service, "cad_drawing_root", None),
+        connect, standard_parts)
+    service.quote_changes()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=53252)
@@ -5811,6 +5820,7 @@ def main():
     service.order_models = engineering_orders.coordinator(
         service.db_path, service.cad_exchange, service.cad_drawing_root, connect)
     service.order_models()
+    start_quote_changes(service)
     service.serve_forever()
 
 

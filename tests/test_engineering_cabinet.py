@@ -5,6 +5,8 @@ import threading
 import time
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -964,6 +966,87 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual(published["activeRevision"], revision)
         self.assertEqual(published["previews"][0]["holes"][0]["sourceId"], source)
         self.assertEqual(published["previews"][1]["holes"], [])
+
+    def pending_revision(self):
+        self.claim()
+        initial = self.cabinet(data={"action": "initialize"})
+        self.finish_worker(initial["previews"][0])
+        sent = self.propose_change(dimensions={"width": 1000, "height": 700, "depth": 300})
+        self.server.role = "sales"
+        return f"/{self.task_id}/changes/{sent['task']['change']['id']}"
+
+    def assert_applied_once(self, before, revision):
+        task = wb.engineering.find(self.db, wb.COMPANY, self.task_id)
+        line = wb.engineering_changes.line_record(self.db, task)
+        self.assertEqual(wb.engineering.latest_change(self.db, self.task_id)["state"], "applied")
+        self.assertEqual(task["version"], before["version"] + 1)
+        self.assertEqual(task["input_revision"], before["input_revision"] + 1)
+        self.assertEqual(line["revision"], task["input_revision"])
+        self.assertEqual(json.loads(line["fields"])["height"], "700")
+        self.assertEqual(json.loads(task["effective_packet"])["cabinetRevision"], revision)
+        self.assertEqual(len(wb.engineering_cabinet.previews(self.db, self.task_id)), 2)
+        events = self.db.execute("""SELECT actor FROM engineering_events
+                                    WHERE task_id=? AND action='销售批准工程变更'""", (self.task_id,)).fetchall()
+        self.assertEqual([row["actor"] for row in events], [wb.OWNER])
+
+    def test_approval_runs_without_a_page_and_repeated_approval_is_harmless(self):
+        tail = self.pending_revision()
+        before = wb.engineering.find(self.db, wb.COMPANY, self.task_id)
+        wb.start_quote_changes(self.server)
+        self.assertFalse(wb.engineering_changes.dispatch(self.db, wb.COMPANY, self.exchange, wb.standard_parts))
+        self.assertEqual(wb.engineering.latest_change(self.db, self.task_id)["state"], "pending")
+        approved = self.api(tail, {"action": "approve"})["lines"][0]
+        revision = approved["engineering"]["change"]["revision"]
+        self.api(tail, {"action": "approve"})
+        self.finish_worker({"revision": revision}, height=700)
+        # No cabinet/quotation read or additional wake between approval and activation.
+        deadline = time.monotonic() + 6
+        while (wb.engineering.latest_change(self.db, self.task_id)["state"] == "applying"
+               and time.monotonic() < deadline):
+            time.sleep(.05)
+        self.assert_applied_once(before, revision)
+        self.api(tail, {"action": "approve"})
+        self.server.quote_changes().join(3)
+        self.assert_applied_once(before, revision)
+
+    def test_startup_and_page_race_over_one_archived_revision(self):
+        tail = self.pending_revision()
+        before = wb.engineering.find(self.db, wb.COMPANY, self.task_id)
+        approved = self.api(tail, {"action": "approve"})["lines"][0]
+        revision = approved["engineering"]["change"]["revision"]
+        self.finish_worker({"revision": revision}, height=700)
+        preview = wb.engineering_cabinet.previews(self.db, self.task_id)[0]
+        wb.engineering_cabinet.synchronize(self.db, preview, self.exchange, "offline")
+        self.assertEqual(wb.engineering.latest_change(self.db, self.task_id)["state"], "applying")
+        self.assertEqual(wb.engineering_cabinet.previews(self.db, self.task_id)[0]["state"], "ready")
+        barrier = threading.Barrier(3, timeout=5)
+
+        def resume(page):
+            with closing(wb.connect(self.server.db_path)) as db:
+                barrier.wait()
+                if page:
+                    wb.engineering_changes.refresh(db, before, self.exchange, wb.standard_parts)
+                else:
+                    wb.engineering_changes.dispatch(db, wb.COMPANY, self.exchange, wb.standard_parts)
+
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(resume, [True, False, False]))
+        self.assert_applied_once(before, revision)
+        self.assertFalse(wb.engineering_changes.dispatch(self.db, wb.COMPANY, self.exchange, wb.standard_parts))
+        self.assert_applied_once(before, revision)
+
+    def test_background_never_overwrites_a_newer_quotation_line(self):
+        tail = self.pending_revision()
+        self.api(tail, {"action": "approve"})
+        task = wb.engineering.find(self.db, wb.COMPANY, self.task_id)
+        with self.db:
+            self.db.execute("UPDATE lines SET revision=revision+1 WHERE quote_id=? AND id=?",
+                            (task["quote_id"], task["line_id"]))
+        before = wb.engineering_changes.line_record(self.db, task)
+        self.assertFalse(wb.engineering_changes.dispatch(self.db, wb.COMPANY, self.exchange, wb.standard_parts))
+        self.assertEqual(wb.engineering.latest_change(self.db, self.task_id)["state"], "superseded")
+        self.assertEqual(wb.engineering_changes.line_record(self.db, task), before)
+        self.assertEqual(wb.engineering.find(self.db, wb.COMPANY, self.task_id)["version"], task["version"])
 
     def test_sales_approval_activates_only_a_verified_revision(self):
         with self.db:
