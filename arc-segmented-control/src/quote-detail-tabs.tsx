@@ -87,6 +87,7 @@ interface Props {
     showParts?: boolean;
     renderFactor?: (line: QuoteDetailLine) => ReactNode;
     actions?: ReactNode;
+    accessoryPrices?: ReactNode;
   };
   lines: QuoteDetailLine[];
   accessories?: QuoteAccessory[];
@@ -404,6 +405,8 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
   const products = lines.map((line, index) => ({
     id: line.id, title: `产品 ${String(line.number ?? index + 1).padStart(2, "0")} · ${line.name}`,
   }));
+  const [tab, setTab] = useState("quote");
+  const [pricesVisited, setPricesVisited] = useState(false);
   const [expandedParts, setExpandedParts] = useState<Record<string, boolean>>({});
   const parts = salesDetail?.showParts ? groupByProduct(lines, accessories).groups : undefined;
   const priceGroups = lines.map((line, index) => {
@@ -498,10 +501,14 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
     return result;
   }
   return <section className={"quote-detail-section arc-workbench-theme " + className} aria-label="底部明细">
-    <Tabs defaultValue="quote">
+    <Tabs value={tab} onValueChange={key => {
+      setTab(key);
+      if (key === "prices") setPricesVisited(true);
+    }}>
       <TabsList aria-label="底部明细页签">
         <TabsTrigger value="quote">报价明细</TabsTrigger>
         <TabsTrigger value="cost">成本明细</TabsTrigger>
+        {salesDetail?.accessoryPrices && <TabsTrigger value="prices">附件价格明细</TabsTrigger>}
         {!salesDetail && <TabsTrigger value="files">{accessoryLabel}</TabsTrigger>}
       </TabsList>
       <TabsContent value="quote">
@@ -517,6 +524,10 @@ export function QuoteDetailTabs({ salesDetail, lines, accessories = [], costs = 
           groups={costEmptyMessage && !costs.length ? [] : sectionsByProduct(costs, costSections)}
           empty={costEmptyMessage ?? "暂无成本数据"} />}
       </TabsContent>
+      {salesDetail?.accessoryPrices && pricesVisited && <TabsContent value="prices" forceMount
+        style={tab === "prices" ? undefined : { display: "none" }}>
+        {salesDetail.accessoryPrices}
+      </TabsContent>}
       {!salesDetail && <TabsContent value="files">
         <DetailTable label={accessoryLabel} columns={accessoryColumns} groups={sectionsByProduct(accessories, accessorySections)}
           empty="暂无附件" />

@@ -82,7 +82,7 @@ function todoFlow(steps, stage) {
 
 function getQuoteTask(quote, currentOwner) {
   const flow = getSalesQuoteFlow(quote.stage, quote);
-  const review = quote.stage === "approval" && quote.teamRead && quote.ownerId !== currentOwner && quote.reviewHref;
+  const review = quote.stage === "approval" && quote.teamRead && (quote.ownerId !== currentOwner || quote.selfReview) && quote.reviewHref;
   const sent = quote.stage === "sent";
   const documentType = "报价";
   const quoteAction = flow.current === 6 ? "已转订单" : flow.current === 5 ? "已生成合同"

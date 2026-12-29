@@ -3236,7 +3236,7 @@ def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
         f"""SELECT q.id,q.owner,q.code,q.header,r.round,r.version,r.reason,r.returned_at,
                    r.submitted_at,r.submitted_snapshot
             FROM quotes q JOIN quote_review_rounds r ON r.quote_id=q.id
-            WHERE q.company=? AND q.owner<>? AND q.owner IN ({placeholders})
+            WHERE q.company=? AND (? OR q.owner<>?) AND q.owner IN ({placeholders})
               AND r.round=(SELECT MAX(s.round) FROM quote_review_rounds s WHERE s.quote_id=q.id)
               AND (NOT EXISTS(SELECT 1 FROM quote_versions v WHERE v.quote_id=q.id)
                    OR ((json_extract(r.previous_snapshot,'$.priceRevisionOf') IS NOT NULL
@@ -3244,7 +3244,8 @@ def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
                        AND r.version='V'||(SELECT max(number)+1 FROM quote_versions v WHERE v.quote_id=q.id)))
               AND (NOT ? OR r.submitted_at IS NOT NULL)
             ORDER BY r.submitted_at, q.code""",
-        (COMPANY, db.owner if db.principal else SUPERVISOR_OWNER, *owners, pending_only),
+        (COMPANY, quote_flow.is_designated_admin(db.principal),
+         db.owner if db.principal else SUPERVISOR_OWNER, *owners, pending_only),
     )
     items = []
     for row in rows:
@@ -3379,9 +3380,10 @@ def supervisor_review(db, qid, owners):
     allowed = not db.principal or db.execute(
         "SELECT 1 FROM office_quote_teams WHERE quote_id=? AND team=?", (qid, db.principal.team)
     ).fetchone()
-    need(quote and allowed and quote["owner"] in owners and quote["owner"] != excluded_owner,
+    self_review = quote_flow.is_designated_admin(db.principal) and quote and quote["owner"] == db.principal.id
+    need(quote and allowed and quote["owner"] in owners and (quote["owner"] != excluded_owner or self_review),
          "找不到可审批的销售人员报价。", 404)
-    if db.principal:
+    if db.principal and not self_review:
         staff_business.review_quote(db.principal, COMPANY, quote["owner"])
     review = latest_review(db, qid)
     need(review and review["submitted_at"] and review["submitted_snapshot"], "当前报价已处理，请刷新待审批列表。", 409)
@@ -3840,7 +3842,6 @@ class Handler(BaseHTTPRequestHandler):
                     result = (quote_flow.get_version(db, COMPANY, read_owner, parts[0]) if parts
                               else quote_flow.versions(db, COMPANY, read_owner))
                     if parts:
-                        result["isQuoteOwner"] = result["ownerId"] == self.owner
                         state = price_revision_state(db, result)
                         if state:
                             result["priceRevision"] = state
@@ -3868,6 +3869,9 @@ class Handler(BaseHTTPRequestHandler):
                         action = {"dispatch": "登记发出", "followups": "报价跟进",
                                   "contract": "生成合同", "order": "报价转单", "reprice": "修订报价"}[parts[1]]
                         accounts.audit(db, self.owner, action, parts[0])
+            if parts and (self.command == "GET" or parts[1] in {"dispatch", "followups"}):
+                result["isQuoteOwner"] = result["ownerId"] == self.owner
+                result["canFollowup"] = result["isQuoteOwner"] or quote_flow.is_designated_admin(self.principal)
             self.reply(200, encoded(result).encode())
         finally:
             db.close()
@@ -5282,6 +5286,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.principal and path in {WORKBENCH_PAGE, "/costing-inbox.html"}:
                 account = {"id": self.owner, "name": self.principal.name, "role": self.role,
                            "canReviewQuotes": self.can_review_quotes,
+                           "canReviewOwnQuote": quote_flow.is_designated_admin(self.principal),
                            "messages": self.role in messages.ROLES,
                            "previewAccountSwitch": self.preview_account_switch}
                 with closing(self.connect_workspace()) as profile_db:

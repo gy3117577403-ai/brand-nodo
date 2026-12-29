@@ -831,8 +831,31 @@ def sales_order_line(item):
     return line
 
 
+def is_designated_admin(actor):
+    """Only the designated permanent administrator, never a display name or the entire role."""
+    return bool(actor and not actor.temporary and actor.role == "admin"
+                and hashlib.sha256(actor.id.encode()).hexdigest() == customers.LOCAL_ADMIN_MIRROR)
+
+
+def followup_version(db, company, actor_id, version_id):
+    actor = getattr(db, "principal", None)
+    delegated = is_designated_admin(actor) and actor.id == actor_id
+    row = version_rows(db, company, None if delegated else actor_id, version_id)
+    if row["owner"] != actor_id:
+        version = version_view(db, row)
+        need(not (version.get("legacyAEQuote") or version.get("salesOrderId") or version.get("contractId")
+                  or is_demo_quote(json.loads(row["header"]))), "当前报价不可跟进。", 409)
+        newer = db.execute("SELECT 1 FROM quote_versions WHERE quote_id=? AND number>?",
+                           (row["quote_id"], row["number"])).fetchone()
+        review = db.execute("SELECT submitted_at FROM quote_review_rounds WHERE quote_id=? AND version=? "
+                            "ORDER BY round DESC LIMIT 1",
+                            (row["quote_id"], f"V{row['number'] + 1}")).fetchone()
+        need(not newer and not (review and review["submitted_at"]), "请在最新有效报价上跟进。", 409)
+    return row
+
+
 def register_dispatch(db, company, owner, version_id, data):
-    row = version_rows(db, company, owner, version_id)
+    row = followup_version(db, company, owner, version_id)
     at = iso_time(data.get("occurredAt"), "实际发出时间")
     channel = string(data.get("channel"), 20)
     need(channel in CHANNELS, "请选择发出渠道。")
@@ -1043,7 +1066,7 @@ def convert_to_sales_order(db, company, owner, version_id, data, *, contract_id=
 
 
 def add_followup(db, company, owner, version_id, data):
-    row = version_rows(db, company, owner, version_id)
+    row = followup_version(db, company, owner, version_id)
     actual_dispatch = data.get("actualDispatch")
     if actual_dispatch is not None:
         need(isinstance(actual_dispatch, dict), "实际发出信息无效。")

@@ -339,6 +339,7 @@ function previewDraftTodos(tasks, ownerId, archive) {
 
 function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreated, onQuoteChanged, intakeOptions) {
   const supervisor = Boolean(intakeOptions.supervisor);
+  const canReviewOwn = supervisor && intakeOptions.canReviewOwnQuote === true;
   const canUseSales = intakeOptions.canUseSales !== false;
   const ownsQuote = quote => Boolean(quote) &&
     (quote.selection?.ownerId ?? quote.intake?.ownerId ?? quote.ownerId ?? intakeOptions.ownerId) === intakeOptions.ownerId;
@@ -1294,10 +1295,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       query: { queue: "approval" }, signal: controller.signal,
     }).then(({ reviews }) => {
       if (controller.signal.aborted) return false;
-      const current = reviews.filter(review => review.status === "approval" && review.ownerId !== intakeOptions.ownerId)
+      const current = reviews.filter(review => review.status === "approval" && (canReviewOwn || review.ownerId !== intakeOptions.ownerId))
         .map(review => ({
           id: review.code, requestId: review.id, customer: review.customer, subject: review.subject,
-          owner: review.owner, ownerId: review.ownerId, stage: "approval", teamRead: true,
+          owner: review.owner, ownerId: review.ownerId, stage: "approval", teamRead: true, selfReview: canReviewOwn && review.ownerId === intakeOptions.ownerId,
           version: review.version, amountCents: review.amountCents, updated: review.submittedAt,
           reviewHref: workspaceDestination({ role: "sales", quote: review.code, rid: review.id, review: "1", task: "current" }),
         }));
@@ -1696,8 +1697,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         : "当前还没有可生成报价单的整单核算结果或批准版本。");
     const busy = Boolean(outputPrecheck);
     const historical = recordPage.dataset.quoteHistory === "true";
-    const writable = ownsQuote(outputQuote) && !historical;
-    const canApprove = supervisor && !writable && outputQuote?.selection?.review?.status === "approval";
+    const writable = ownsQuote(outputQuote) && !historical && !outputQuote?.teamRead;
+    const canApprove = supervisor && !historical && (!ownsQuote(outputQuote) || (canReviewOwn && outputQuote?.teamRead))
+      && outputQuote?.selection?.review?.status === "approval";
     if (approveQuote) approveQuote.hidden = returnQuote.hidden = !canApprove;
     if (reviewDetailsButton) {
       const canViewDetails = canApprove && outputSheet?.status === "approval";
@@ -1859,7 +1861,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const error = approvalDialog.querySelector("#sales-approval-error");
     const openApproval = decision => {
       const review = outputQuote?.selection?.review;
-      if (!supervisor || ownsQuote(outputQuote) || review?.status !== "approval" || approvalPending) return;
+      if (!supervisor || (ownsQuote(outputQuote) && !(canReviewOwn && outputQuote?.teamRead)) ||
+          recordPage.dataset.quoteHistory === "true" || review?.status !== "approval" || approvalPending) return;
       approvalAction = { id: outputQuote.selection.id, round: review.round, decision };
       const returning = decision === "return";
       approvalDialog.querySelector("#sales-approval-title").textContent = returning ? "退回修改" : "批准报价";
@@ -2999,7 +3002,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         note: fields.quoteRemark, quantity: Number(fields.quantity),
         amountCents: Math.round(unitPriceCents * Number(fields.quantity)),
       }));
-      outputQuote = { id: code, customer: review.customer, subject: review.subject, requestId: id, stage: "approval",
+      outputQuote = { id: code, customer: review.customer, subject: review.subject, requestId: id, stage: "approval", teamRead: true,
         ownerId: review.ownerId, selection: { id, review: { round: review.round, version: review.version, status: "approval" } } };
       message.remove();
       setRecordPath(code, "报价详情 · " + review.version + " · 待主管审核", outputQuote);
@@ -3106,7 +3109,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     get quoteServiceUnavailable() { return quoteServiceUnavailable; },
     closeCreate: () => intake?.close(),
     get homeQuotes() {
-      const own = workbenchRecords(activeQuotes()).filter(quote => quote.isTask);
+      const reviewing = new Set(teamReviews.filter(item => item.selfReview).map(item => item.requestId));
+      const own = workbenchRecords(activeQuotes()).filter(quote => quote.isTask &&
+        !(quote.stage === "approval" && reviewing.has(quote.requestId ?? quote.selection?.id ?? quote.intake?.requestId)));
       return [...previewDraftTodos(own, intakeOptions.ownerId, intakeOptions.previewDraftArchive), ...teamReviews];
     },
     get localTodoQuotes() {

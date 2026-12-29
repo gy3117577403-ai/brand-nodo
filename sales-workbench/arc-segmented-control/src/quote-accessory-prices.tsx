@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { History, RefreshCw } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -106,8 +106,113 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
       inFlight.current = false;
     }
   }
+  // The adjustment tab is mounted lazily and keeps unapplied edits while switching tabs.
+  const initialPreview = useRef(true);
+  useEffect(() => {
+    if (compact || !initialPreview.current || disabled || !editable) return;
+    initialPreview.current = false;
+    if (!stored.some(group => group.details.length)) void save();
+  });
+  const form = (
+    <form className="accessory-prices" onSubmit={save} noValidate>
+      <div className="accessory-price-tools">
+        {!history && <>
+          <Button type="button" variant="secondary" size="sm" aria-pressed={onlyPending}
+            onClick={() => setOnlyPending(value => !value)}>只看待补价</Button>
+          {editable && <Button type="button" variant="ghost" size="sm" disabled={disabled || dirty}
+            onClick={() => void save(undefined, true)}><RefreshCw size={14} aria-hidden />重新取价</Button>}
+        </>}
+        <Button type="button" variant="ghost" size="sm" aria-pressed={history} disabled={disabled}
+          onClick={() => setHistory(value => !value)}><History size={15} aria-hidden />{history ? "返回明细" : "修改记录"}</Button>
+      </div>
+      <div className="accessory-price-scroll" key={String(history)}>
+        {history ? <>
+          {!events.length && <p>暂无临时价格修改记录</p>}
+          {events.map(({ line, entry }, i) => <div className="accessory-price-record" key={i}>
+            <span>{entry.name}<small>第 {line.number} 项 · {line.name}</small></span>
+            <span>{entry.fromCents == null ? "原价" : yuan(entry.fromCents)} → {entry.toCents == null ? restoreLabel(entry.key) : yuan(entry.toCents)}</span>
+            <span>{entry.actor}<small>{timestamp(entry.at)}</small></span>
+          </div>)}
+        </> : <>
+          {!working && !error && (!rows.length || onlyPending && !pending) && <p>{onlyPending ? "没有待补价的附件" : "暂无附件价格明细"}</p>}
+          {groups.map(group => {
+            const { line, details } = group;
+            const visible = kitEntries(details).filter(entry => !onlyPending ||
+              (entry.kit ? entry.members : [entry.first]).some(row => row.source === "pending"));
+            if (!visible.length) return null;
+            return <section key={line.key} aria-label={line.name}>
+              <h3>第 {line.number} 项 · {line.name}<small>{line.fields.quantity} {line.fields.unit}</small></h3>
+              <div className="accessory-price-grid accessory-price-head" aria-hidden="true">
+                <span>附件</span><span>整单用量</span><span>单价（元）</span><span>来源</span><span>金额（元）</span>
+              </div>
+              {visible.map(entry => {
+                const renderRow = (row: AccessoryPriceDetail) => {
+                const id = keyFor(group, row);
+                const raw = draft[id] ?? (row.unitCents == null ? "" : price(row.unitCents));
+                const count = Number(line.fields.quantity);
+                const changing = Object.hasOwn(draft, id);
+                const temporary = row.source === "temporary";
+                const label = aeKitPartName(row.code,row.name);
+                const name = [line.name, row.position, label].filter(Boolean).join(" ");
+                return <div className="accessory-price-grid accessory-price-row" key={row.key} data-source={row.source}>
+                  <span title={row.code}>{label}<small>{entry.kit ? row.position : [row.position, row.code].filter(Boolean).join(" · ")}</small></span>
+                  <span>{numberFormat.format(row.perUnit * count)} {row.unit}
+                    {count > 1 && <small>{numberFormat.format(row.perUnit)} × {count}</small>}</span>
+                  {editable ? <div>
+                    <Input label="" aria-label={name + " 临时单价"} inputMode="decimal" disabled={disabled}
+                      placeholder={changing && temporary ? restoreLabel(row.key) : "—"} value={raw}
+                      aria-invalid={parse(raw) === undefined}
+                      onFocus={event => event.currentTarget.select()}
+                      onChange={event => change(group, row, event.currentTarget.value)}
+                      onKeyDown={event => {
+                        if (event.key === "Enter" && !event.nativeEvent.isComposing) void save(event);
+                      }} />
+                    {temporary && <Button type="button" variant="ghost" size="sm" disabled={disabled}
+                      aria-label={name + " " + restoreLabel(row.key)} onClick={() => change(group, row, "")}>{restoreLabel(row.key)}</Button>}
+                  </div> : <span>{yuan(row.unitCents)}</span>}
+                  <span className="accessory-price-source">{changing ? raw.trim() ? "待应用" : restoreLabel(row.key) : sources[row.source]}</span>
+                  <strong>{row.amountCents == null ? "—" : yuan(row.amountCents * count)}</strong>
+                </div>;
+                };
+                if (!entry.kit) return renderRow(entry.first);
+                const [a,b] = entry.members;
+                const total = entry.quantity * Number(line.fields.quantity);
+                const pending = a.amountCents == null || b.amountCents == null;
+                return <details className="accessory-price-kit" key={a.key} open={onlyPending}>
+                  <summary className="accessory-price-grid accessory-price-row">
+                    <span>{entry.kit.name}<small>{a.position}</small></span>
+                    <span>{numberFormat.format(total)} 套</span>
+                    <span>{a.unitCents == null || b.unitCents == null ? "—" : yuan(a.unitCents+b.unitCents)}</span>
+                    <span>{pending ? "待补价" : "查看分件"}</span>
+                    <strong>{pending ? "—" : yuan((a.amountCents!+b.amountCents!)*Number(line.fields.quantity))}</strong>
+                  </summary>
+                  {entry.members.map(renderRow)}
+                </details>;
+              })}
+            </section>;
+          })}
+        </>}
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!history && blocked && <p role="status">{blocked}</p>}
+      {!history && compact && dirty && <p>应用将保存当前产品选型并计算。</p>}
+      <div className="accessory-price-footer">
+        <div aria-live="polite">{!history && <>已计价小计（折前） <strong>{priced.length ? yuan(subtotal) : "—"}</strong>
+          {pending > 0 && <small>待补价 {pending} 项</small>}</>}</div>
+        {working ? <TimedLoad compact label={working} /> : status && <span role="status">{status}</span>}
+        {(compact || dirty) && <Button type="button" size="sm" variant="secondary" disabled={!!working} onClick={() => {
+          if (compact) setOpen(false);
+          else { setDraft({}); setError(""); setStatus(""); }
+        }}>
+          {editable && dirty ? "取消" : "关闭"}
+        </Button>}
+        {!history && editable && <Button type="submit" size="sm" disabled={disabled || !dirty}>应用</Button>}
+      </div>
+    </form>
+  );
+  if (!compact) return form;
   return <>
-    <Button ref={trigger} type="button" size="sm" variant={compact ? "ghost" : "secondary"} disabled={busy}
+    <Button ref={trigger} type="button" size="sm" variant="ghost" disabled={busy}
       aria-haspopup="dialog" onClick={() => {
         setHistory(false);
         setOnlyPending(false);
@@ -116,104 +221,13 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
         setDraft({});
         setPreview(undefined);
         setOpen(true);
-        if (editable && (compact || !stored.some(group => group.details.length))) void save();
-      }}>{compact ? "价格明细" : "附件价格明细"}</Button>
+        if (editable) void save();
+      }}>价格明细</Button>
     <Dialog open={open} onOpenChange={value => { if (!inFlight.current) setOpen(value); }}>
       <DialogContent title="附件价格明细" closeLabel="关闭附件价格明细"
         aria-describedby={undefined} className="arc-workbench-theme accessory-prices-dialog"
         onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus({ preventScroll: true }); }}>
-        <form className="accessory-prices" onSubmit={save} noValidate>
-          <div className="accessory-price-tools">
-            {!history && <>
-              <Button type="button" variant="secondary" size="sm" aria-pressed={onlyPending}
-                onClick={() => setOnlyPending(value => !value)}>只看待补价</Button>
-              {editable && <Button type="button" variant="ghost" size="sm" disabled={disabled || dirty}
-                onClick={() => void save(undefined, true)}><RefreshCw size={14} aria-hidden />重新取价</Button>}
-            </>}
-            <Button type="button" variant="ghost" size="sm" aria-pressed={history} disabled={disabled}
-              onClick={() => setHistory(value => !value)}><History size={15} aria-hidden />{history ? "返回明细" : "修改记录"}</Button>
-          </div>
-          <div className="accessory-price-scroll" key={String(history)}>
-            {history ? <>
-              {!events.length && <p>暂无临时价格修改记录</p>}
-              {events.map(({ line, entry }, i) => <div className="accessory-price-record" key={i}>
-                <span>{entry.name}<small>第 {line.number} 项 · {line.name}</small></span>
-                <span>{entry.fromCents == null ? "原价" : yuan(entry.fromCents)} → {entry.toCents == null ? restoreLabel(entry.key) : yuan(entry.toCents)}</span>
-                <span>{entry.actor}<small>{timestamp(entry.at)}</small></span>
-              </div>)}
-            </> : <>
-              {!working && !error && (!rows.length || onlyPending && !pending) && <p>{onlyPending ? "没有待补价的附件" : "暂无附件价格明细"}</p>}
-              {groups.map(group => {
-                const { line, details } = group;
-                const visible = kitEntries(details).filter(entry => !onlyPending ||
-                  (entry.kit ? entry.members : [entry.first]).some(row => row.source === "pending"));
-                if (!visible.length) return null;
-                return <section key={line.key} aria-label={line.name}>
-                  <h3>第 {line.number} 项 · {line.name}<small>{line.fields.quantity} {line.fields.unit}</small></h3>
-                  <div className="accessory-price-grid accessory-price-head" aria-hidden="true">
-                    <span>附件</span><span>整单用量</span><span>单价（元）</span><span>来源</span><span>金额（元）</span>
-                  </div>
-                  {visible.map(entry => {
-                    const renderRow = (row: AccessoryPriceDetail) => {
-                    const id = keyFor(group, row);
-                    const raw = draft[id] ?? (row.unitCents == null ? "" : price(row.unitCents));
-                    const count = Number(line.fields.quantity);
-                    const changing = Object.hasOwn(draft, id);
-                    const temporary = row.source === "temporary";
-                    const label = aeKitPartName(row.code,row.name);
-                    const name = [line.name, row.position, label].filter(Boolean).join(" ");
-                    return <div className="accessory-price-grid accessory-price-row" key={row.key} data-source={row.source}>
-                      <span title={row.code}>{label}<small>{entry.kit ? row.position : [row.position, row.code].filter(Boolean).join(" · ")}</small></span>
-                      <span>{numberFormat.format(row.perUnit * count)} {row.unit}
-                        {count > 1 && <small>{numberFormat.format(row.perUnit)} × {count}</small>}</span>
-                      {editable ? <div>
-                        <Input label="" aria-label={name + " 临时单价"} inputMode="decimal" disabled={disabled}
-                          placeholder={changing && temporary ? restoreLabel(row.key) : "—"} value={raw}
-                          aria-invalid={parse(raw) === undefined}
-                          onFocus={event => event.currentTarget.select()}
-                          onChange={event => change(group, row, event.currentTarget.value)}
-                          onKeyDown={event => {
-                            if (event.key === "Enter" && !event.nativeEvent.isComposing) void save(event);
-                          }} />
-                        {temporary && <Button type="button" variant="ghost" size="sm" disabled={disabled}
-                          aria-label={name + " " + restoreLabel(row.key)} onClick={() => change(group, row, "")}>{restoreLabel(row.key)}</Button>}
-                      </div> : <span>{yuan(row.unitCents)}</span>}
-                      <span className="accessory-price-source">{changing ? raw.trim() ? "待应用" : restoreLabel(row.key) : sources[row.source]}</span>
-                      <strong>{row.amountCents == null ? "—" : yuan(row.amountCents * count)}</strong>
-                    </div>;
-                    };
-                    if (!entry.kit) return renderRow(entry.first);
-                    const [a,b] = entry.members;
-                    const total = entry.quantity * Number(line.fields.quantity);
-                    const pending = a.amountCents == null || b.amountCents == null;
-                    return <details className="accessory-price-kit" key={a.key} open={onlyPending}>
-                      <summary className="accessory-price-grid accessory-price-row">
-                        <span>{entry.kit.name}<small>{a.position}</small></span>
-                        <span>{numberFormat.format(total)} 套</span>
-                        <span>{a.unitCents == null || b.unitCents == null ? "—" : yuan(a.unitCents+b.unitCents)}</span>
-                        <span>{pending ? "待补价" : "查看分件"}</span>
-                        <strong>{pending ? "—" : yuan((a.amountCents!+b.amountCents!)*Number(line.fields.quantity))}</strong>
-                      </summary>
-                      {entry.members.map(renderRow)}
-                    </details>;
-                  })}
-                </section>;
-              })}
-            </>}
-          </div>
-          {error && <p role="alert">{error}</p>}
-          {!history && blocked && <p role="status">{blocked}</p>}
-          {!history && compact && dirty && <p>应用将保存当前产品选型并计算。</p>}
-          <div className="accessory-price-footer">
-            <div aria-live="polite">{!history && <>已计价小计（折前） <strong>{priced.length ? yuan(subtotal) : "—"}</strong>
-              {pending > 0 && <small>待补价 {pending} 项</small>}</>}</div>
-            {working ? <TimedLoad compact label={working} /> : status && <span role="status">{status}</span>}
-            <Button type="button" size="sm" variant="secondary" disabled={!!working} onClick={() => setOpen(false)}>
-              {editable && dirty ? "取消" : "关闭"}
-            </Button>
-            {!history && editable && <Button type="submit" size="sm" disabled={disabled || !dirty}>应用</Button>}
-          </div>
-        </form>
+        {form}
       </DialogContent>
     </Dialog>
   </>;

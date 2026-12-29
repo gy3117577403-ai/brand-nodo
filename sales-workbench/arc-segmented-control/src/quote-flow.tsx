@@ -101,7 +101,7 @@ function QuoteHistory({ detail, preview, busy, ownerOnly, onFollowup }: {
       </li>)}
     </ol> : <p className="quote-flow-empty">本版暂无客户反馈</p>}
     {onFollowup && ownerOnly && <p className="quote-flow-empty" id="quote-followup-owner">
-      仅报价负责人「{detail.owner}」可登记发出和客户反馈。
+      当前账号无跟进权限，请联系报价负责人「{detail.owner}」或指定管理员。
     </p>}
     {onFollowup && <button type="button" id="sales-output-followup" className={quoteConfirmedForOrder(detail) ? "button" : "button primary"}
       aria-haspopup="dialog" aria-describedby={ownerOnly ? "quote-followup-owner" : undefined}
@@ -134,7 +134,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
   const simulateOnly = Boolean(detail && allowSimulation && !detail.dispatch);
   const showFollowup = detail && !historical && (!demonstration || allowSimulation) && !orderLinked
     && !detail.contractId && !detail.salesOrderId && !detail.priceRevision?.pending;
-  const ownerOnly = !(detail?.isQuoteOwner ?? !readOnly);
+  const ownerOnly = !(detail?.canFollowup ?? detail?.isQuoteOwner ?? !readOnly);
   const dispatchOnly = outcome === "dispatch";
   const needsActualDispatch = Boolean(detail && !demonstration && (!detail.dispatch || detail.simulation));
   const customerConfirmed = !demonstration && quoteConfirmedForOrder(detail);

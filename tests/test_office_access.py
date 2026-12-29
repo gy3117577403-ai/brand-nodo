@@ -439,6 +439,42 @@ class OfficeAccessTests(unittest.TestCase):
             db.execute("DELETE FROM office_quote_reviewers WHERE account_id=?", (reviewers["sales-b"].id,))
         self.assertEqual(reviewer.request(queue)[0], 403)
 
+        # Two accounts with the same role: only the designated ID may handle its own review
+        # and record activity on the other salesperson's approved quotation.
+        actor = reviewers["sales-b"]
+        with closing(wb.connect(self.path)) as db, db:
+            wb.accounts.grant_administrator(db, actor.id, "test")
+            db.execute("UPDATE quote_versions SET snapshot=json_set(snapshot,'$.selection[0].fields.series','AE') "
+                       "WHERE quote_id=?", (seller_id,))
+        try:
+            admin = self.login("sales-b")
+            version = self.json(seller, "/api/quote-flow/versions")[0]
+            path = "/api/quote-flow/versions/" + version["id"]
+            sent = {"occurredAt": version["approvedAt"], "channel": "email", "recipient": "测试"}
+            self.assertFalse(self.json(admin, path)["canFollowup"])
+            self.assertEqual(admin.request(path + "/dispatch", data=sent, route="quote-flow")[0], 404)
+            self.assertEqual(admin.request(url + reviewer_id, data=decision, route="sales-workspace")[0], 404)
+            with patch.object(wb.customers, "LOCAL_ADMIN_MIRROR", hashlib.sha256(actor.id.encode()).hexdigest()):
+                self.assertIn(reviewer_id, {x["id"] for x in self.json(admin, queue + "?queue=approval")["reviews"]})
+                self.assertEqual(self.json(admin, url + reviewer_id)["ownerId"], actor.id)
+                self.assertEqual(self.json(admin, url + reviewer_id, data=decision, route="sales-workspace"),
+                                 {"status": "approved"})
+                self.assertEqual(admin.request(url + reviewer_id, data=decision, route="sales-workspace")[0], 409)
+                detail = self.json(admin, path)
+                self.assertTrue(detail["canFollowup"])
+                self.assertFalse(detail["isQuoteOwner"])
+                receipt = self.json(admin, path + "/dispatch", data=sent, route="quote-flow")
+                self.assertEqual(receipt["dispatch"]["ownerId"], actor.id)
+                payload = dict(id=str(uuid.uuid4()), outcome="received", note="测试跟进")
+                result = self.json(admin, path + "/followups", data=payload, route="quote-flow")
+                self.assertEqual(result["nextFollowup"]["ownerId"], actor.id)
+                self.assertEqual(result["ownerId"], reviewers["sales-a"].id)
+                self.assertTrue(result["canFollowup"])
+            self.assertEqual(admin.request(path + "/followups", data=payload, route="quote-flow")[0], 404)
+        finally:
+            with closing(wb.connect(self.path)) as db, db:
+                db.execute("DELETE FROM office_administrators WHERE account_id=?", (actor.id,))
+
     def test_office_draft_recovery_is_separate_per_account_tab_and_revision(self):
         import re
         first, second, eng = (self.login(name) for name in ("sales-a", "sales-b", "eng-a"))

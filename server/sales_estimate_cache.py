@@ -12,7 +12,7 @@ import sales_measure_cache
 
 
 # Bump the relevant version when the corresponding calculation changes.
-VERSIONS = dict(blanks=1, plates=2, parts=6, coating=1, solids=1, labor=1)
+VERSIONS = dict(blanks=1, plates=3, parts=6, coating=1, solids=1, labor=1)
 LIMIT = 8192
 
 

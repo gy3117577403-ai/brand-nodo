@@ -2481,7 +2481,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       reprice.state.reason ? " 已退回，请进入调价页修改并重新生成报价单。" : " 已生成，请进入调价页查看并提交新版。")
       : ordered ? "交期、生产及发货进度以销售订单为准。"
       : approved?.contractId ? "合同审核、签章和转订单在合同中办理。"
-      : !approved ? "本轮报价已提交，等待同组其他有审批权限的人员审核。报价负责人不能自审，自己的报价不会出现在本人的审批列表中。"
+      : !approved ? "本轮报价已提交，审核期间只读。审核人可在工作台的「审批」中办理。"
       : approved.customerOutcome === "lost" ? approved.customerOutcomeNote
       : approved.customerHold ? approved.customerHold.note
       : quoteConfirmedForOrder(approved) ? "客户已确认本版报价，可据此生成合同。"
@@ -2838,14 +2838,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
               }
             }} /></div>;
         },
-        actions: <div className="quote-line-actions">
-          {pricesButton}
-          {pendingLines.length > 0 && <>
+        accessoryPrices: pricesButton,
+        actions: pendingLines.length > 0 && <div className="quote-line-actions">
           {pendingLines.some(r => !r.valid) && <span role="alert">折扣系数须在 0 到 1 之间</span>}
           <button type="button" className="button" disabled={busy || calculating} onClick={() => setLineRates({})}>撤销明细修改</button>
           {revising && <button type="button" className="button primary" disabled={busy || calculating || pendingLines.some(r => !r.valid)}
             onClick={() => void submitCalculation(true)}>保存并计算</button>}
-          </>}
         </div>,
       }}
       total={checkTotal}

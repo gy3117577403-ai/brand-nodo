@@ -108,6 +108,7 @@ export const revisePrices = (id: string, data: object) =>
 
 export interface QuoteVersion extends QuoteVersionSummary {
   isQuoteOwner?: boolean;
+  canFollowup?: boolean;
   priceAudit?: Record<string, import("./quote-project-cost").ProjectAudit & import("./selection-api").AccessoryPriceAudit & { factor?: number; discountable?: boolean }>;
   priceRevision?: PriceRevision;
   lines: ApprovedLine[];
