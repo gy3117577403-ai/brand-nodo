@@ -411,6 +411,7 @@
       btn(main, main === "submit" && w.phase === "returned" ? "重新提交审核" : labels[main], true);
     if (discussion) {
       discussion.innerHTML = chat;
+      discussion.querySelector("button")?.classList.replace("ow-btn", "button");
       discussion.hidden = !discussion.firstElementChild;
     }
     if (review) {
@@ -421,7 +422,8 @@
       .filter(key => key !== main && (w.actions.includes(key) || ["files","records"].includes(key)));
     toolbar.innerHTML = `${discussion ? "" : chat}
       ${reviewAction && review ? "" : mainButton}
-      <div class="ow-tools" role="group" aria-label="订单工具">${other.map(key => tool(key)).join("")}</div>`;
+      ${other.length ? `<details><summary>更多操作</summary>
+        <div class="ow-tools" role="group" aria-label="订单工具">${other.map(key => tool(key)).join("")}</div></details>` : ""}`;
     if (tab === "overview") {
       const facts = host.querySelector(".order-facts");
       facts?.insertAdjacentHTML("beforeend",`<div><dt>当前处理人</dt><dd>${esc(w.delivered ? "全部发货" : (w.operatorNames?.[Object.keys(w.operators||{}).find(k=>w.operators[k]===order.currentOwner)] || member(w,order.currentOwner)))}</dd></div>

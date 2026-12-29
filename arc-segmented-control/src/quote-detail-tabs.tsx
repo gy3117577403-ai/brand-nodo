@@ -301,6 +301,10 @@ function ProjectCostTable({ lines, costs = [], salesDetail, formatAmount, total,
   </table>;
   function moneyValue(value?: number) { return value == null || !Number.isFinite(value) ? "—" : formatAmount(value); }
   return <div className="quote-cost-report">
+    <div className="quote-cost-heading">
+      <strong>{salesDetail?.partial ? "已选型产品成本" : "整单成本"}　{money(data.cost)}</strong>
+      {data.knownAttachments !== undefined && <span>已知附件成本 {materialAmount(data.knownAttachments, data.purchaseTrial, data.knownPurchases !== undefined)}</span>}
+    </div>
     <div className="quote-detail-scroll" role="region" aria-label="整单成本表格" tabIndex={0}>
       <table ref={table} className="quote-detail-table quote-project-cost" data-workbench-table-off="">
         <thead><tr>{columns.map(name => <th scope="col" key={name}>{name}</th>)}</tr></thead>

@@ -115,14 +115,15 @@ export function deadline(order: Order, today: string) {
   if (days < 0) return { tone: "late", text: "逾期 " + -days + " 天" };
   return { tone: days <= 6 ? "soon" : "", text: days ? "剩 " + days + " 天" : "今天到期" };
 }
-export function matches(order: Order, { filters: f, query, fields }: Selection, stages: Labels, person: Person) {
+export function matches(order: Order, { filters: f, query, fields }: Selection, stages: Labels, person: Person, today: string) {
   const actor = activeOwner(order, stages);
   if (f.owner && f.owner !== order.owner || f.actor && f.actor !== actor ||
     f.technicalOwner && !orderTechnicalOwners(order).some(owner => owner.id === f.technicalOwner) ||
     f.customer && f.customer !== order.customer || f.type && f.type !== (fields === "progress" ? progressOrderType(order) : order.type) ||
     f.node && f.node !== order.currentNode ||
     fields === "progress" && (f.commitment === "pending" && !order.commitmentPending ||
-      f.commitment === "confirmed" && !order.due) ||
+      f.commitment === "confirmed" && !order.due ||
+      (f.commitment === "late" || f.commitment === "soon") && deadline(order, today).tone !== f.commitment) ||
     f.from && (!order.due || order.due < f.from) ||
     f.through && (!order.due || order.due > f.through)) return false;
   if (!query.trim()) return true;

@@ -664,13 +664,12 @@
       overflow-x: auto;
       scrollbar-width: thin;
     }
-    #order-page-actions { position: sticky; bottom: 0; z-index: 5; background: var(--surface); }
-    #order-page-actions .sales-output-actions {
-      background: var(--surface);
-      padding: 7px 8px;
-      box-shadow: 0 -3px 12px rgb(30 40 70 / 5%);
-    }
-    #order-record :is(button, a, input, select, textarea, summary) { scroll-margin-bottom: 76px; }
+    .order-header-actions { display: flex; align-items: center; margin-inline-start: auto; gap: 8px; }
+    .order-node-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+    .order-node-actions:not(:has(> :not([hidden]):not(:empty))) { display: none; }
+    .order-node-actions .ow-actions { flex: 1 1 100%; justify-content: flex-start; }
+    .order-node-actions .ow-tools { margin-top: 6px; }
+    .order-node-actions summary { cursor: pointer; color: var(--operation-ink); }
     .order-record-status ol { display: grid; margin: 0; padding: 0; list-style: none; }
     .order-record-stages { min-width: 720px; grid-template-columns: repeat(2, minmax(46px, 1fr)) minmax(188px, 3.5fr) repeat(3, minmax(46px, 1fr)); gap: 6px; }
     .order-record-stages > li { position: relative; display: flex; align-items: center; min-width: 0; }
@@ -785,9 +784,14 @@
       #order-record .order-extra-views { order: 1; width: 100%; margin: 0; }
       #order-record .detail-tabs .detail-tab { padding-inline: 9px; }
     }
-    #order-record .detail-body { overflow: visible; padding: clamp(12px, 1.6vw, 22px); }
+    #order-record .detail-body { min-width: 0; overflow: visible; padding: clamp(12px, 1.6vw, 22px); }
     .detail-record-content { display: contents; }
-    #order-record .detail-record-content { display: grid; min-width: 0; }
+    #order-record .detail-record-content { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+    #order-record :is(.detail-content, .order-detail-section, .order-source-file, .order-source-sheet) {
+      min-width: 0; max-width: 100%;
+    }
+    #order-record .order-detail-section { grid-template-columns: minmax(0, 1fr); }
+    #order-record .order-source-sheet { contain: inline-size; }
     .order-detail-section > h3 { font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); }
     .order-detail-section { display: grid; gap: 12px; }
     .order-source-sheet { min-width: 0; overflow: auto; margin-block: 12px; }
@@ -1264,7 +1268,7 @@
       .cabinet-grid tfoot { display: table-row-group; }
     }
   </style>
-  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=order-review-1229">
+  <link rel="stylesheet" href="/sales-workbench/arc-segmented-control/dist/project-scope.css?v=order-detail-1229b">
   <link rel="stylesheet" href="/workbench-toolbar.css?v=order-workflow-20261216">
   <script defer src="/workbench-toolbar.js?v=toolbar-states-20261216"></script>
 </head>
@@ -1847,6 +1851,15 @@
                         </div>
                       </details>
                     </div>
+                    <div class="order-node-actions">
+                      <button type="button" class="button" id="order-reschedule-due" aria-haspopup="dialog" aria-controls="ow-dialog" hidden>修改交货日期</button>
+                      <button type="button" class="button" id="order-contract-action" aria-haspopup="dialog" hidden>生成合同</button>
+                      <div id="order-review-actions" role="group" aria-label="订单审核操作" hidden></div>
+                      <button type="button" class="button" id="order-rectification-new" aria-haspopup="dialog" hidden>下发整改单</button>
+                      <span class="queue-count" id="order-rectification-result" role="status"></span>
+                      <div id="ow-actions" class="ow-actions" hidden></div>
+                      <button type="button" class="button primary" id="order-related-tab"></button>
+                    </div>
                     <div class="table-scroll order-flow-scroll" id="order-flow-events" tabindex="0" role="region" aria-label="流程记录"></div>
                   </div>
                   <div class="table-scroll order-flow-scroll" id="order-side-log" role="tabpanel" aria-labelledby="order-side-tab-log" tabindex="0" hidden></div>
@@ -2049,8 +2062,13 @@
             <a id="order-record-list"></a>
             <span aria-hidden="true">›</span><span id="order-record-code"></span>
             <span aria-hidden="true">›</span><strong id="order-record-customer" aria-current="page">订单详情</strong>
-            <span id="order-record-discussion" hidden></span>
           </nav>
+          <div class="order-header-actions">
+            <span id="order-record-discussion" hidden></span>
+            <button type="button" class="button icon-button" id="order-record-picker" data-document-picker aria-label="订单列表" title="订单列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
+            </button>
+          </div>
         </header>
         <div id="order-stage-row" class="order-record-status" aria-label="订单流转状态" tabindex="0">
           <ol class="order-record-stages" aria-label="部门进度" role="list">
@@ -2067,33 +2085,6 @@
             <li data-stage="开票"><span class="order-record-stage-label">开票</span></li>
           </ol>
         </div>
-        <footer id="order-page-actions" class="sales-output-bar" aria-label="订单操作">
-          <div class="sales-output-actions">
-            <div class="sales-output-navigation" role="group" aria-label="订单翻页">
-              <button type="button" class="button icon-button" id="order-record-picker" data-document-picker aria-label="订单列表" title="订单列表" aria-haspopup="dialog" aria-controls="document-picker" aria-expanded="false">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><use href="#document-picker-icon"></use></svg>
-            </button>
-              <button type="button" class="button icon-button" data-order-nav="first" aria-label="第一张" title="第一张"><span aria-hidden="true">≪</span></button>
-              <button type="button" class="button icon-button" data-order-nav="previous" aria-label="上一张" title="上一张"><span aria-hidden="true">‹</span></button>
-              <span class="sales-output-position tabular" id="order-record-position" aria-live="polite"></span>
-              <button type="button" class="button icon-button" data-order-nav="next" aria-label="下一张" title="下一张"><span aria-hidden="true">›</span></button>
-              <button type="button" class="button icon-button" data-order-nav="last" aria-label="最后一张" title="最后一张"><span aria-hidden="true">≫</span></button>
-            </div>
-            <button type="button" class="button" id="order-reschedule-due" aria-haspopup="dialog" aria-controls="ow-dialog" hidden>修改交货日期</button>
-            <button type="button" class="button" id="order-contract-action" aria-haspopup="dialog" hidden>生成合同</button>
-            <div id="order-review-actions" role="group" aria-label="订单审核操作" hidden></div>
-            <button type="button" class="button" id="order-rectification-new" aria-haspopup="dialog" hidden>下发整改单</button>
-            <span class="queue-count" id="order-rectification-result" role="status"></span>
-            <div id="ow-actions" class="ow-actions" hidden></div>
-            <button type="button" class="button primary" id="order-related-tab"></button>
-            <div class="sales-output-tools" role="group" aria-label="订单工具">
-              <button type="button" class="button icon-button" id="order-overdue-filter" aria-label="筛选逾期订单" aria-pressed="false" title="筛选逾期订单" hidden>
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16l-6 7v5l-4 2v-7z"/></svg>
-              </button>
-              <button type="button" class="button icon-button" id="order-record-refresh" aria-label="更新数据" title="更新数据"><span aria-hidden="true">↻</span></button>
-            </div>
-          </div>
-        </footer>
         <dialog id="order-rectification-dialog" aria-labelledby="order-rectification-title">
           <form>
             <header class="form-heading"><h2 id="order-rectification-title">下发整改单</h2></header>
@@ -2234,13 +2225,13 @@
   <script src="/staff-directory.js?v=workload-1228d"></script>
   <link rel="stylesheet" href="/order-fulfillment.css?v=reschedule-table">
   <script src="/order-fulfillment.js?v=invoice-after-first-shipment"></script>
-  <script src="/order-work.js?v=order-progress-1229"></script>
+  <script src="/order-work.js?v=order-detail-1229b"></script>
   <link id="knowledge-styles" rel="stylesheet" media="not all" href="/sales-workbench/arc-segmented-control/dist/knowledge.css?v=spec-label-1228q">
   <script src="/sales-workbench/arc-segmented-control/dist/knowledge.js?v=fan-filter-1228"></script>
-  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=order-pending-1229"></script>
+  <script src="/sales-workbench/arc-segmented-control/dist/project-scope.js?v=order-detail-1229b"></script>
   <script src="/sales-workbench/workbench-queue.js?v=35448aa"></script>
   <script src="/sales-workbench/workbench-quote-ledger.js?v=toolbar-states-20261216"></script>
-  <script src="/sales-workbench/workbench-sales.js?v=quote-followup-1229"></script>
+  <script src="/sales-workbench/workbench-sales.js?v=order-detail-1229b"></script>
   <script src="/sales-workbench/workbench-home.js?v=technical-handoff-1229"></script>
   <script>
     "use strict";
@@ -2338,9 +2329,7 @@
       detailSlot: byId("list-detail-slot"),
       breadcrumb: byId("order-record-list"),
       code: byId("order-record-code"),
-      position: byId("order-record-position"),
       flowDialog: byId("order-flow-dialog"),
-      navigation: [...document.querySelectorAll("[data-order-nav]")],
       departments: [...document.querySelectorAll(".order-record-stages > li")],
       operations: [...document.querySelectorAll(".order-record-steps li")]
     };
@@ -3003,7 +2992,7 @@
       return url;
     }
 
-    function projectsMatchingFilters() {
+    function projectsMatchingFilters(today) {
       const query = state.query.trim().toLowerCase();
       const statuses = state.orders && canUseSales ? salesOrderInboxStatuses(homeTasks) : null;
       const progress = isProgressLedger();
@@ -3020,7 +3009,7 @@
             const day = window.WorkbenchArcScope.confirmedOrderDay(project);
             if (day < state.orderRange.from || day > state.orderRange.through) return false;
           }
-          return desk.matches(project, progress ? { ...state, fields: "progress" } : state, orderStages, orderPerson);
+          return desk.matches(project, progress ? { ...state, fields: "progress" } : state, orderStages, orderPerson, today);
         }
         return !query || project.name.toLowerCase().includes(query) || project.id.toLowerCase().includes(query);
       });
@@ -5211,9 +5200,9 @@
       orderDataActions.hidden = !state.orders;
       byId("order-list-title").textContent = !state.orders ? "项目列表"
         : activeView === homeView || state.scope === "mine" ? "订单列表" : "全部订单";
-      const matches = projectsMatchingFilters();
-      const scoped = matches.filter(scopeFilters[state.scope]);
       const today = workbenchDay.format(new Date());
+      const matches = projectsMatchingFilters(today);
+      const scoped = matches.filter(scopeFilters[state.scope]);
       const finance = new Map((workbenchData.orderFinance ?? []).map(item => [item.orderId, item]));
       const matchesStatus = (order, status) => orderStatusMatches(order, status, finance.get(order.id), today);
       const fixedProgress = isProgressLedger();
@@ -5583,8 +5572,15 @@
         label: "下发整改单 · " + record.id, completedAt: record.issuedAt, owner: record.issuedBy,
         action: "已下发", note: record.issue + "。 " + record.action
       }));
-      const records = (order.work?.events ?? []).filter(e => e.flow).map(e => ({
-        label: e.title === "人工确认下单" ? "销售确认技术交接" : e.title, owner: e.name, completedAt: e.at, note: e.note
+      const flowEvents = (order.work?.events ?? []).filter(e => e.flow);
+      const isApproval = e => e.title === "订单评审通过";
+      const isTransfer = e => e.name === "系统" && e.title?.startsWith("自动转入技术主管待办");
+      const approvals = new Set(flowEvents.filter(isApproval).map(e => e.at).filter(Boolean));
+      const transfers = new Map(flowEvents.filter(e => isTransfer(e) && approvals.has(e.at)).map(e => [e.at, e.title]));
+      const records = flowEvents.filter(e => !(isTransfer(e) && transfers.has(e.at))).map(e => ({
+        label: isApproval(e) ? "销售主管审核通过" : e.title === "人工确认下单" ? "销售确认技术交接" : e.title,
+        owner: isTransfer(e) ? null : e.name, reviewer: isApproval(e), completedAt: e.at, note: e.note,
+        action: isApproval(e) ? transfers.get(e.at) : undefined
       }));
       const transitions = (order.work?.stageHistory ?? []).map(entry => ({
         label: entry.stage === "下单" ? "技术交接准备" : entry.stage, startedAt: entry.enteredAt, completedAt: entry.exitedAt, tracking: true
@@ -5603,7 +5599,7 @@
         return `<details class="order-flow-step"${index === 0 ? " open" : ""}>
           <summary>${textValue(event.label)} ${orderMoment(event.completedAt ?? event.startedAt ?? event.date)}</summary>
           <dl>
-            ${event.owner ? `<div><dt>处理人</dt><dd>${ownerMarkup(event.owner)}</dd></div>` : ""}
+            ${event.owner ? `<div><dt>${event.reviewer ? "审核人" : "处理人"}</dt><dd>${ownerMarkup(event.owner)}</dd></div>` : ""}
             ${event.action ? `<div><dt>动作</dt><dd>${textValue(event.action)}</dd></div>` : ""}
             ${event.startedAt ? `<div><dt>${event.tracking ? "进入阶段" : "开始处理"}</dt><dd>${orderMoment(event.startedAt)}</dd></div>` : ""}
             ${event.tracking && event.completedAt ? `<div><dt>退出阶段</dt><dd>${orderMoment(event.completedAt)}</dd></div>` : ""}
@@ -5844,7 +5840,7 @@
     function setDetailOpen(open) {
       const fullPage = open && state.orders;
       const target = fullPage ? orderRecord.page : orderRecord.detailSlot;
-      if (ui.detail.parentNode !== target) target.insertBefore(ui.detail, fullPage ? byId("order-page-actions") : null);
+      if (ui.detail.parentNode !== target) target.append(ui.detail);
       if (!fullPage && orderRecord.flowDialog.open) orderRecord.flowDialog.close();
       if (!fullPage && byId("order-rectification-dialog").open) byId("order-rectification-dialog").close();
       orderRecord.page.hidden = !fullPage;
@@ -5880,7 +5876,6 @@
       });
     }
 
-    const orderOverdueFilter = byId("order-overdue-filter");
     const orderRescheduleDue = byId("order-reschedule-due");
     const onlyOverdueOrders = () => canUseSales && new URLSearchParams(location.search).get("orderDue") === "overdue";
 
@@ -5890,22 +5885,10 @@
           || left.id.localeCompare(right.id));
     }
 
-    function orderListIndex() {
-      const ids = onlyOverdueOrders() ? overdueOrderRecords().map(order => order.id)
+    function orderListIds() {
+      return onlyOverdueOrders() ? overdueOrderRecords().map(order => order.id)
         : [...new Set([...ui.rows.querySelectorAll("tr[data-project]")].map(row => row.dataset.project))];
-      return { ids, index: ids.indexOf(state.selected) };
     }
-
-    orderOverdueFilter.addEventListener("click", () => {
-      const url = new URL(location.href);
-      if (onlyOverdueOrders()) url.searchParams.delete("orderDue");
-      else url.searchParams.set("orderDue", "overdue");
-      history.replaceState(history.state, "", url);
-      const order = listRecords().find(item => item.id === state.selected);
-      const overdue = onlyOverdueOrders() ? overdueOrderRecords() : [];
-      if (overdue.length && !overdue.some(item => item.id === state.selected)) switchOrderRecord(overdue[0].id);
-      else if (order) renderOrderRecord(order);
-    });
 
     function renderOrderRecord(order) {
       renderOrderContractAction(order);
@@ -5943,10 +5926,6 @@
       byId("order-record-back").hidden = !origin;
       byId("order-record-return-label").textContent = origin ?? "";
       const canFilterDue = canUseSales && Boolean(workspaceAccount) && !order.isDemo;
-      const filtered = canFilterDue && onlyOverdueOrders();
-      orderOverdueFilter.hidden = !canFilterDue;
-      orderOverdueFilter.setAttribute("aria-pressed", String(filtered));
-      orderOverdueFilter.title = filtered ? "已筛选逾期订单，点击恢复全部订单" : "筛选逾期订单";
       orderRescheduleDue.hidden = !canFilterDue;
       const canReschedule = order.work?.canRescheduleDue === true;
       const blockedReason = order.work?.rescheduleDueBlockedReason || "暂未读取到本单的改期条件，请刷新后再试。";
@@ -5961,20 +5940,13 @@
         const others = listRecords().filter(item => item.id !== order.id && item.work?.canRescheduleDue && scopeFilters[state.scope](item));
         window.NodoOrders.rescheduleDue([order, ...others], order.id);
       };
-      const { ids, index } = orderListIndex();
-      orderRecord.position.textContent = filtered && !ids.length ? "暂无逾期订单"
-        : (index < 0 ? "—" : index + 1) + " / " + ids.length;
+      const ids = orderListIds();
       const orders = new Map(listRecords().map(item => [item.id, item]));
       setDocumentPicker(byId("order-record-picker"), ids.map(id => {
         const item = orders.get(id);
         return { code: id, subject: item?.name, context: item?.customer, current: id === order.id,
           href: orderUrl(id).href, select: () => switchOrderRecord(id) };
       }));
-      orderRecord.navigation.forEach(button => {
-        const forward = button.dataset.orderNav === "next" || button.dataset.orderNav === "last";
-        button.disabled = !ids.length || (index < 0 ? !filtered || button.dataset.orderNav === "previous"
-          : (forward ? index === ids.length - 1 : index === 0));
-      });
       document.title = [order.name, order.id, orderRecord.breadcrumb.textContent, "NODO"].filter(Boolean).join(" · ");
     }
 
@@ -6039,14 +6011,6 @@
       openLinkedProject(id, "all", { focus: false });
       showDestination(new URLSearchParams(location.search));
     }
-
-    orderRecord.navigation.forEach(button => button.addEventListener("click", () => {
-      const { ids, index } = orderListIndex();
-      const positions = { first: 0, previous: index - 1, next: index + 1, last: ids.length - 1 };
-      switchOrderRecord(ids[positions[button.dataset.orderNav]]);
-      if (button.disabled) ui.title.focus({ preventScroll: true });
-    }));
-
 
     function orderContractId(order) {
       return order.contractNumber || contractDocuments?.find(record =>

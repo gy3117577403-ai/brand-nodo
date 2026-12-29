@@ -226,7 +226,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const conflict = (item: AssemblyItem) => picks.find(row => row.id !== item.id &&
     (item.conflicts?.includes(row.id) || byId.get(row.id)?.conflicts?.includes(item.id)));
   const unavailable = picks.some(row => !byId.has(row.id) || attached.has(row.id));
-  const visible = options.map(item => {
+  const visible = options.filter(item => !directory?.parts.get(item.id)?.supplySource).map(item => {
     const part = directory?.parts.get(item.id);
     return { item, name: optionName(item), category: (part && attachmentCategory(part)) || "待分类" };
   }).filter(({ item, name, category }) => (!onlyPicked || chosen.has(item.id)) &&
@@ -286,13 +286,14 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const categories = new Set([...(directory?.categories ?? []), ...visible.map(row => row.category)]);
   const sections = [...categories].flatMap(group => {
     const rows = visible.filter(row => row.category === group);
-    if (!rows.length) return [];
+    if (!rows.length && (view !== "browse" || initial)) return [];
     const picked = rows.filter(row => chosen.has(row.item.id)).length;
     return [{
       id: group,
       title: <span className="assembly-area" data-category={group}><Folder size={16} aria-hidden />{group}
         <small aria-label={rows.length + " 项"}>{picked ? picked + " / " : ""}{rows.length}</small></span>,
-      content: <ul className="assembly-options">
+      content: !rows.length ? <p className="quote-flow-empty">当前柜体在此分类暂无可选附件。</p>
+        : <ul className="assembly-options">
         {rows.map(({ item, name }) => {
           const existing = attached.has(item.id);
           const active = chosen.has(item.id);
@@ -311,7 +312,8 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
     }];
   });
   const openCategory = category.current === "" ? -1 : category.current ? Math.max(0, sections.findIndex(section => section.id === category.current))
-    : initial ? sections.findIndex(section => visible.some(row => row.category === section.id && initial.id === row.item.id)) : 0;
+    : initial ? sections.findIndex(section => visible.some(row => row.category === section.id && initial.id === row.item.id))
+    : sections.findIndex(section => visible.some(row => row.category === section.id));
   useLayoutEffect(() => {
     if (list.current && !refreshing) list.current.scrollTop = offsets.current[view];
   }, [view, refreshing, term]);

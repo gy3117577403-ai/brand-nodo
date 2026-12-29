@@ -155,7 +155,8 @@ async page => {
       const pos = await scroll.evaluate(el => { el.scrollLeft = 348; return [el.scrollTop, el.scrollLeft]; });
       assert(pos[0] > 0 && pos[1] > 0, "双向滚动");
       await entry.locator("a").click();
-      await tab.locator("#order-record-position").getByText("18 / 33").waitFor();
+      await tab.locator(".order-record-heading #order-record-picker").waitFor();
+      assert(await tab.locator("#order-page-actions, [data-order-nav]").count() === 0, "订单详情不再显示底部翻页栏");
       await tab.goBack();
       await entry.locator("a:focus").waitFor();
       const back = await scroll.evaluate(el => [el.scrollTop, el.scrollLeft]);

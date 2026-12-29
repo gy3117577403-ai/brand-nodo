@@ -483,11 +483,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   const outputSaveReview = recordPage.querySelector("#sales-output-save-review");
   const outputProgress = recordPage.querySelector("#sales-output-progress");
 
-  const outputFollowup = document.createElement("button");
-  outputFollowup.id = "sales-output-followup";
-  outputFollowup.type = "button";
-  outputFollowup.className = "button";
-  outputFollowup.setAttribute("aria-haspopup", "dialog");
   const outputHistory = recordPage.querySelector("#sales-output-history");
   const outputContract = recordPage.querySelector("#sales-output-contract");
   const outputOrder = recordPage.querySelector("#sales-output-order");
@@ -1760,13 +1755,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     const version = outputQuote?.approved;
     outputHistory.hidden = Boolean(outputQuote?.selection?.directFlow) || !quoteDetails || !outputQuote || outputQuote.isExample || !ledgerQuoteId(outputQuote);
     const locked = !writable || busy || !version || Boolean(order || version.contractId);
-    const followupLabel = outputQuote?.customerOutcome === "lost" || version?.customerHold ? "恢复跟进" : "报价跟进";
-    outputFollowup.textContent = followupLabel;
-    outputFollowup.disabled = locked || !quoteFlowControls?.followup;
-    outputFollowup.title = !version ? "报价审核通过后可跟进"
-      : !writable ? "仅报价负责人可跟进" : order ? "本版已转为销售订单" : version.contractId ? "本版已有合同"
-      : followupLabel === "恢复跟进" ? "恢复本报价的跟进"
-        : version.dispatch ? "登记客户反馈、输单或搁置" : "登记报价发出与客户反馈";
     if (outputSend) {
       outputSend.disabled = locked || !quoteFlowControls?.dispatch || !outputSheet?.id || Boolean(version?.dispatch);
       outputSend.hidden = outputSend.disabled;
@@ -1781,17 +1769,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       : demonstration ? "演示报价不能生成合同"
       : "客户确认本版报价后可生成合同";
     const receipt = selectionControls?.inspectStep;
-    const historyPanel = recordPage.querySelector("#customer-followup");
-    if (!historyPanel || preview || receipt != null || selectionControls?.pendingRevision || outputFollowup.disabled) {
-      outputFollowup.remove();
-    } else if (historyPanel.lastElementChild !== outputFollowup) {
-      historyPanel.append(outputFollowup);
-    }
     recordPage.querySelector("#sales-upload-contract").disabled = outputContract.disabled;
     outputContract.parentElement.hidden = Boolean(version?.contractId) || receipt != null || selectionControls?.pendingRevision === true || preview || outputContract.disabled;
-    const followupStage = approved && outputContract.disabled && !order;
     outputGenerate.classList.toggle("primary", revising);
-    outputFollowup.classList.toggle("primary", followupStage);
     outputContract.classList.toggle("primary", Boolean(version?.dispatch && !order));
     outputOrder.classList.toggle("primary", Boolean(order));
     outputOrder.parentElement.hidden = receipt != null || preview || !order;
@@ -1863,7 +1843,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     if (!outputQuote || outputHistory.hidden) return;
     void quoteDetails.showHistory(ledgerQuoteId(outputQuote));
   });
-  outputFollowup.addEventListener("click", () => quoteFlowControls?.followup?.());
   recordPage.querySelector("#sales-upload-contract").addEventListener("click", () => quoteFlowControls?.contract?.(true));
   outputContract.addEventListener("click", () => quoteFlowControls?.contract?.());
   outputOrder.addEventListener("click", () => {
@@ -2862,7 +2841,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         readOnly: historical || !ownsQuote(quote),
         allowLinkedOrderContract: ownsQuote(quote) && !legacyAEQuote(quote) && Boolean(linkedSalesOrder(quote)),
         onSimulateDispatch() {
-          if (activeRecordKey !== quote.versionId || outputFollowup.disabled || !quoteFlowControls?.dispatch) return;
+          if (activeRecordKey !== quote.versionId || !quoteFlowControls?.dispatch) return;
           if (outputDocument.hidden) void generateOutput("send");
           else sendQuoteOutput();
         },

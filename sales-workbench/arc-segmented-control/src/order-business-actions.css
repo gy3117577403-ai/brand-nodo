@@ -1,3 +1,15 @@
+/* Keep the customer field fixed while the result list expands within the form. */
+.business-action-dialog:has(.direct-entry) {
+  --entry-top: clamp(12px, 50dvh - 273px, 22dvh);
+  margin-block: var(--entry-top) auto;
+  max-height: calc(100dvh - var(--entry-top) - 12px);
+}
+.direct-entry .nodo-option-panel {
+  position: relative;
+  inset: auto;
+  margin-block-start: var(--option-list-gap);
+  --option-list-max-height: clamp(108px, 100dvh - var(--entry-top) - 360px, 288px);
+}
 .direct-entry { display: grid; gap: var(--space-4); }
 .direct-entry [role="alert"] { color: var(--overdue); font-size: 13px; }
 .direct-entry .customer-text-button { margin-inline-end: auto; }

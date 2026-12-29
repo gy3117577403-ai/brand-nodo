@@ -80,3 +80,6 @@
 .quote-detail-table .quote-line-rate:focus { outline: 2px solid var(--focus); }
 .quote-detail-table .quote-line-rate[aria-invalid=true] { border-color: var(--danger, #b22442); }
 .quote-line-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+
+.quote-cost-report .quote-cost-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; margin-block-end: 12px; }
+.quote-cost-heading strong { font-size: 16px; color: var(--operation-ink); }

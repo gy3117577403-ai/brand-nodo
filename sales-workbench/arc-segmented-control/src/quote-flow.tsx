@@ -16,7 +16,7 @@ import {
 import "./quote-flow.css";
 
 type QuoteActions = {
-  dispatch?: (attachment: string) => boolean; followup?: () => void; contract?: (upload?: boolean) => void; order?: () => void;
+  dispatch?: (attachment: string) => boolean; contract?: (upload?: boolean) => void; order?: () => void;
 };
 type Simulation = Pick<QuoteVersion, "dispatch" | "followups" | "nextFollowup" | "versionOutcome" | "simulationAttachment">;
 
@@ -69,7 +69,9 @@ function saveSimulation(version: QuoteVersion) {
   return { ...version, simulation: true };
 }
 
-function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: boolean }) {
+function QuoteHistory({ detail, preview, busy, onFollowup }: {
+  detail: QuoteVersion; preview: boolean; busy: boolean; onFollowup?: () => void;
+}) {
   return <section className="quote-flow-history" id="customer-followup" aria-labelledby="quote-flow-operation">
     <h3 id="quote-flow-operation">发出与客户反馈记录</h3>
     {(preview || detail.simulation) && <p className="quote-flow-empty">
@@ -97,6 +99,10 @@ function QuoteHistory({ detail, preview }: { detail: QuoteVersion; preview: bool
         <p>{item.note}</p>
       </li>)}
     </ol> : <p className="quote-flow-empty">本版暂无客户反馈</p>}
+    {onFollowup && <button type="button" id="sales-output-followup" className={quoteConfirmedForOrder(detail) ? "button" : "button primary"}
+      aria-haspopup="dialog" disabled={busy} onClick={onFollowup}>
+      {detail.customerOutcome === "lost" || detail.customerHold ? "恢复跟进" : "报价跟进"}
+    </button>}
   </section>;
 }
 
@@ -110,7 +116,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
   const [followupOpen, setFollowupOpen] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
-  const [contractTemplate, setContractTemplate] = useState<"company" | "customer">("company");
+  const [contractTemplate, setContractTemplate] = useState<"company" | "customer" | "upload">("company");
   const [templateSource, setTemplateSource] = useState("local");
   const archivedTemplates = useCustomerTemplates(contractOpen && contractTemplate === "customer" ? detail?.customerId : undefined);
   const [outcome, setOutcome] = useState("");
@@ -159,15 +165,10 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     }
     onActions({
       dispatch: !readOnly && !detail.dispatch && allowSimulation ? simulateDispatch : undefined,
-      followup: !readOnly && (!demonstration || allowSimulation) && !detail.contractId ? () => {
-        setError("");
-        setOutcome(restoreOutcome || (needsActualDispatch ? "dispatch" : ""));
-        setFollowupOpen(true);
-      } : undefined,
       contract: !canUseContract ? undefined : detail.contractId
         ? () => onDestination("contract", detail.contractId!)
         : customerConfirmed ? (upload = false) => {
-          setContractTemplate(upload ? "customer" : "company");
+          setContractTemplate(upload ? "upload" : "company");
           setTemplateSource("local");
           setError("");
           setContractOpen(true);
@@ -178,7 +179,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
       } : undefined
     });
     return () => onActions();
-  }, [detail, busy, readOnly, allowSimulation, demonstration, needsActualDispatch, customerConfirmed, canUseContract, restoreOutcome]);
+  }, [detail, busy, readOnly, allowSimulation, demonstration, customerConfirmed, canUseContract]);
 
   async function update<T>(action: () => Promise<T>, onSaved: (saved: T) => void) {
     if (pending.current) return;
@@ -274,7 +275,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     const selected = new FormData(event.currentTarget).get("customerTemplate");
     void update(async () => {
       if (contractTemplate === "company") return generateQuoteContract(version.id, { template: "company" });
-      if (templateSource !== "local") {
+      if (contractTemplate === "customer" && templateSource !== "local") {
         return generateQuoteContract(version.id, { template: "customer", customerTemplateId: templateSource });
       }
       return generateQuoteContract(version.id, { template: "customer", customerTemplate: selected instanceof File && /\.pdf$/i.test(selected.name)
@@ -313,7 +314,13 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     </div>}
     {detail && <QuoteSelectionScreen key={detail.id} mountContract={mountContract} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
       formatAmount={formatAmount} discountScope={"approved-" + detail.id}
-      flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} />}
+      flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} busy={busy}
+        onFollowup={!readOnly && (!demonstration || allowSimulation) && !orderLinked && !detail.contractId
+          && !detail.salesOrderId && !detail.priceRevision?.pending ? () => {
+            setError("");
+            setOutcome(restoreOutcome || (needsActualDispatch ? "dispatch" : ""));
+            setFollowupOpen(true);
+          } : undefined} />}
       onChanged={() => {}} onLine={() => {}} />}
     <p className={status || error && !followupOpen && !orderOpen && !contractOpen ? "quote-flow-message" : "sr-only"} role="status">
       {error && !followupOpen && !orderOpen && !contractOpen ? error : status}
@@ -372,12 +379,12 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
       </DialogContent>
     </Dialog>}
     {detail && <Dialog open={contractOpen} onOpenChange={open => { if (!pending.current) setContractOpen(open); }}>
-      <DialogContent className="arc-workbench-theme sel-dialog" title={contractTemplate === "customer" ? "上传合同" : "生成合同"}
-        closeLabel={contractTemplate === "customer" ? "关闭上传合同" : "关闭生成合同"} description={detail.code + " · " + detail.version}>
+      <DialogContent className="arc-workbench-theme sel-dialog" title={contractTemplate === "upload" ? "上传合同" : "生成合同"}
+        closeLabel={contractTemplate === "upload" ? "关闭上传合同" : "关闭生成合同"} description={detail.code + " · " + detail.version}>
         <form className="quote-flow-form" onSubmit={generateContract}>
-          <Select label="合同模板" value={contractTemplate} disabled={busy}
+          {contractTemplate !== "upload" && <Select label="合同模板" value={contractTemplate} disabled={busy}
             options={[{ value: "company", label: "公司模板" }, { value: "customer", label: "客户模板" }]}
-            onValueChange={value => { setContractTemplate(value === "customer" ? "customer" : "company"); setError(""); }} />
+            onValueChange={value => { setContractTemplate(value === "customer" ? "customer" : "company"); setError(""); }} />}
           {contractTemplate === "customer" && <>
             {archivedTemplates.templates.length > 0 && <Select label="客户模板来源" value={templateSource} disabled={busy}
               options={[{ value: "local", label: "上传本地模板" },
@@ -387,17 +394,18 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
               onValueChange={value => { setTemplateSource(value); setError(""); }} />}
             {archivedTemplates.loading && <p className="quote-flow-empty" role="status">正在读取客户合同模板…</p>}
             {archivedTemplates.error && <p role="alert">{archivedTemplates.error}</p>}
-            {templateSource === "local" && <label className="quote-flow-field">
-              客户模板原件
+          </>}
+          {(contractTemplate === "upload" || (contractTemplate === "customer" && templateSource === "local")) &&
+            <label className="quote-flow-field">
+              {contractTemplate === "upload" ? "合同文件" : "客户模板原件"}
               <input type="file" name="customerTemplate" accept={customerTemplateAccept} required disabled={busy} />
               <span className="quote-flow-empty">支持 DOCX、XLSX 或 PDF，限 10 MB</span>
             </label>}
-          </>}
           {contractTemplate === "company" && <p className="quote-flow-empty">使用京能通用销售合同模板，按本版报价生成合同草稿。</p>}
           {error && <p role="alert">{error}</p>}
           <div className="sel-dialog-actions">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setContractOpen(false)}>取消</Button>
-            <Button type="submit" variant="primary" loading={busy}>{contractTemplate === "customer" ? "使用客户合同" : "生成合同草稿"}</Button>
+            <Button type="submit" variant="primary" loading={busy}>{contractTemplate === "upload" ? "确认上传" : contractTemplate === "customer" ? "使用客户合同" : "生成合同草稿"}</Button>
           </div>
         </form>
       </DialogContent>

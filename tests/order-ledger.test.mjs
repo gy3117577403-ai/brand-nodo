@@ -144,3 +144,22 @@ test("nodo · 混合计量单位分别统计发齐和签齐的明细", () => {
     delivery:{batches:[{}],items:[{ordered:2,sent:2,accepted:1},{ordered:3,sent:3,accepted:3}]} });
   assert.deepEqual(info,{label:"发齐 2 / 2 项",signed:"签齐 1 / 2 项",detail:"",percent:null});
 });
+
+test("订单进度按交期状态筛选，使用列表同一业务日期", () => {
+  const shown = (due, commitment, extra = {}, filters = {}) => matches({ ...order, due, ...extra },
+    { fields: "progress", query: "", filters: { ...emptyFilters, commitment, ...filters } }, stages, person, "2026-12-29");
+  assert.equal(shown("2026-12-28", "late"), true);
+  assert.equal(shown("2026-12-29", "late"), false);
+  assert.equal(shown("2026-12-28", "soon"), false);
+  assert.equal(shown("2026-12-29", "soon"), true);
+  assert.equal(shown("2027-01-04", "soon"), true);
+  assert.equal(shown("2027-01-05", "soon"), false);
+  assert.equal(shown("2026-12-29", "soon", {}, { from: "2026-12-30" }), false);
+  for (const state of ["late", "soon"]) {
+    assert.equal(shown("", state), false);
+    const due = state === "late" ? "2026-12-28" : "2026-12-29";
+    assert.equal(shown(due, state, { stage: "closed" }), false);
+    assert.equal(shown(due, state, { commitmentPending: true }), false);
+    assert.equal(shown(due, ""), true);
+  }
+});

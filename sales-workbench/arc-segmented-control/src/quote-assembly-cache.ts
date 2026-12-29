@@ -117,7 +117,7 @@ export function useAssemblyDirectory(active: boolean) {
         const books = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
         const records = books.flatMap(book => book.items);
         const folders = books.flatMap(book => book.materialCatalog?.categories ?? []);
-        const categories = attachmentCategories(folders, modelKinds, records.filter(isAssemblyOption).map(attachmentCategory));
+        const categories = attachmentCategories(folders, modelKinds, records.filter(item => !item.supplySource).map(attachmentCategory));
         const value = { parts: new Map(records.map(item => [item.id, item])), categories };
         if (books.length === modelKinds.length) remember(directoryKey, value);
         setDirectory(value);

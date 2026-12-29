@@ -131,6 +131,8 @@ function FilterForm({ context: ctx, source, selection, change, close, statuses, 
           setDraft({ ...draft, commitment, ...(commitment === "pending" ? { from: "", through: "" } : {}) });
         }}>
         <option value="">全部交期状态</option>
+        <option value="late">逾期订单</option>
+        <option value="soon">临期订单</option>
         <option value="confirmed">已定交期</option>
         <option value="pending">交期待定</option>
       </select></label>}
