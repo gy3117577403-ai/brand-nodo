@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type ReactNode} from "react";
+import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
 import {Ellipsis,X,ArrowRight} from "lucide-react";
@@ -12,6 +12,8 @@ const labels={removed:"删除",added:"新增",changed:"修改"};
 export function AssemblyEntry({name,entryKey,facts,children}:{
   name:string;entryKey:string;facts:RowFacts;children:ReactNode;
 }) {
+  const anchor=useRef<HTMLDivElement>(null);
+  const [side,setSide]=useState<"right"|"top">("right");
   const timer=useRef<number|undefined>(undefined);
   const [open,setOpen]=useState<"hover"|"pinned">();
   const [menu,setMenu]=useState(false);
@@ -26,11 +28,22 @@ export function AssemblyEntry({name,entryKey,facts,children}:{
     timer.current=window.setTimeout(()=>setOpen("hover"),1000);
   }
   useEffect(()=>()=>window.clearTimeout(timer.current),[]);
+  useLayoutEffect(()=>{
+    const row=anchor.current;
+    if(!open||!row)return;
+    // A full-width list leaves no space on either side. Let Radix flip vertically.
+    const position=()=>setSide(document.documentElement.clientWidth-row.getBoundingClientRect().right>=330+8+12?"right":"top");
+    position();
+    const observer=new ResizeObserver(position);
+    observer.observe(row);
+    window.addEventListener("resize",position);
+    return ()=>{observer.disconnect();window.removeEventListener("resize",position)};
+  },[open]);
   const header=<div className="asm-hint-head"><strong>{name}</strong>
     {open==="pinned"&&<button type="button" aria-label="关闭参数" onClick={dismiss}><X size={15}/></button>}</div>;
   return <Popover.Root open={!!open} onOpenChange={v=>{if(!v)dismiss()}}>
     <Popover.Anchor asChild>
-      <div className="cabinet-material-pick" data-change={facts.change}
+      <div ref={anchor} className="cabinet-material-pick" data-change={facts.change}
         onMouseEnter={()=>{facts.hover?.(entryKey);delay();}} onMouseLeave={()=>{facts.hover?.();if(open!=="pinned")dismiss()}}
         onFocus={e=>{if(e.target.matches(":focus-visible"))delay()}}
         onBlur={()=>{if(open!=="pinned")dismiss()}} onPointerDown={dismiss}
@@ -57,7 +70,7 @@ export function AssemblyEntry({name,entryKey,facts,children}:{
       </div>
     </Popover.Anchor>
     <Popover.Portal>
-      <Popover.Content className="arc-workbench-theme eng-theme asm-row-hint" side="right" sideOffset={8} collisionPadding={12}
+      <Popover.Content className="arc-workbench-theme eng-theme asm-row-hint" side={side} align={side==="right"?"center":"start"} sideOffset={8} collisionPadding={12}
         role={open==="pinned"?"dialog":"tooltip"} aria-label={name+"参数"} data-hover={open==="hover"||undefined}
         onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()}
         onEscapeKeyDown={e=>{e.stopPropagation();dismiss()}}>
