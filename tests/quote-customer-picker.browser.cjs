@@ -324,7 +324,23 @@ async function run() {
     console.log("PASS sales ownership, pinyin search, deselection and independent recent/private groups");
 
     await input.press("ArrowDown");
-    assert((await input.getAttribute("aria-activedescendant")).includes("option-customer-"));
+    assert.equal(await input.getAttribute("aria-activedescendant"), "quote-customer-option-customer-" + mineNew.customerId);
+    await input.press("Enter");
+    await selected(ownName);
+    const methods = dialog.getByRole("radiogroup", { name: "报价方式" });
+    assert.deepEqual(await methods.getByRole("radio").allTextContents(), ["全新报价", "历史订单报价"],
+      "Quote methods must only display their names");
+    const fresh = methods.getByRole("radio", { name: "全新报价", exact: true });
+    const history = methods.getByRole("radio", { name: "历史订单报价", exact: true });
+    await fresh.press("ArrowRight");
+    await dialog.getByRole("combobox", { name: "历史订单", exact: true }).waitFor();
+    assert(await history.isChecked());
+    assert(await submit.isDisabled(), "The recent customer alone cannot submit a historical order");
+    await history.press("ArrowLeft");
+    assert(await fresh.isChecked());
+    await selected(ownName);
+    assert.equal(await button("最近使用").getAttribute("aria-pressed"), "true");
+    assert.deepEqual(await rows.allInnerTexts(), [ownName]);
     await input.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await open();

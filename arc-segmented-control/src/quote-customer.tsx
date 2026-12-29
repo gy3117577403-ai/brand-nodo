@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useIntakeBackup } from "./draft-recovery";
 import Button from "./arc/button/button";
-import { ArrowRight, Check, FilePlus2, History, Plus } from "lucide-react";
+import { ArrowRight, Building2, Check, FilePlus2, History, Plus } from "lucide-react";
 import { RadioCards } from "./arc/radio-cards/radio-cards";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Input } from "./arc/input/input";
@@ -140,8 +140,8 @@ function useCustomerSearch(records:Customer[], recent:string[], owner:string, na
 }
 
 const methods=[
-  {value:"new", icon:<FilePlus2/>, label:"全新报价", description:"从零开始选型"},
-  {value:"history", icon:<History/>, label:"历史订单报价", description:"复用已有配置"}
+  {value:"new", icon:<FilePlus2/>, label:"全新报价"},
+  {value:"history", icon:<History/>, label:"历史订单报价"}
 ];
 const noIds:string[]=[];
 const customerGroups=[{value:"recent",label:"最近使用"},{value:"mine",label:"我的客户"}];
@@ -232,12 +232,16 @@ export function QuickQuoteIntake({open, session, options, close}: {
   const rows:ResultRow[]=available.slice(0,limit).map(c=>({
     key:"customer-"+c.id,label:c.name,selected:picked===c.id,
     disabled:counts.get(compact(c.name))!>1 && !(exact.length===1 && exact[0].id===c.id) && picked!==c.id,
-    content:<><ResultName text={c.name} query={name}/>{picked===c.id && <Check size={17} aria-hidden/>}</>
+    content:<><span className="start-customer-icon" aria-hidden="true">
+      {picked===c.id ? <Check size={16} strokeWidth={2.4}/> : <Building2 size={16} strokeWidth={1.7}/>}
+    </span><ResultName text={c.name} query={name}/></>
   }));
   if(canCreate){
     const text="新建客户「"+draftName+"」";
     rows.push({key:"new-"+fresh.id,label:text,selected:explicitNew,
-      content:<><Plus size={16} aria-hidden/><ResultName text={text}/>{explicitNew && <Check size={17} aria-hidden/>}</>});
+      content:<><span className="start-customer-icon" aria-hidden="true">
+        {explicitNew ? <Check size={16} strokeWidth={2.4}/> : <Plus size={16}/>}
+      </span><ResultName text={text}/></>});
   }
 
   function change(value:string) {
@@ -317,6 +321,7 @@ export function QuickQuoteIntake({open, session, options, close}: {
       onOpenAutoFocus={e=>{e.preventDefault();input.current?.focus();}}
       onCloseAutoFocus={e=>{e.preventDefault();if(!completed.current&&session.trigger?.isConnected)session.trigger.focus({preventScroll:true});}}>
       <form id="sales-create-form" className="quick-quote-form" onSubmit={submit} noValidate
+        data-recent-count={suggest?.recent.length} data-method={method}
         onKeyDownCapture={e=>{
           if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229){e.stopPropagation();return;}
           if(e.key==="Enter" && (e.ctrlKey||e.metaKey)){

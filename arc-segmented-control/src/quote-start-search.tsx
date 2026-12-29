@@ -21,13 +21,13 @@ export function ResultName({ text, query="" }: { text:string; query?:string }) {
   const [show,setShow]=useState(false);
   const start=query.trim() ? text.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
   const end=start+query.trim().length;
-  return <Hint.Root delayDuration={1000} open={show} onOpenChange={next=>{
+  return <Hint.Root delayDuration={1000} disableHoverableContent open={show} onOpenChange={next=>{
     const node=name.current;
     setShow(!!(next && node && node.scrollWidth>node.clientWidth));
   }}>
     <Hint.Trigger asChild><span ref={name} className="start-name">{start<0 ? text :
       <>{text.slice(0,start)}<mark>{text.slice(start,end)}</mark>{text.slice(end)}</>}</span></Hint.Trigger>
-    <Hint.Portal><Hint.Content sideOffset={6} collisionPadding={12} className={tip.tooltip+" start-name-tip"}>
+    <Hint.Portal><Hint.Content side="bottom" sideOffset={12} collisionPadding={12} className={tip.tooltip+" start-name-tip"}>
       {text}
     </Hint.Content></Hint.Portal>
   </Hint.Root>;
