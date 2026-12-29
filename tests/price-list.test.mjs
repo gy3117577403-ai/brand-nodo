@@ -103,6 +103,34 @@ test("GD casters share a row across price and scope differences without merging 
   assert.deepEqual([...specificationGroups([pending]).values()],[[pending]]);
 });
 
+test("采购件同系列按规格切换，搜索和价格仍指向原型号",()=>{
+  const wheels=["40-F","60-F-PEU","60-F-PUS","80-F","100-F"].map((spec,i)=>({
+    id:String(i),kind:"auxiliary",name:"福马轮",category:"挂装与移动",unit:"件",measure:"piece",
+    code:"JN-ATT-037-GD-"+spec,specification:"GD-"+spec,price:i===3?"22.0000":null,
+    salesPrice:i===4?"50.0000":null,targets:i===0?[]:["JP","JS"],
+  }));
+  const standard={...wheels[0],id:"std",code:"JN-XL-64-225",specification:"标准规格",unit:"个"};
+  const all=[...wheels,standard],key=specificationKeys(all);
+  assert.deepEqual([...specificationGroups(all,key).values()],[wheels,[standard]]);
+  assert.deepEqual(specificationPrices(all,key).get(key(wheels[0])),wheels);
+  const hits=all.filter(p=>p.code.includes("60-F-PUS"));
+  assert.deepEqual(specificationGroups(hits,key).get(key(wheels[0])),[wheels[2]]);
+  for(const change of [{kind:"accessory"},{category:"其他"},{unit:"套"},{measure:"length"},
+    {supplySource:"辅材"},{customModel:true},{selectable:false},{code:"JN-ATT-038-GD-60-F"},
+    {specification:wheels[0].specification},{specification:""}]){
+    assert.equal(specificationGroups([wheels[0],{...wheels[1],...change}]).size,2);
+  }
+});
+
+test("采购件的配置变体共享一行，辅材和套件不参与",()=>{
+  const lock={id:"steel",kind:"auxiliary",name:"MS830 双门锁",code:"JN-MS830-STEEL",
+    specification:"普钢配置",category:"采购件",unit:"件",price:"31.0000"};
+  const inox={...lock,id:"inox",code:"JN-MS830-STAINLESS",specification:"不锈钢配置",price:"180.0000"};
+  assert.deepEqual([...specificationGroups([lock,inox]).values()],[[lock,inox]]);
+  for(const patch of [{supplySource:"辅材BOM清单"},{kitId:"kit"}])
+    assert.equal(specificationGroups([{...lock,...patch},{...inox,...patch}]).size,2);
+});
+
 test("self-made rows keep formulas and targets together within each material",()=>{
   const top={id:"a",kind:"accessory",code:"JN-XL-50-141",name:"防雨顶",targets:["AE"],
     costRule:{rule:50,material:"SECC",cabinet:{宽度:200,深度:150}}};
@@ -174,6 +202,28 @@ const p={name:"门锁",id:"lock",code:"A",modelCode:"MS821",specification:"不�
   price:"12.5000",basis:"参考价",editable:true,selectable:true,modelStatus:"pending",meshUrl:"/mesh",
   standard:{revision:1,rules:[{mode:"conditional",target:"AE",groups:[[{field:"height",op:">",value:800}]],
     qty:{type:"fixed",value:1},variant:"stainless"}]}};
+
+test("接地线各规格使用自己的模型和独立采购价，原编码仍可搜索",()=>{
+  const wire=(code,specification,price)=>({...p,id:code,code,modelCode:code,kind:"auxiliary",
+    name:price?"接地线":"接地线 · 编织带",category:"配置变形",specification,unit:"件",measure:"piece",
+    meshUrl:price?undefined:"/mesh/"+code,price,salesPrice:price?"10.0000":null});
+  const green=wire("JN-ATT-036-GREEN-YELLOW","黄绿双色",null);
+  const silver=wire("JN-ATT-036-SILVER","银色",null);
+  const yellow=wire("JN-XL-62-223","黄绿线","5.0000"),braid=wire("JN-XL-63-224","编织带","3.0000");
+  const input=[braid,green,yellow,silver],before=structuredClone(input);
+  const rows=catalogEntries(input,info,"AE");
+  assert.deepEqual(rows.map(r=>[r.p.code,r.linkedRate.p.code,r.price,r.face]),
+    [[green.code,yellow.code,5,10],[silver.code,braid.code,3,10]]);
+  assert.equal(specificationGroups(rows.map(r=>r.p)).size,1);
+  for(const r of rows){
+    assert.ok(matches(r,{...emptyQuery,rate:"参考价",mesh:"有三维"},[normalize(r.linkedRate.p.code)]));
+    assert.ok(!matches(r,{...emptyQuery,rate:"待定价"},[]));
+  }
+  assert.deepEqual(input,before);
+  for(const list of [[green,braid],[yellow,braid],[green,yellow,{...yellow,id:"duplicate"}],
+    [{...green,price:"7.0000"},yellow],[green,{...yellow,unit:"套"}],[green,{...yellow,priceHidden:true}]])
+    assert.equal(catalogEntries(list,info,"AE").length,list.length);
+});
 
 test("AE uses the directory name, keeping cabinet keys for filtering and historical searches",()=>{
   const doors=["AE-101","AE-202"];

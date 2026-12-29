@@ -111,7 +111,9 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const members=specificationPrices(catalog.map(row=>row.p),specificationKey);
     return new Map([...members].map(([key,items])=>[key,modelPriceRows(items,library)]));
   },[catalog,library,specificationKey]);
-  const pricesFor=(item:PriceRecord)=>families.get(specificationKey(item));
+  // Independent purchased models keep their own face-price editor when grouped.
+  const pricesFor=(item:PriceRecord)=>item.kind==="auxiliary"&&!parents.has(item.id)
+    ?undefined:families.get(specificationKey(item));
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   // Filter first so an exact code or size search selects that archive, even in a collapsed family.
   const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)),specificationKey);
@@ -134,15 +136,17 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     }
     const p=items.find(item=>item.id===selectedSpecs[key])??
       items.find(parentDrawing)??items[0];
-    return {...byId.get(p.id)!,assembly:verdicts.get(p.id)!.label};
+    const entry=byId.get(p.id)!;
+    if(entry.linkedRate)activeRates.set(p.id,entry.linkedRate);
+    return {...entry,assembly:verdicts.get(p.id)!.label};
   });
   const visible=new Set(entries.map(row=>row.id));
   function specPicker({p,name}:Entry){
     const key=specificationKey(p);
     const options=purchaseRates.get(p.id)??groups.get(key);
-    p=activeRates.get(p.id)?.p??p;
+    if(purchaseRates.has(p.id))p=activeRates.get(p.id)?.p??p;
     if(!options||options.length<2)return null;
-    const count=families.get(key)?.length??options.length;
+    const count=pricesFor(p)?.length??options.length;
     const spec=specificationLabel(p)||p.code;
     const material=p.costRule?.material||p.material;
     const suffix=material?" · "+material:"";
@@ -307,13 +311,16 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   return <section className="price-catalog pc-library" aria-label={libraryName}>
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
     <Filters {...controls}/>
-    {manager.tools(actionRows)}
+    {manager.tools(actionRows,item=>activeRates.get(item.id)?.p??item)}
     <div className="pc-content" data-fold={layout.collapsed||undefined}>
       {!layout.collapsed&&<Categories {...controls}/>}
       <div className="pc-results">
         {!rows.length?<div className="pc-empty">
-          <SearchX/><strong>{data.items.length?"没有符合条件的物料":"暂无物料档案"}</strong>
-          {!!data.items.length&&<Button size="sm" variant="secondary" onClick={reset}>清空筛选</Button>}
+          <SearchX/><strong>{catalog.length?"没有符合条件的物料":"暂无物料档案"}</strong>
+          {!!catalog.length&&<>
+            <span>{libraryName}共 {new Set(models.map(specificationKey)).size} 项，分类数量随筛选条件变化。</span>
+            <Button size="sm" variant="secondary" onClick={reset}>清空筛选</Button>
+          </>}
         </div>:list?
           <PriceTable key={columns.map(c=>c.key).join()+sortReset} rows={entries} columns={columns} layout={layout} arrange={arrange} pin={trial?.id||parents.get(price)?.id||price}
             caption={libraryName+"物料清单"} sort={sort} onSort={value=>{resetTop();sortBy(value);}}

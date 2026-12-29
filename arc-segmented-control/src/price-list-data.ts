@@ -152,6 +152,23 @@ export function specificationKeys(items:PriceRecord[],parents=specificationParen
   });
   const keys=new Map(records.map(({id,name,material})=>
     [id,name===panelName?jpPanelFamily:materials.get(name)!.size>1?JSON.stringify([name,material]):name]));
+  // Purchased variants have independent drawings, prices and assembly records.
+  // Only collapse rows the specification picker can distinguish unambiguously.
+  const purchases=new Map<string,PriceRecord[]>();
+  for(const p of items){
+    if(p.kind!=="auxiliary"||p.supplySource||p.selectable===false||p.customModel||p.kitId||
+       parents.has(p.id)||!p.name?.trim()||!p.specification?.trim())continue;
+    const series=p.code?.match(/^JN-ATT-\d+(?:-GD)?(?=-|$)/)?.[0]??"";
+    const key=JSON.stringify(["purchase",categoryOf(p),normalize(p.name),p.unit,p.measure,series]);
+    const group=purchases.get(key);
+    if(group)group.push(p);
+    else purchases.set(key,[p]);
+  }
+  for(const [key,variants] of purchases){
+    if(variants.length<2)continue;
+    const labels=new Set(variants.map(p=>normalize(specificationLabel(p)||p.code)));
+    if(labels.size===variants.length)for(const p of variants)keys.set(p.id,key);
+  }
   for(const [id,head] of parents)keys.set(id,"family:"+head.code);
   return (p:PriceRecord)=>keys.get(p.id)??p.id;
 }
@@ -188,12 +205,37 @@ export function specificationGroups(items:PriceRecord[],keyOf=specificationKeys(
   return groups;
 }
 
+// Each grounding wire has a distinct drawing and a separate purchase archive.
+// Resolve before filtering so either code finds the same model and its own rate.
+const earthWires=[
+  ["JN-ATT-036-GREEN-YELLOW","JN-XL-62-223"],
+  ["JN-ATT-036-SILVER","JN-XL-63-224"],
+] as const;
 export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:string,library?:CostLibrary):Entry[] {
   const groups=priceGroups(items);
-  return items.filter(p=>(groups.get(p.id)?.head.id??p.id)===p.id)
+  const rates=new Map<string,PriceRecord>();
+  const linked=new Set<string>();
+  for(const [modelCode,rateCode] of earthWires){
+    const models=items.filter(p=>p.code===modelCode&&p.kind==="auxiliary");
+    const prices=items.filter(p=>p.code===rateCode&&p.kind==="auxiliary");
+    if(models.length!==1||prices.length!==1)continue;
+    const [model]=models,[rate]=prices;
+    if([model,rate].some(p=>p.supplySource||p.customModel||p.selectable===false||p.kitId)||
+       model.unit!==rate.unit||model.measure!==rate.measure||!!model.priceHidden!==!!rate.priceHidden||
+       model.price!=null||model.salesPrice!=null||model.facePrices?.length)continue;
+    rates.set(model.id,rate);
+    linked.add(rate.id);
+  }
+  return items.filter(p=>!linked.has(p.id)&&(groups.get(p.id)?.head.id??p.id)===p.id)
     .map(p=>{
       const group=groups.get(p.id);
-      return group?.paired?kitEntry(group,info,scope,library):describe(p,info,scope,library,group);
+      if(group?.paired)return kitEntry(group,info,scope,library);
+      const model=describe(p,info,scope,library,group);
+      const rate=rates.get(p.id);
+      if(!rate)return model;
+      const linkedRate=describe(rate,info,scope,library);
+      return {...model,linkedRate,price:linkedRate.price,face:linkedRate.face,faceStatus:linkedRate.faceStatus,
+        faceIssue:linkedRate.faceIssue,text:model.text+" "+normalize([rate.code,rate.name,rate.specification].join(" "))};
     });
 }
 
@@ -262,7 +304,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
       ...aliases,paired?spec:"",review?"模型待核":"",review.split(" · ")[0],p.previewKind==="plate"?"AE03":""].join(" "))};
 }
 type PartEntry=ReturnType<typeof describe>;
-export type Entry=PartEntry&{partFilters?:PartEntry[]};
+export type Entry=PartEntry&{partFilters?:PartEntry[];linkedRate?:PartEntry};
 // Only this directory uses the live formula result for completion. A quotation
 // picker and all price writes still receive the original catalogue record.
 export function listProgress(row:Entry,info:MaterialCatalog,scope:string):ReturnType<typeof progress> {
@@ -272,13 +314,13 @@ export function listProgress(row:Entry,info:MaterialCatalog,scope:string):Return
     return [...states];
   }
   const p=row.p;
-  const states=progress(row.formula&&!p.priceHidden ? {...p,price:row.price===null?null:String(row.price)} : p,info,scope);
+  const states=progress((row.formula||row.linkedRate)&&!p.priceHidden ? {...p,price:row.price===null?null:String(row.price)} : p,info,scope);
   if(!row.review&&(!row.faceIssue||p.priceHidden))return states;
   if(!states.includes("待核对"))states.push("待核对");
   return states.filter(s=>s!=="已完成");
 }
-function matchesPart(row:PartEntry,q:Query) {
-  const {p}=row;
+function matchesPart(row:Entry,q:Query) {
+  const p=row.linkedRate?.p??row.p;
   return (!q.rate||(!p.priceHidden&&(q.rate==="已定价"?row.price!==null:
       (row.formula?row.price===null?"待定价":"公式价":rateOf(p))===q.rate)))
     && (!q.formula||(!p.priceHidden&&p.kind==="accessory"&&(row.formula?"已匹配":"待匹配")===q.formula))

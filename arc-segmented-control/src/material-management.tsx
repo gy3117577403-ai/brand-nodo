@@ -157,7 +157,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   function toggle(key: string) {
     setSelected(old => old.includes(key) ? old.filter(k => k !== key) : [...old, key]);
   }
-  function tools(rows: PriceRecord[]) {
+  function tools(rows: PriceRecord[], priceRecord: (item: PriceRecord) => PriceRecord = item => item) {
     if (!info) return null;
     const chosen = rows.filter(row => selected.includes(row.id));
     const all = !!rows.length && chosen.length === rows.length;
@@ -204,7 +204,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
             <ListChecks size={16} aria-hidden="true" />{adding ? "取消添加" : batch ? "退出批量" : "批量管理"}</Button>
         </>}
       </div>}
-      {browsing && rates && <BulkRates items={chosen.length ? chosen : rows} close={()=>setRates(false)}
+      {browsing && rates && <BulkRates items={(chosen.length ? chosen : rows).map(priceRecord)} close={()=>setRates(false)}
         done={msg=>{setRates(false);setNotice(msg);}}/>}
       {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
       {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
