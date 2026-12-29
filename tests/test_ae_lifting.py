@@ -5,7 +5,6 @@ import ae_fixings
 import ae_lifting
 import engineering_openings
 from material_fittings import AE_PROFILE
-from workspace_common import Problem
 import engineering_drawings
 
 
@@ -34,8 +33,9 @@ class LiftingTrial(unittest.TestCase):
                     self.assertEqual((point["y"], point["z"]), ((sheet["spec"]["depth"]+20)/2, 1000))
                     self.assertEqual((point["u"], point["v"], 13.5), (hole["u"], hole["v"], hole["diameter"]))
                 self.assertEqual(ae_fixings.plan(sheet, layout["holes"])["holes"], [])
-                with self.assertRaises(Problem):
-                    engineering_drawings.start(None, None, 1, True, None, None, dict(fixingPlan=layout), True)
+                payload = dict(fixingPlan=layout)
+                self.assertTrue(ae_lifting.hold(payload))
+                self.assertFalse(engineering_drawings.generation_block(payload, True))
 
     def test_toggling_wall_and_rings_keeps_manual_holes(self):
         for depth, count in ((499, 2), (500, 4)):

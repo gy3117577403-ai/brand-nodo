@@ -1,9 +1,9 @@
-import { followTask } from "./work-progress";
-import { WorkProgress } from "./task-center";
+import { duration, followTask, snapshot as taskSnapshot, subscribe } from "./work-progress";
+import { useClock, WorkProgress } from "./task-center";
 import * as Popover from "@radix-ui/react-popover";
 import {IndexRail,MaterialTable,MarkerLayer,type DeliveryActions,type Projection} from "./engineering-delivery";
 import { ListTree, Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
@@ -179,7 +179,20 @@ function DrawingVersions({ project, label, revision, versions, disabled, onRevis
   </Popover.Root>;
 }
 
-import {useWork} from "./ae-workflow";
+function DrawingProgressLabel({ view, requesting }: { view: CabinetDrawingStatus; requesting: boolean }) {
+  const { items } = useSyncExternalStore(subscribe, taskSnapshot);
+  const job = !requesting && view.jobId ? items.find(item => item.id === view.jobId) : undefined;
+  useClock(true);
+  const percent = requesting ? 0 : Math.max(view.progress, job?.percent ?? 0);
+  const [started, setStarted] = useState(Date.now);
+  useEffect(() => {
+    if (job) setStarted(previous => Math.min(previous, Date.now() - job.elapsed * 1000));
+  }, [job]);
+  const elapsed = (Date.now() - started) / 1000;
+  const stage = requesting ? "提交出图" : view.state === "queued" ? "排队出图" : "出图中";
+  return <>{stage} {percent}% · {duration(elapsed)}</>;
+}
+
 type Transfer = { format: DrawingFormat; url: string; phase: "fetching" | "sent" | "failed"; message: string };
 
 function DrawingDownloads({ sheet, downloads, label }: { sheet?: CabinetDrawingSheet; downloads: CabinetDrawingLink[]; label: string }) {
@@ -292,7 +305,8 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   const [listOpen,display]=useState(true);
   const [paperTab, setPaperTab] = useState("drawings");
   const [loadedView, setView] = useState<CabinetDrawingStatus | null>(null);
-  const work=useWork();
+  const submitting = useRef(false);
+  const directory = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
   const [requesting, setRequesting] = useState(false);
   const [refresh, reload] = useState(0);
@@ -309,6 +323,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
     onArchive();
   }, [view?.state, onArchive]);
   useEffect(() => {
+    submitting.current = false;
     setRequesting(false);
     setError("");
     if (draftGeometry) return;
@@ -335,7 +350,9 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
 
   async function generate() {
     const active = signal.current;
-    if (!active || requesting) return;
+    if (!active || active.aborted || submitting.current || !canGenerate) return;
+    submitting.current = true;
+    pickTab("drawings");
     setRequesting(true);
     setError("");
     try {
@@ -347,6 +364,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
       }
     } catch (cause) {
       if (!active.aborted) {
+        submitting.current = false;
         setRequesting(false);
         setError(explain(cause));
       }
@@ -383,13 +401,29 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
     section(sectionName);setTab("bill");
   }
   const running = view?.state === "running" || view?.state === "queued" || requesting;
-  const reason = error || (view?.state === "failed" && !view.cancelled ? view.message : "");
-  useEffect(()=>{if(reason)work?.error(reason);},[reason]);
+  const failure = !running && view?.state === "failed" && !view.cancelled ? view.message : "";
   const reuse = view?.state === "reference";
   const base = view?.base;
   const version = view?.versions?.find(item => item.revision === revision);
-  const canGenerate = showingPaper && !production && !reference && !pendingDraft && !disabled && view?.canGenerate && !running &&
-    (view.state === "idle" || view.state === "failed");
+  const archived = view?.state === "ready" || reuse;
+  const block = draftGeometry ? "草稿需先保存修订或完成销售审批"
+    : !view ? (error ? "请重新读取图纸状态" : "正在读取图纸状态")
+    : archived || running ? ""
+    : historical ? "历史修订只读，请切换至当前版本"
+    : pendingDraft ? "保存修订或完成审批后可出图"
+    : disabled ? "正在切换或保存修订"
+    : view.generationBlock || (!view.engineAvailable ? "完整 CAD 出图资源尚未配置"
+      : !view.canGenerate ? "当前修订暂不可出图" : "");
+  const canGenerate = !block && !running && !!view?.canGenerate && (view.state === "idle" || view.state === "failed");
+
+  function showOutput() {
+    const first = view?.sheets.find(sheet => sheet.pdf) ?? view?.sheets[0];
+    if (!first) return;
+    pickTab("drawings");
+    pick("");
+    choose(before => ({ ...before, [revision + ":drawings"]: first.key }));
+    requestAnimationFrame(() => directory.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus());
+  }
 
   function pickTab(value: string) {
     setTab(value);
@@ -425,22 +459,27 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
           <PrintBookDialog task={task} workspace={workspace} view={view} Surface={DrawingSurface} />}
         {production ? forms.toolbar : <DrawingDownloads key={[task, revision, tab, current?.preview].join(":")} label={label} sheet={showingPaper ? current : undefined}
           downloads={showingPaper && reference ? [] : view?.downloads ?? []} />}
-        {!production&&pendingDraft&&!reference&&!view?.sheets.length&&<small className="eng-draw-note">保存修订后可生成新图纸</small>}
-        {canGenerate && <Button type="button" size="sm" className="eng-primary-action" onClick={() => void generate()}>
-          <FileText size={14} aria-hidden="true" />{view.cancelled ? "重新排队" : view.state === "failed" ? "重试出图" : "生成本版图纸"}
-        </Button>}
+        {block && !error && <small className="eng-draw-note" role="status">{block}</small>}
+        <Button type="button" size="sm" className="eng-primary-action eng-draw-submit"
+          title={block || label + (archived ? " · 查看本版出图成果" : running ? " · 出图处理中" : " · 生成本版图纸")}
+          disabled={archived ? disabled || !view?.sheets.length : !canGenerate} aria-busy={running}
+          onClick={() => archived ? showOutput() : void generate()}>
+          <FileText size={14} aria-hidden="true" />
+          {running && view ? <DrawingProgressLabel view={view} requesting={requesting} />
+            : archived ? "查看出图" : view?.state === "failed" || (error && canGenerate) ? "重试出图" : "生成本版图纸"}
+        </Button>
       </div>
     </div>
-    {error && <div className="eng-cabinet-message" role="alert">
-      <span>{error}</span>
-      <Button type="button" size="sm" variant="secondary" onClick={() => reload(value => value + 1)}>重新读取</Button>
+    {(error || failure) && <div className="eng-cabinet-message" role="alert">
+      <span>{error || failure}</span>
+      {error && <Button type="button" size="sm" variant="secondary" onClick={() => reload(value => value + 1)}>重新读取</Button>}
     </div>}
     {actions&&billing&&<MaterialTable actions={actions} initial={initial} downloads={view?.downloads??[]}/>}
     {measuring && <CabinetTakeoff key={revision + ":" + draftGeometry} task={task} workspace={workspace || draftGeometry}
       revision={revision} label={label} draft={pendingDraft} />}
     {modeling && <section className="eng-draw-model" aria-label="本版三维">{model}</section>}
     {current || production ? <div className="eng-draw-layout" data-rail={!production&&!!page&&listOpen} hidden={!showingPaper}>
-        <nav className="eng-draw-directory" aria-label="图纸目录">
+        <nav ref={directory} className="eng-draw-directory" aria-label="图纸目录">
           {!reference && forms.directory(production, showForm)}
           {groups.map(({ name, rows }) => rows.length > 0 && <div key={name} role="group" aria-label={name}>
             <h3>{name}<small>{rows.length}</small></h3>
@@ -476,19 +515,17 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
       </div> : showingPaper && <div className="eng-draw-empty">
         <FileText size={28} aria-hidden="true" />
         <h3>{draftGeometry ? "草稿三维" : reference && view ? "基础原图暂不可用" : running ? "正在生成本版图纸"
-          : view?.cancelled ? "已取消排队" : view?.state === "failed" ? "本版出图未完成" : view ? "本版未归档图包" : "正在读取图纸"}</h3>
-        {running && !reference && <WorkProgress title="出图进度" id={view?.jobId}
-          label={view?.message || "准备 CAD 出图参数"} value={view?.progress} />}
-        {!view && !running && !reference && !error && <WorkProgress label="读取工程图和清单" delayed />}
+          : view?.cancelled ? "已取消排队" : view?.state === "failed" ? "本版出图未完成" : view ? "本版未归档图包" : error ? "图纸读取失败" : "正在读取图纸"}</h3>
+        {running && !reference && <WorkProgress title="出图进度" id={requesting ? undefined : view?.jobId}
+          label={requesting ? "提交出图请求" : view?.message || "准备 CAD 出图参数"} value={requesting ? 0 : view?.progress} />}
+        {!view && !draftGeometry && !running && !reference && !error && <WorkProgress label="读取工程图和清单" delayed />}
         {draftGeometry && <p>草稿可查看取量。保存本地配置或完成销售审批后，按生效修订出图。</p>}
-        {!reference && view?.state === "failed" && <p role="alert">{view.message}</p>}
-        {!reference && view?.state === "idle" && <p>{version?.hasTakeoff ? "可查看本版已归档的展开与取量。"
-          : view.canGenerate && snapshot ? label+" · "+snapshot.rows.filter(row=>!row.depth).length+" 项选料，同步生成装配图、加工图和物料清单。"
-          : view.canGenerate ? "将从已归档的 " + label + " 生成总装、零件和展开图。"
+        {!running && !reference && view?.state === "idle" && <p>{version?.hasTakeoff ? "可查看本版已归档的展开与取量。"
+          : canGenerate && snapshot ? label+" · "+snapshot.rows.filter(row=>!row.depth).length+" 项选料，同步生成装配图、加工图和物料清单。"
+          : canGenerate ? "将从已归档的 " + label + " 生成总装、零件和展开图。"
             : "可查看本版三维和基础原图。"}</p>}
         {!reference && view?.state === "idle" && version?.hasTakeoff && <Button type="button" size="sm" variant="secondary"
           onClick={() => pickTab("takeoff")}>查看已归档展开</Button>}
-        {!reference && !historical && view?.state === "idle" && !view.engineAvailable && <p>完整 CAD 出图资源尚未配置。</p>}
       </div>}
   </section>;
 }

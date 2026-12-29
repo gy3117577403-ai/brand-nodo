@@ -20,6 +20,15 @@
   flex-wrap: wrap;
 }
 
+.eng-draw-actions {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+.eng-draw-actions .eng-draw-note { overflow-wrap: anywhere; }
+.eng-draw-submit { flex: none; font-variant-numeric: tabular-nums; }
+
 .eng-draw-toolbar {
   justify-content: space-between;
   margin-bottom: 12px;

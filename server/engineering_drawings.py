@@ -16,7 +16,6 @@ import xml.etree.ElementTree as xml
 import zipfile
 
 import ae_lockcuts
-import ae_panels
 import ae_sheet_bridge
 import cad_runtime
 import price_library
@@ -250,15 +249,18 @@ def prepare_delivery(payload, roots, revision, versions):
                                    openings=old["parameters"].get("holes",[]))
 
 
+def generation_block(payload, allowed):
+    if not allowed:
+        return "请选择当前生效的工程修订出图。"
+    return ae_lockcuts.geometry_issue(payload)
+
+
 def start(db, task_id, revision, workspace, exchange, root, payload, allowed):
-    import ae_lifting, ae_wall
-    hold = ae_panels.brace_hold(payload) or ae_lifting.hold(payload) or ae_wall.hold(payload)
-    need(not hold, hold or "", 409)
     previous = lookup(db, task_id, revision, workspace)
     if previous and previous["state"] in {"queued", "ready"}:
         return
-    need(allowed, "请选择当前生效的工程修订出图。", 409)
-    ae_lockcuts.ensure_resolved(payload)
+    block = generation_block(payload, allowed)
+    need(not block, block, 409)
     reference = base_index(root, exchange, payload)
     if reference and matches_standard(payload, reference[0], root):
         return
@@ -916,14 +918,16 @@ def public_drawings(db, task_id, revision, workspace, exchange, root, payload, a
             downloads[2]["name"] = "加工零件清单"
     if state == "failed":
         message = job["message"] or FAILURES["build"]
-    import ae_lifting, ae_wall
-    if hold := ae_panels.brace_hold(payload) or ae_lifting.hold(payload) or ae_wall.hold(payload):
-        allowed, message = False, hold
+    available = engine_ready(root, exchange)
+    block = generation_block(payload, allowed) if state in {"idle", "failed"} else ""
+    if not block and not available and not matched and state in {"idle", "failed"}:
+        block = "完整 CAD 出图资源尚未配置。"
     return {"revision": revision, "state": state, "progress": 100 if state == "ready" else progress,
             **({"jobId": jobs.public_id(job["token"])} if job else {}), "message": message, "base": base,
             **({"cancelled": True} if state == "failed" and message == FAILURES["cancelled"] else {}),
-            "canGenerate": allowed and not matched and engine_ready(root, exchange),
-            "engineAvailable": engine_ready(root, exchange), "sheets": sheets, "downloads": downloads,
+            "canGenerate": state in {"idle", "failed"} and not matched and not block,
+            **({"generationBlock": block} if block else {}),
+            "engineAvailable": available, "sheets": sheets, "downloads": downloads,
             **({"delivery":delivery} if delivery else {})}
 
 

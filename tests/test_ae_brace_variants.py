@@ -115,7 +115,7 @@ class BraceVariantTests(unittest.TestCase):
             result = controls.ctl.plan(sheet, core, [], [], [])
             self.assertTrue(any("沿高度错开" in t for t in result["notes"]))
 
-    def test_revision_stock_bill_and_drawing_hold(self):
+    def test_revision_stock_bill_and_drawing_eligibility(self):
         for code, gauge, grade, kg in ((C,2,"SUS304",None),(Z,1.5,None,.38)):
             sheet = self.sheet(code)
             core = sheet["structurePlan"]
@@ -129,8 +129,8 @@ class BraceVariantTests(unittest.TestCase):
             material = p["materials"]["parts"]["brace"]
             self.assertEqual((material["category"],material.get("grade")), ("stainless", grade))
             self.assertEqual(payload["sheetStock"]["brace"]["thickness"], 1.25)
-            with self.assertRaisesRegex(Problem, "暂停加工"):
-                engineering_drawings.start(None, None, 2, True, None, None, payload, True)
+            self.assertTrue(ae_panels.brace_hold(payload))
+            self.assertFalse(engineering_drawings.generation_block(payload, True))
             payload["materialBom"] = dict(spec=sheet["spec"], units=3, rows=[], revision=2,
                                            structurePlan={"panels":core["panels"]})
             parts = [dict(id="brace_"+hand, code=code, name="弯角件", group="door",

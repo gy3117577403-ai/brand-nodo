@@ -2,6 +2,7 @@ import unittest
 
 import ae_fixings
 import ae_wall
+import engineering_drawings
 from material_fittings import AE_PROFILE
 from workspace_common import Problem
 
@@ -26,7 +27,9 @@ class WallTrial(unittest.TestCase):
                                      {(x,z) for x in (20,w-20) for z in (20,780)})
                     for s in plan["stations"]:
                         self.assertEqual((s["source"],s["diameter"],s["wallSeat"]["gap"]), ("native",8.5,gap))
-                    self.assertTrue(ae_wall.hold(dict(fixingPlan=plan)))
+                    payload = dict(fixingPlan=plan)
+                    self.assertTrue(ae_wall.hold(payload))
+                    self.assertFalse(engineering_drawings.generation_block(payload, True))
                     row["perUnit"] = 1
                     with self.assertRaises(Problem):
                         ae_fixings.plan(sheet)

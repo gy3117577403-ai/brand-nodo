@@ -439,6 +439,7 @@ export interface CabinetDrawingStatus {
   progress: number;
   message: string;
   canGenerate: boolean;
+  generationBlock?: string;
   engineAvailable: boolean;
   sheets: CabinetDrawingSheet[];
   downloads: CabinetDrawingLink[];

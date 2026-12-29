@@ -79,30 +79,51 @@ def explicit(db, company, payload):
     return sheet
 
 
+_STRUCTURE_CHECKS = (
+    ("fastening", "请核对内门与资料盒固定点。"),
+    ("entry", "请核对底部进线与底板开孔。"),
+    ("controls", "请核对门控与顶板种焊。"),
+    ("panels", "请先核对门板与通风孔组。"),
+)
+_LOCK_CHECK = "请先核对门锁位置及双门锁扣，生成确认后的工程修订。"
+
+
+def geometry_issue(payload):
+    """Only invalid geometry blocks drawings. Review and sign-off stay independent."""
+    core = payload.get("structurePlan", {})
+    if core.get("issues"):
+        return "请核对基础结构与槽口位置。"
+    for section, message in _STRUCTURE_CHECKS:
+        if core.get(section, {}).get("issues"):
+            return message
+    if payload.get("fixingPlan", {}).get("issues"):
+        return "请先核对安装件位置，生成新修订。"
+    if payload.get("hingePlan", {}).get("issue"):
+        return "请先核对铰链数量和安装间距，再生成修订。"
+    if any(lock.get("issue") for lock in payload.get("lockPlan", ())):
+        return _LOCK_CHECK
+    return ""
+
+
 def ensure_resolved(payload):
-    # The editable model can precede sign-off. The release check still applies.
+    # Takeoff still requires both valid geometry and the original technical checks.
     if (payload.get("holeReview") or {}).get("mode") == "release":
         need(not any(not f.get("ignored") for f in payload.get("holeFindings", ())),
              "请先完成板面开孔复核。", 409)
-    need(not payload.get("structurePlan", {}).get("issues"), "请核对基础结构与槽口位置。", 409)
-    points=payload.get("structurePlan",{}).get("fastening",{})
-    need(not points.get("issues") and not points.get("pending"),"请核对内门与资料盒固定点。",409)
-    entry=payload.get("structurePlan",{}).get("entry",{})
-    need(not entry.get("hold"), entry.get("hold", ""), 409)
-    need(not entry.get("issues") and not entry.get("pending"),"请核对底部进线与底板开孔。",409)
-    controls=payload.get("structurePlan",{}).get("controls",{})
-    need(not controls.get("issues") and not controls.get("pending"),"请核对门控与顶板种焊。",409)
-    work = payload.get("structurePlan",{}).get("panels",{})
-    need(not work.get("issues") and not work.get("pending"),"请先核对门板与通风孔组。",409)
+    issue = geometry_issue(payload)
+    need(not issue, issue, 409)
+    core = payload.get("structurePlan", {})
+    for section, message in _STRUCTURE_CHECKS:
+        part = core.get(section, {})
+        if section == "entry":
+            need(not part.get("hold"), part.get("hold", ""), 409)
+        need(not part.get("pending"), message, 409)
     fixture = payload.get("fixingPlan", {})
-    need(not fixture.get("issues"), "请先核对安装件位置，生成新修订。", 409)
     need(not fixture.get("outfit", {}).get("pending"), "请技术岗核对底座与防雨顶孔位。", 409)
     hinge = payload.get("hingePlan", {})
     need(not hinge.get("tubeCount") or hinge.get("confirmed"), "待技术岗确认铰链管焊接贴合。", 409)
-    need(not hinge.get("issue"), "请先核对铰链数量和安装间距，再生成修订。", 409)
     for lock in payload.get("lockPlan", ()):
-        need(not lock.get("issue") and (not lock.get("check") or lock["confirmed"]),
-             "请先核对门锁位置及双门锁扣，生成确认后的工程修订。", 409)
+        need(not lock.get("check") or lock.get("confirmed"), _LOCK_CHECK, 409)
 
 
 def options(value):
