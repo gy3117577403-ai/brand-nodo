@@ -43,7 +43,7 @@ class Releases(unittest.TestCase):
                          module="销售端", kind="新增", action="刷新", impact="销售", base="a"*40, commit="b"*40,
                          files={"sales.js":[registry.digest(b"old"), registry.digest(b"new")]})
 
-    def remote_trees(self, base, tip):
+    def remote_trees(self, base, tip, review):
         # This fixture has synthetic revisions. Exercise the real Git path in test_release_main.
         import hashlib
         def index(sales):
@@ -245,6 +245,37 @@ class Releases(unittest.TestCase):
         self.assertFalse(releases.receipts(db, "b", [], {"one"}))
         with self.assertRaises(ValueError):
             self.run_op("report", dict(self.plan, files={"../sales.js":[None,"d"*64]}))
+
+
+
+    def test_retired_bytes_cannot_be_replayed_by_new_commit_or_adoption(self):
+        with patch.object(subprocess, "run", self.switch):
+            self.run_op("publish")
+        state = self.state()
+        self.assertEqual(state["retiredDigests"], {"sales.js": [registry.digest(b"old")]})
+        self.assertNotIn("retiredDigests", releases.feed(state, set(), False, self.new)["items"][0])
+        replay = dict(self.plan, commit="c"*40, base="b"*40,
+                      files={"sales.js": list(reversed(self.plan["files"]["sales.js"]))})
+        self.args.candidate = self.old
+        (self.old / "REVISION").write_text(replay["commit"])
+        for op in ("check", "publish", "adopt"):
+            if op == "adopt":
+                self.args.active = self.old
+            with self.subTest(op=op), self.assertRaisesRegex(ValueError, "历史运行文件"):
+                self.run_op(op, replay)
+        self.assertEqual(self.state()["revision"], "b"*40)
+        self.assertEqual(len(self.state()["history"]), 1)
+
+    def test_divergent_plan_does_not_supply_either_old_or_unreleased_bytes(self):
+        versions = [registry.digest(b"obsolete"), registry.digest(b"unreleased")]
+        self.run_op("report", dict(self.plan, commit="f"*40, base="d"*40,
+                                   files={"sales.js": versions}))
+        self.run_op("check")
+        for value in versions:
+            revived = dict(self.plan, files={"sales.js": [registry.digest(b"old"), value]})
+            with self.assertRaisesRegex(ValueError, "其他待发布计划冲突"):
+                self.run_op("check", revived)
+        self.assertEqual(len(self.state()["plans"]), 1)
 
 
 if __name__ == "__main__":

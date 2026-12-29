@@ -67,75 +67,195 @@ def changes(base, head, snapshot=None):
     return result
 
 
-def merge_conflicts(left, right):
+def _merge_preview(left, right):
     # merge-tree never checks out the other branch or writes to the index.
     result = subprocess.run(
-        ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", left, right],
+        ["git", "-c", "merge.conflictStyle=merge", "merge-tree",
+         "--write-tree", "--no-messages", "-z", left, right],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     registry.check(result.returncode in (0, 1), "无法预演合并，请核对 Git 版本和共同历史")
-    paths = set(result.stdout.decode().split("\0")[1:]) - {""}
-    registry.check(bool(paths) == bool(result.returncode), "无法识别分支冲突清单")
-    return paths
+    root, *entries = result.stdout.decode().split("\0")
+    stages = {}
+    for entry in filter(None, entries):
+        metadata, path = entry.split("\t", 1)
+        mode, oid, stage = metadata.split()
+        stages.setdefault(path, {})[stage] = (mode, oid)
+    registry.check(root and bool(stages) == bool(result.returncode), "无法识别分支冲突清单")
+    return root, stages
 
 
-def check_remote_branches(base, head):
+def merge_conflicts(left, right):
+    return set(_merge_preview(left, right)[1])
+
+
+def _conflict_blocks(root, path):
+    """Compare both sides including multiplicity, ignoring Git's changing tip labels."""
+    from collections import Counter
+    data = git("cat-file", "blob", root + ":" + path)
+    blocks = re.findall(br"^<<<<<<< [^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*(?:\n|\Z)",
+                        data, re.MULTILINE | re.DOTALL)
+    if len(blocks) != len(re.findall(br"^<<<<<<< ", data, re.MULTILINE)):
+        return None
+    return Counter(blocks)
+
+
+def _new_conflict_blocks(before, after, path):
+    previous, current = before[1][path], after[1][path]
+    if previous == current:
+        return False
+    # Do not treat a changed binary, delete/modify or mode conflict as an empty diff.
+    if not {"2", "3"} <= current.keys() or current.keys() != previous.keys():
+        return True
+    if any(mode != previous[key][0] or not mode.startswith("100")
+           for key, (mode, _) in current.items()):
+        return True
+    old = _conflict_blocks(before[0], path)
+    new = _conflict_blocks(after[0], path)
+    return not old or not new or bool(new - old)
+
+
+def _remote_heads(url):
+    return {name: oid for oid, name in (
+        row.split("\t", 1) for row in git("ls-remote", "--heads", url).decode().splitlines())}
+
+
+def check_remote_branches(base, head, verified_bundles=()):
     """Compare before/after. Do not silently merge another developer's branch."""
     url = registry.MAIN_URL
-    refs = {name: oid for oid, name in (
-        row.split("\t", 1) for row in git("ls-remote", "--heads", url).decode().splitlines())}
-    main = refs.pop(registry.MAIN_REF, None)
-    registry.check(main in (base, head), "GitHub 主支已变化，请先更新基线并核对差异")
+    start = _remote_heads(url)
+    registry.check(start.get(registry.MAIN_REF) in (base, head), "GitHub 主支已变化，请先更新基线并核对差异")
+    refs = {key: oid for key, oid in start.items() if key != registry.MAIN_REF}
     missing = [name for name, oid in refs.items() if subprocess.run(
         ["git", "cat-file", "-e", oid], cwd=ROOT, stderr=subprocess.PIPE).returncode]
     if missing:
         git("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", url, *missing)
     collisions = []
+    # Minified lines change in their entirety. Only independently reproduced
+    # outputs may keep an existing overlap; new paths and source changes still block.
+    rebuilt = set(filter(registry.bundle, verified_bundles))
     for name, oid in sorted(refs.items()):
-        before = merge_conflicts(base, oid)
-        after = merge_conflicts(head, oid)
-        added = sorted(after - before)
-        print(name.removeprefix("refs/heads/"), "原有冲突", len(before), "合并后", len(after),
-              "新增", len(added), file=sys.stderr)
-        if added:
-            collisions.append(name + " " + ", ".join(added))
+        before = _merge_preview(base, oid)
+        after = _merge_preview(head, oid)
+        added = after[1].keys() - before[1].keys()
+        common = after[1].keys() & before[1].keys()
+        expanded = {path for path in common - rebuilt if _new_conflict_blocks(before, after, path)}
+        print(name.removeprefix("refs/heads/"), "原有冲突", len(before[1]), "合并后", len(after[1]),
+              "新增路径", len(added), "已有文件冲突扩大", len(expanded),
+              "重建产物重叠", len(common & rebuilt), file=sys.stderr)
+        if added or expanded:
+            collisions.append(name + " " + ", ".join(sorted(added | expanded)))
+    registry.check(_remote_heads(url) == start, "预演期间 GitHub 分支已变化，请重新核对")
     registry.check(not collisions, "分支存在新增冲突，请协调后再发布 " + " / ".join(collisions))
+    return refs
 
 
-def check_ui_build(base, head, rebuilt):
-    """Catch source-only commits accidentally bundled with an unrelated backend release."""
-    paths = changed_paths(base, head)
-    arc = registry.ARC
-    sales = "sales-workbench/" + arc
-    def edited(prefix):
-        return any(k.startswith(prefix + "src/") and not k.startswith(prefix + "src/retained/")
-                   and k.endswith((".tsx", ".ts", ".mjs", ".css")) and not k.endswith(".d.ts")
-                   for k in paths)
+def index(rev):
+    data = git("ls-tree", "-r", "-z", rev)
+    return registry.source_index(data) | registry.runtime_tree(data)
 
-    required = []
-    if edited(sales):
-        required.append(("销售端", (sales + "dist/",)))
-    if edited(arc):
-        # Shared modules can be imported by either workspace.
-        required.append(("共用前端", (arc + "dist/", sales + "dist/", "server/ae-scene.cjs")))
-    if arc + "ae-scene.mjs" in paths:
-        required.append(("装配场景", ("server/ae-scene.cjs",)))
-    for key, bundle in (("price-workspace", "knowledge"), ("release-center", "release-center")):
-        if any(k.startswith(arc + "src/" + key + ".") for k in paths):
-            required.append((key, (arc + "dist/" + bundle + ".",)))
-    for title, prefixes in required:
-        def output(k):
-            return k.startswith(prefixes) and k.endswith((".js", ".cjs", ".css"))
-        if any(map(output, paths)):
-            continue
-        registry.check(rebuilt and rebuilt.resolve() != ROOT.resolve(),
-                       title + "源码变更但未见构建更新，请重建。产物相同时用 --rebuilt-root 核对独立构建目录")
-        files = {k: oid for k, oid in tree(head).items() if output(k)}
-        contents = blobs(files.values())
-        registry.check(bool(files), title + "缺少构建入口")
-        for k, oid in files.items():
-            path = rebuilt / k
-            registry.check(path.is_file() and path.read_bytes() == contents[oid],
-                           title + "重新构建结果与提交不符 " + k)
+
+# Walk both versions: removing an import or changing a sales override can change
+# the bundle even when its source isn't reachable in the new version anymore.
+IMPORTS = re.compile(rb"""(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|@import\s*)['"](\.\.?/[^'"]+)['"]""")
+
+
+def consumers(files, paths, contents):
+    from posixpath import dirname, join, normpath
+    arc, sales = registry.ARC, registry.SALES_ARC
+    shared = {k[len(arc):]: k for k in files if k.startswith(arc) and registry.build_input(k)}
+    overlay = shared | {k[len(sales):]: k for k in files if k.startswith(sales) and registry.build_input(k)}
+    result = set()
+    for output, (entry, _) in registry.ENTRIES.items():
+        sources = overlay if output.startswith(sales) and output != registry.PRICE_JS else shared
+        work = [entry if output == registry.SCENE else "src/" + entry]
+        visited = set()
+        while work:
+            name = work.pop()
+            if name in visited or name not in sources:
+                continue
+            visited.add(name)
+            path = sources[name]
+            if path in paths:
+                if path.endswith(".css") and output != registry.SCENE:
+                    result.add(output[:-3] + ".css")
+                if not path.endswith(".css") or path.endswith(".module.css"):
+                    result.add(output)
+            if path.endswith(".json"):
+                continue
+            for ref in IMPORTS.findall(contents[files[path]]):
+                module = normpath(join(dirname(name), ref.decode().split("?")[0]))
+                for ext in ("", ".ts", ".tsx", ".js", ".mjs", ".jsx", ".json", "/index.ts", "/index.tsx"):
+                    if module + ext in sources:
+                        work.append(module + ext)
+                        break
+    return result
+
+
+def build_targets(paths, old, current):
+    required = registry.required_outputs(paths)
+    inputs = {k for k in paths if registry.build_input(k)}
+    if not inputs:
+        return required
+    contents = blobs(oid for files in (old, current) for k, oid in files.items() if registry.build_input(k))
+    linked = consumers(old, inputs, contents) | consumers(current, inputs, contents)
+    if inputs.intersection(registry.ARC + name for name in (
+            "package.json", "package-lock.json", "tsconfig.json", "vite.config.ts",
+            "arc-dropzone-zh.ts", "arc-selection-zh.ts")):
+        linked.update(k for k in current if registry.bundle(k))
+    if not linked and not registry.required_outputs(inputs):
+        # Isolated/new modules with no known import must not ride on another build.
+        for name in inputs:
+            output = registry.SALES_JS if name.startswith(registry.SALES_ARC) else registry.TECH_JS
+            linked.add(output[:-3] + ".css" if name.endswith(".css") else output)
+    return required | registry.required_outputs(linked)
+
+
+def check_ui_build(base, head, rebuilt, *, release=False):
+    """Only independently compared outputs qualify for exceptions on generated merge conflicts."""
+    old, current = index(base), index(head)
+    paths = set(registry.changed(old, current))
+    registry.reject_replays(git, base, paths, current)
+    required = build_targets(paths, old, current)
+    missing = required - current.keys()
+    registry.check(not missing, "缺少构建入口 " + ", ".join(sorted(missing)))
+    if not required:
+        return {}
+    if not rebuilt or rebuilt.resolve() == ROOT.resolve():
+        outstanding = required if release else required - paths
+        title = "销售端" if any(k.startswith(registry.SALES_ARC) for k in outstanding) else "共用前端"
+        registry.check(not outstanding, title + "源码变更或产物更新，请用 --rebuilt-root 核对独立构建目录 " +
+                       ", ".join(sorted(outstanding)))
+        return {}
+    verified = {}
+    contents = blobs(current[k] for k in required)
+    for k in sorted(required):
+        path = rebuilt / k
+        registry.check(path.is_file() and path.resolve().is_relative_to(rebuilt.resolve())
+                       and not path.samefile(ROOT / k) and path.read_bytes() == contents[current[k]],
+                       "独立构建结果与提交不符 " + k)
+        verified[k] = current[k]
+    return verified
+
+
+def check_stay(head):
+    files = index(head)
+    if not any(path in files for path in registry.STAY_SOURCES):
+        return None
+    registry.check(all(path in files for path in registry.STAY_SOURCES), "缺少门限位器检查或业务入口")
+    js, py = registry.STAY_TESTS
+    suites = ((["node", "--test", "--test-reporter=tap", js], rb"(?m)^# pass (\d+)", 4),
+              ([sys.executable, "-B", py], rb"(?m)^Ran (\d+) tests?", 2))
+    for cmd, pattern, minimum in suites:
+        try:
+            run = subprocess.run(cmd, cwd=ROOT, timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError("无法运行门限位器检查，请核对 Node 和 Python 环境") from exc
+        print(run.stdout.decode(errors="replace").rstrip(), file=sys.stderr)
+        count = re.search(pattern, run.stdout)
+        registry.check(run.returncode == 0 and count and int(count[1]) >= minimum
+                       and not re.search(rb"skipped=[1-9]", run.stdout),
+                       "门限位器检查失败或数量不足，请核对新选仅上、手工选择和历史配置")
+    return "upper-v1"
 
 
 def generate(args):
@@ -144,12 +264,17 @@ def generate(args):
     check_branch(base, head)
     registry.check(not git("status", "--porcelain", "--untracked-files=all"),
                    "工作区存在未提交修改或新增文件，请用干净的发布目录")
-    check_ui_build(base, head, getattr(args, "rebuilt_root", None))
+    release = bool(args.report_to or getattr(args, "check_branches", False))
+    outputs = check_ui_build(base, head, getattr(args, "rebuilt_root", None), release=release)
     if args.report_to:
         tip = git("ls-remote", "--exit-code", registry.MAIN_URL, registry.MAIN_REF).split()[0].decode()
         registry.check(tip == head, "只能上报已推送到 GitHub 主支的最新提交")
-    if args.report_to or getattr(args, "check_branches", False):
-        check_remote_branches(base, head)
+    if release:
+        stay = check_stay(head)
+        heads = check_remote_branches(base, head, outputs)
+        registry.check(git("rev-parse", "HEAD").decode().strip() == head
+                       and not git("status", "--porcelain", "--untracked-files=all"),
+                       "检查过程中源码或工作区发生变化，请重新核对")
     files = changes(base, head, registry.read(args.snapshot) if args.snapshot else None)
     paths = list(files)
     if args.file:
@@ -167,6 +292,9 @@ def generate(args):
                 title=title, author=args.author or authors, module=args.module or module, kind=args.kind or kind,
                 detail=args.detail or "\n".join(dict.fromkeys(subjects)), impact=args.impact,
                 action=args.action, files=files)
+    if release:
+        plan["review"] = dict(outputs=outputs, stay=stay,
+                              stamp=registry.review_stamp(base, head, heads, outputs, stay))
     if getattr(args, "request", None):
         plan["requests"] = args.request
     registry.validate(plan)
@@ -178,7 +306,7 @@ if __name__ == "__main__":
     parser.add_argument("--base", required=True)
     parser.add_argument("--snapshot", type=Path, help="发布中心导出的已核实基线，用于首次对齐")
     parser.add_argument("--check-branches", action="store_true", help="预演全部远端分支，上报时自动执行")
-    parser.add_argument("--rebuilt-root", type=Path, help="源码改变而产物不变时核对独立构建目录")
+    parser.add_argument("--rebuilt-root", type=Path, help="正式发布时按入口核对独立构建目录（包含未发生变化的关联产物）")
     parser.add_argument("--file", action="append", help="可选，断言已复核的完整差异，不允许漏发")
     parser.add_argument("--request", action="append", help="可重复，格式 REQ-000001:1")
     parser.add_argument("--title")

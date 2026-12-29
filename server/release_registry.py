@@ -84,7 +84,120 @@ def runtime_tree(raw):
     return files
 
 
-def main_trees(base, target):
+SALES_ARC = "sales-workbench/" + ARC
+SCENE = "server/ae-scene.cjs"
+TECH_JS = ARC + "dist/project-scope.js"
+SALES_JS = SALES_ARC + "dist/project-scope.js"
+PRICE_JS = SALES_ARC + "dist/knowledge.js"
+STAY_TESTS = ("tests/release-stay-default.test.mjs", "tests/test_release_stay.py")
+STAY_SOURCES = (ARC + "src/control-layout.ts", ARC + "src/ae-linkage.json",
+                ARC + "src/purchase-selection.ts", ARC + "src/cabinet-choice-default.ts",
+                ARC + "src/door-motion.ts", "server/ae_sales.py", "server/ae_controls.py",
+                "server/mount_choices.py", *STAY_TESTS)
+ENTRIES = {
+    TECH_JS: ("project-scope.tsx", "vite.config.ts"),
+    SALES_JS: ("project-scope.tsx", "vite.config.ts"),
+    PRICE_JS: ("price-workspace.ts", "vite.prices.config.ts"),
+    ARC + "dist/release-center.js": ("release-center.tsx", "vite.releases.config.ts"),
+    ARC + "dist/costing-inbox.js": ("costing-scope.ts", "vite.costing.config.ts"),
+    ARC + "dist/production-forms.js": ("production-output.ts", "vite.production-forms.config.ts"),
+    ARC + "dist/quote-excel.js": ("quote-excel.ts", "vite.quote-excel.config.ts"),
+    SALES_ARC + "dist/quote-excel.js": ("quote-excel.ts", "vite.quote-excel.config.ts"),
+    SCENE: ("ae-scene.mjs", "vite.scene.config.ts"),
+}
+
+
+def bundle(name):
+    return name == SCENE or (name.startswith((ARC + "dist/", SALES_ARC + "dist/"))
+                             and name.endswith((".js", ".css")))
+
+
+def build_input(name):
+    return (name.startswith((ARC, SALES_ARC)) and "/dist/" not in name and "/src/retained/" not in name
+            and name.endswith((".ts", ".tsx", ".mjs", ".js", ".jsx", ".css", ".json"))
+            and not name.endswith(".d.ts"))
+
+
+def required_outputs(paths):
+    """Minimum entry checks independent of the planner's transitive import walk."""
+    required = {name for name in paths if bundle(name)}
+    for output, (entry, config) in ENTRIES.items():
+        source = ARC + ("" if output == SCENE else "src/") + entry
+        if source in paths or ARC + config in paths:
+            required.add(output)
+    if paths.intersection({ARC + "src/ae-linkage.json", ARC + "src/control-layout.ts"}):
+        required.update((TECH_JS, SALES_JS, PRICE_JS, SCENE))
+    if any(p.startswith(SALES_ARC + "src/") and build_input(p) and not p.endswith(".css") for p in paths):
+        required.add(SALES_JS)
+    for alias, source in PRICE_ALIASES.items():
+        if bundle(source) and {source, alias} & required:
+            required.update((source, alias))
+    return required
+
+
+def reject_replays(git, base, paths, current):
+    """A new commit can still put an old blob back. Compare the same path on main only."""
+    names = sorted(name for name in paths if name in current and
+                   (build_input(name) or (runtime_path(name) and name.endswith(
+                       (".py", ".js", ".cjs", ".css", ".html", ".json")))))
+    removed = sorted(path for path in paths if path in STAY_SOURCES and path not in current)
+    check(not removed, "不能移除门限位器保护入口 " + ", ".join(removed))
+    restored = set()
+    for offset in range(0, len(names), 100):
+        # The raw diff has object IDs; this works on the host's blobless fetch.
+        records = git("--literal-pathspecs", "log", "--first-parent", "--no-renames", "--raw",
+                      "--no-abbrev", "--format=", "-z", base, "--", *names[offset:offset + 100])
+        tokens = iter(records.rstrip(b"\0").split(b"\0"))
+        for header in tokens:
+            if not header:
+                continue
+            fields = header.split()
+            name = next(tokens, b"").decode()
+            check(len(fields) == 5 and name, "无法核对主支文件历史")
+            if fields[2].decode() == current.get(name):
+                restored.add(name)
+    check(not restored, "发现整文件回退到旧主支，请在当前版本合并修订 " + ", ".join(sorted(restored)))
+
+
+def review_stamp(base, target, heads, outputs, stay):
+    # This is a freshness check, not a signature. The publisher is still identified separately.
+    payload = ["nodo-release-v2", base, target, heads, outputs, stay]
+    return digest(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
+
+
+def confirm_review(git, base, target, review, paths, current):
+    """Check the published heads last. Never run project tests as the deployment user."""
+    check(isinstance(review, dict) and review.get("stamp"), "缺少发布检查，请重新执行 --check-branches")
+    outputs = review.get("outputs")
+    check(isinstance(outputs, dict) and all(bundle(k) and k in current and v == current[k]
+                                           for k, v in outputs.items()), "构建核对记录与主支不符")
+    check(required_outputs(paths) <= outputs.keys() and
+          (outputs or not any(map(build_input, paths))), "缺少对应入口的独立构建核验")
+    stay = any(k in current for k in STAY_SOURCES)
+    if stay:
+        check(all(k in current for k in STAY_SOURCES) and review.get("stay") == "upper-v1",
+              "缺少门限位器新选与历史配置检查")
+    heads = {name: oid for oid, name in (
+        row.split("\t", 1) for row in git("ls-remote", "--heads", MAIN_URL).decode().splitlines())}
+    check(heads.pop(MAIN_REF, None) == target, "核验期间 GitHub 主支已变化")
+    check(review["stamp"] == review_stamp(base, target, heads, outputs, review.get("stay")),
+          "远端分支或发布检查已变化，请重新执行 --check-branches")
+
+
+def source_index(raw):
+    index = {}
+    for record in raw.rstrip(b"\0").split(b"\0"):
+        if record:
+            info, name = record.split(b"\t", 1)
+            path = name.decode()
+            if build_input(path) or path in STAY_SOURCES:
+                mode, kind, oid = info.decode("ascii").split()
+                check(kind == "blob" and mode in ("100644", "100755"), "构建输入不能是链接 " + path)
+                index[path] = oid
+    return index
+
+
+def main_trees(base, target, review=None):
     """Fetch trees only, without checking out or executing GitHub code."""
     env = dict(PATH=os.defpath, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
@@ -104,11 +217,18 @@ def main_trees(base, target):
         tip = git("rev-parse", "FETCH_HEAD").decode().strip()
         check(tip == target, "目标不是 GitHub 最新主支，请合并后重新生成清单")
         check(base.encode() in git("rev-list", tip).splitlines(), "当前运行版本不在主支历史中，请先合并")
-        return tuple(runtime_tree(git("ls-tree", "-r", "-z", rev)) for rev in (base, tip))
+        raw = [git("ls-tree", "-r", "-z", rev) for rev in (base, tip)]
+        runtime = tuple(map(runtime_tree, raw))
+        indexes = [tree | source_index(data) for tree, data in zip(runtime, raw)]
+        paths = set(changed(*indexes))
+        reject_replays(git, base, paths, indexes[1])
+        if review is not None:
+            confirm_review(git, base, tip, review, paths, indexes[1])
+        return runtime
 
 
 def verify_main(state, plan, candidate, expected):
-    previous, current = main_trees(state["revision"], plan["commit"])
+    previous, current = main_trees(state["revision"], plan["commit"], plan.get("review") or {})
     # Compare the ENTIRE candidate, including files omitted from the plan. A
     # valid old/new digest pair alone does not prove that the target is main.
     for source in PRICE_ALIASES.values():
@@ -134,7 +254,11 @@ def parallel_conflicts(state, plan, actual):
         other = report["plan"]["files"]
         for name in other.keys() & plan["files"].keys():
             old, new = other[name]
-            if actual.get(name) == old and plan["files"][name][1] != new:
+            proposed = plan["files"][name][1]
+            # A quarantined plan must not be revived by copying its base or
+            # target bytes into an otherwise fresh commit. Keep its report.
+            if ((actual.get(name) == old and proposed != new) or
+                    (actual.get(name) not in (old, new) and proposed is not None and proposed in (old, new))):
                 overlaps.add(name)
     return sorted(overlaps)
 
@@ -144,6 +268,9 @@ def check_transition(state, plan):
     check(plan["commit"] != state["revision"] and
           not any(row.get("commit") == plan["commit"] for row in state["history"]),
           "禁止重新发布旧版本，请从最新主支提交修订")
+    retired = state.get("retiredDigests", {})
+    restored = sorted(k for k, (_, new) in plan["files"].items() if new in retired.get(k, ()))
+    check(not restored, "拒绝覆盖为历史运行文件 " + ", ".join(restored))
     blocked = parallel_conflicts(state, plan, state["manifest"])
     check(not blocked, "与其他待发布计划冲突，请先合并 " + ", ".join(blocked))
     stale = [k for k, (old, _) in plan["files"].items() if state["manifest"].get(k) != old]
@@ -333,6 +460,12 @@ def entry(state, plan, publisher, expected, mode, tone="gray", operator=None):
     if mode == "发布" and plan.get("requests"):
         row["requests"] = list(dict.fromkeys(plan["requests"]))
     state["history"].insert(0, row)
+    # Keep previously deployed bytes (including site-only versions) private.
+    retired = state.setdefault("retiredDigests", {})
+    for path in row["files"]:
+        previous = state["manifest"].get(path)
+        if previous and previous not in retired.get(path, ()):
+            retired.setdefault(path, []).append(previous)
     state.update(manifest=expected, revision=plan["commit"])
     state["plans"].pop(validate(plan), None)
     return row

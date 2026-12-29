@@ -66,9 +66,11 @@ class MainRelease(unittest.TestCase):
         snapshot = dict(revision=self.fresh, manifest=scope)
         files = planner.changes(self.fresh, tip, snapshot)
         self.assertEqual(files, {"sales.js": [scope["sales.js"], registry.digest(b"changed\n")]})
-        registry.verify_main(snapshot, dict(commit=tip, files=files), self.repo, scope | {"sales.js": files["sales.js"][1]})
+        review = dict(outputs={}, stamp=registry.review_stamp(self.fresh, tip, {}, {}, None))
+        registry.verify_main(snapshot, dict(commit=tip, files=files, review=review),
+                             self.repo, scope | {"sales.js": files["sales.js"][1]})
         with self.assertRaisesRegex(ValueError, "主支以外"):
-            registry.verify_main(snapshot, dict(commit=tip, files={"sales-workbench/templates/company-quote.pdf": []}),
+            registry.verify_main(snapshot, dict(commit=tip, review=review, files={"sales-workbench/templates/company-quote.pdf": []}),
                                  self.repo, scope)
         with self.assertRaisesRegex(ValueError, "现场快照"):
             planner.changes(self.base, tip, snapshot)
@@ -129,7 +131,12 @@ class MainRelease(unittest.TestCase):
             replica = Path(tmp)
             (replica / name).parent.mkdir(parents=True)
             (replica / name).write_bytes(b"different")
-            with self.assertRaisesRegex(ValueError, "构建结果与提交不符"):
+            with self.assertRaisesRegex(ValueError, "构建结果.*arc-segmented-control/dist/project-scope.js"):
+                planner.check_ui_build(old, tip, replica)
+            tech = replica / registry.TECH_JS
+            tech.parent.mkdir(parents=True)
+            tech.write_bytes(b"technical")
+            with self.assertRaisesRegex(ValueError, "构建结果与提交不符 sales-workbench"):
                 planner.check_ui_build(old, tip, replica)
             (replica / name).write_bytes(b"same")
             planner.check_ui_build(old, tip, replica)
@@ -148,7 +155,8 @@ class MainRelease(unittest.TestCase):
 
     def test_full_tree_check_rejects_unlisted_stale_files(self):
         tip = self.commit("server/order.py", b"new")
-        plan = dict(commit=tip, files=planner.changes(self.fresh, tip))
+        review = dict(outputs={}, stamp=registry.review_stamp(self.fresh, tip, {}, {}, None))
+        plan = dict(commit=tip, files=planner.changes(self.fresh, tip), review=review)
         state = dict(revision=self.fresh)
         (self.repo / "sales.js").write_bytes(b"old")
         current = registry.inventory(self.repo)
@@ -167,3 +175,97 @@ class MainRelease(unittest.TestCase):
         self.assertFalse(registry.runtime_path("sales-workbench/templates/company-contract.pdf"))
         self.assertTrue(registry.runtime_path("arc-segmented-control/src/ae-linkage.json"))
         self.assertEqual(set(changes), {"sales.js", old_url, shared})
+
+    def test_new_commit_replaying_old_bytes_is_blocked_on_both_sides(self):
+        tip = self.commit("sales.js", b"original\n")
+        with self.assertRaisesRegex(ValueError, "旧主支.*sales.js"):
+            planner.check_ui_build(self.fresh, tip, None)
+        with self.assertRaisesRegex(ValueError, "旧主支.*sales.js"):
+            registry.main_trees(self.fresh, tip)
+        updated = self.commit("sales.js", b"kept both functions")
+        other_path = self.commit("extra.js", b"original\n")
+        registry.main_trees(updated, other_path)
+
+    def test_host_requires_preview_for_exact_remote_heads(self):
+        current = registry.inventory(self.repo)
+        plan = dict(commit=self.fresh, files=planner.changes(self.base, self.fresh))
+        state = dict(revision=self.base)
+        with self.assertRaisesRegex(ValueError, "缺少发布检查"):
+            registry.verify_main(state, plan, self.repo, current)
+        plan["review"] = dict(outputs={}, stamp=registry.review_stamp(self.base, self.fresh, {}, {}, None))
+        registry.verify_main(state, plan, self.repo, current)
+        self.git("branch", "new-technician", self.base)
+        with self.assertRaisesRegex(ValueError, "远端分支"):
+            registry.verify_main(state, plan, self.repo, current)
+
+    def test_ae_json_requires_scene_both_workbenches_and_both_catalogue_urls(self):
+        names = {registry.TECH_JS, registry.SALES_JS, registry.PRICE_JS, registry.SCENE,
+                 registry.ARC + "dist/knowledge.js"}
+        for name in names:
+            self.commit(name, b"bundle")
+        profile = registry.ARC + "src/ae-linkage.json"
+        old = self.commit(profile, b"{}")
+        self.commit(profile, b'{"version":2}')
+        tip = self.commit(registry.SCENE, b"scene")
+        with self.assertRaisesRegex(ValueError, "project-scope.js"):
+            planner.check_ui_build(old, tip, None)
+        with tempfile.TemporaryDirectory() as tmp:
+            replica = Path(tmp)
+            for name in names:
+                (replica / name).parent.mkdir(parents=True, exist_ok=True)
+                (replica / name).write_bytes((self.repo / name).read_bytes())
+            verified = planner.check_ui_build(old, tip, replica, release=True)
+            self.assertEqual(set(verified), names)
+            (replica / registry.SCENE).write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "构建结果.*ae-scene.cjs"):
+                planner.check_ui_build(old, tip, replica, release=True)
+        with self.assertRaisesRegex(ValueError, "独立构建"):
+            registry.main_trees(old, tip, {"stamp": "missing outputs", "outputs": {}})
+
+    def test_wrong_entry_css_or_removed_output_does_not_cover_bom(self):
+        source = registry.ARC + "src/engineering-bom.tsx"
+        self.commit(registry.TECH_JS, b"bundle")
+        base = self.commit(registry.ARC + "src/project-scope.tsx", b'import "./engineering-bom"')
+        self.commit(source, b"change")
+        self.commit(registry.SCENE, b"scene")
+        tip = self.commit(registry.ARC + "dist/project-scope.css", b"styles")
+        with self.assertRaisesRegex(ValueError, "project-scope.js"):
+            planner.check_ui_build(base, tip, None)
+        self.git("rm", "-q", registry.TECH_JS)
+        self.git("commit", "-qm", "removed")
+        with self.assertRaisesRegex(ValueError, "缺少构建入口"):
+            planner.check_ui_build(base, self.git("rev-parse", "HEAD"), None)
+
+    def test_removing_an_import_and_sales_shadowing_are_not_missed(self):
+        entry = registry.ARC + "src/project-scope.tsx"
+        dependency = registry.ARC + "src/example.ts"
+        self.commit(entry, b'export { thing } from "./example"')
+        self.commit("sales-workbench/" + dependency, b"separate value")
+        base = self.commit(dependency, b"one")
+        tip = self.commit(dependency, b"two")
+        self.assertEqual(planner.build_targets({dependency}, planner.index(base), planner.index(tip)),
+                         {registry.TECH_JS})
+        removed = self.commit(entry, b"export {}")
+        self.assertEqual(planner.build_targets({dependency}, planner.index(base), planner.index(removed)),
+                         {registry.TECH_JS})
+
+    def test_release_requires_clean_independent_build_even_if_bundle_changed(self):
+        self.commit(registry.SALES_JS, b"bundle")
+        base = self.commit(registry.SALES_ARC + "src/quote-selection.tsx", b"selection")
+        tip = self.commit(registry.SALES_JS, b"new")
+        for replica in (None, self.repo):
+            with self.assertRaisesRegex(ValueError, "独立构建"):
+                planner.check_ui_build(base, tip, replica, release=True)
+
+    def test_incomplete_stay_suite_stops_preview(self):
+        head = self.commit(registry.STAY_SOURCES[0], b"missing other sources")
+        with self.assertRaisesRegex(ValueError, "门限位器"):
+            planner.check_stay(head)
+
+    def test_removed_stay_gate_and_silent_success_are_both_rejected(self):
+        with self.assertRaisesRegex(ValueError, "不能移除门限位器"):
+            registry.reject_replays(None, self.fresh, {registry.STAY_TESTS[0]}, {})
+        with patch.object(planner, "index", return_value=dict.fromkeys(registry.STAY_SOURCES)), \
+                patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(["node"], 0, b"")):
+            with self.assertRaisesRegex(ValueError, "数量不足"):
+                planner.check_stay(self.fresh)
