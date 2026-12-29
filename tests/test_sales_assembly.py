@@ -311,9 +311,8 @@ class SalesAssemblyTests(SalesSelectionFixture):
         with self.assertRaises(Problem):
             self.save(dict(self.fields, catalogParts=dict(auxiliary=[dict(id=key, revision=1, perUnit=1)])))
         self.save(fields)
-        with self.assertRaises(Problem) as error:
-            self.price(fields)
-        self.assertIn("业务价", error.exception.message)
+        row, = self.price(fields)["priceAudit"][KEYS[0]]["priceDetails"]
+        self.assertEqual((row["source"], row["unitCents"]), ("pending", None))
 
     def test_independent_catalogue_price_and_costing_use_separate_rows(self):
         cabinet = self.save(self.fields)
@@ -523,6 +522,26 @@ class SalesCabinetMaterialTests(SalesSelectionFixture):
                     sheetStock={"body": dict(category="stainless", grade="SUS316", thickness=2),
                                 "door": dict(category="galvanized", thickness=3),
                                 "mount": dict(category="stainless", thickness=3)})
+
+    def test_choose_active_stainless_grade_and_keep_galvanized_mount(self):
+        for grade in ("SUS304", "SUS316"):
+            self.db.execute("INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) "
+                            "VALUES(?,?,'sheet',?,'16','业务价','',1)",
+                            (wb.COMPANY, grade, json.dumps(dict(code=grade, category="不锈钢板"))))
+            fields = dict(self.selection("stainless"), material=grade, cabinetGrade=grade)
+            priced = self.price(fields)
+            self.assertEqual(priced["lines"][0]["material"], grade)
+            saved = self.save(fields, "draft")["fields"]
+            self.assertEqual(saved["material"], grade)
+            self.assertEqual(saved["sheetStock"]["body"], dict(category="stainless", grade=grade, thickness=1.5))
+            self.assertEqual(saved["sheetStock"]["mount"]["category"], "galvanized")
+            self.assertEqual(self.save(saved, "draft")["fields"]["material"], grade)
+        for grade in ("SGCC", "SUS201"):
+            with self.assertRaises(Problem):
+                self.save(dict(self.selection("stainless"), material=grade, cabinetGrade=grade))
+        self.db.execute("UPDATE price_catalog SET archived=1 WHERE kind='sheet'")
+        with self.assertRaises(Problem):
+            self.save(dict(self.selection("stainless"), material="SUS304", cabinetGrade="SUS304"))
 
     def test_three_cabinets_share_default_plate_but_only_steel_shares_hardware(self):
         for category, name, first in (("cold_rolled", "冷轧板", 9200), ("galvanized", "镀锌板", 9200),

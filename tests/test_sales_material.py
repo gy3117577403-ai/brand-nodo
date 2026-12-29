@@ -187,9 +187,9 @@ class SalesMaterialTests(unittest.TestCase):
         picks = {"auxiliary": [dict(id="auxiliary-rate-6", revision=1, perUnit=4)]}
         a = self.preview(fields=sample(salesAssembly={"standard": []}, catalogParts=picks, unitPrice=1, quantity="2"))
         self.assertEqual((a["grade"], a["quantity"], a["unit"]), ("SUS304", 2, "台"))
-        self.assertEqual([p["amount"] for p in a["plates"]], [182.71, 94.2])
+        self.assertEqual([p["amount"] for p in a["plates"]], [182.71, 85.72])
         self.assertAlmostEqual(a["plates"][0]["weight"], 1000 * 800 * 1.5 * 7.93 * 1.2 / 1e6)
-        self.assertEqual((a["subtotal"], a["total"], a["complete"], a["trial"]), (276.91, 553.82, False, True))
+        self.assertEqual((a["subtotal"], a["total"], a["complete"], a["trial"]), (268.43, 536.86, False, True))
         self.assertEqual(len(a["parts"]), 1)
         missing, = a["parts"]
         self.assertEqual((missing["name"], missing["quantity"], missing["amount"]), ("吊环加强板", 4, None))
@@ -200,10 +200,11 @@ class SalesMaterialTests(unittest.TestCase):
 
     def test_change_grade_does_not_change_the_mount_or_explicit_engineering_choice(self):
         a = self.preview(grade="SUS316")
-        self.assertEqual([p["unitPrice"] for p in a["plates"]], [32.4, 5])
+        self.assertEqual([p["unitPrice"] for p in a["plates"]], [32.4, 4.55])
         self.assertEqual([p["density"] for p in a["plates"]], [7.98, 7.85])
         self.assertEqual(a["plates"][1]["grade"], "镀锌板")
-        self.assertIn("试算参考价", a["plates"][1]["priceSource"])
+        self.assertIn("SGCC", a["plates"][1]["priceSource"])
+        self.assertFalse(a["plates"][1]["reference"])
         fixed = dict(category="stainless", grade="SUS304", materialSource="独立板件")
         board = cost._plate(self.db, COMPANY, fixed, cut(), "SUS316")
         self.assertEqual((board["grade"], board["assumed"], board["unitPrice"]), ("SUS304", False, 16))
@@ -213,6 +214,8 @@ class SalesMaterialTests(unittest.TestCase):
         self.assertIsNone(low_carbon["amount"])
 
     def test_same_grade_conflicts_are_not_resolved_by_gauge_and_future_rates_are_excluded(self):
+        # Provide a lower-priority reference record alongside the two conflicting rates.
+        self.db.execute("UPDATE price_catalog SET basis='参考价' WHERE kind='sheet' AND json_extract(metadata,'$.code')='SUS304'")
         board = dict(category="stainless", grade="SUS304", thickness=1.5)
         for code, thickness, price in [("SUS316", "1.5", "50"), ("SUS304", "2.0", "14"),
                                        ("SUS304", "1.5", "18")]:
@@ -234,8 +237,8 @@ class SalesMaterialTests(unittest.TestCase):
     def test_galvanized_uses_the_same_grade_at_all_thicknesses_never_the_carbon_price(self):
         plate = self.preview(fields=sample(cabinetMaterial="galvanized"))
         wrap, mount = plate["plates"]
-        self.assertEqual((wrap["unitPrice"], mount["unitPrice"]), (5, 5))
-        self.assertEqual(plate["subtotal"], 150.72)
+        self.assertEqual((wrap["unitPrice"], mount["unitPrice"]), (4.55, 4.55))
+        self.assertEqual(plate["subtotal"], 137.15)
         self.assertTrue(plate["complete"])
         self.db.execute("UPDATE price_catalog SET archived=1 WHERE id='sheet-3'")
         self.assertIsNone(self.preview(fields=sample(cabinetMaterial="galvanized"))["subtotal"])

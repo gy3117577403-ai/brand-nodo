@@ -10,7 +10,7 @@ import { kindNames, selectionCoatingSpecifications, selectionMaterialOptions, ty
 import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
 import { QuoteColorField } from "./quote-color-field";
 import { useLoadingTime } from "./quote-cost-progress";
-import { cabinetCategory, cabinetLabel, cabinetMaterials, isSalesAE } from "./selection-mount-material";
+import { cabinetLabel, cabinetOptions, cabinetValue, isSalesAE } from "./selection-mount-material";
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
@@ -213,7 +213,7 @@ export function SpecForm({
   const quantityError = quantityIssue(f);
   const sheet = f.kind === "sheet";
   const salesAE = isSalesAE(f);
-  const useMaterialCatalog = !salesAE && (cabinet || sheet || (!f.kind && Boolean(f.material)));
+  const useMaterialCatalog = cabinet || sheet || (!f.kind && Boolean(f.material));
   const [materials, setMaterials] = useState<Awaited<ReturnType<typeof selectionMaterialOptions>>["items"]>();
   const [materialLoadFailed, setMaterialLoadFailed] = useState(false);
   const [coatings, setCoatings] = useState<Awaited<ReturnType<typeof selectionCoatingSpecifications>>["items"]>();
@@ -313,19 +313,21 @@ export function SpecForm({
       {hint(k)}
     </div>
   );
-  const category = cabinetCategory(f);
-  const savedCategory = cabinetCategory(savedFields);
+  const selectedMaterial = cabinetValue(f);
+  const cabinetChoices = cabinetOptions(materials ?? []);
   const chooseMaterial = salesAE ? (
     <div data-spec="cabinetMaterial" className="sel-field">
-      {bind("material", category !== savedCategory ? cabinetLabel(savedCategory) : "")}
-      <Select label="柜体材质" value={category ?? ""} options={cabinetMaterials} placeholder={f.material || "选择柜体材质"}
-        description={category === "galvanized" ? "暂无柜体面价，可先确认选型。" : undefined}
-        disabled={readOnly} aria-invalid={problem === "material"}
+      {bind("material", selectedMaterial !== cabinetValue(savedFields) ? savedFields.material : "")}
+      <Select label="柜体材质" value={cabinetChoices.some(item => item.value === selectedMaterial) ? selectedMaterial : ""}
+        options={cabinetChoices} placeholder={f.material || (materialTime ? "正在读取板料价格" : "选择柜体材质")}
+        description={materialLoadFailed ? "读取板料价格失败，请重新打开选型。" :
+          materials && !cabinetChoices.length ? "板料价格库暂无可用的柜体材质。" : undefined}
+        disabled={readOnly || !cabinetChoices.length} aria-invalid={problem === "material"}
         onValueChange={value => {
-          const choice = cabinetMaterials.find(item => item.value === value);
-          if (!choice) return;
-          const original = isSalesAE(savedFields) && savedCategory === value && savedFields.material;
-          onChange({ ...f, cabinetMaterial: choice.value, material: original || choice.label, mountMaterial: plate });
+          if (!cabinetChoices.some(item => item.value === value)) return;
+          const grade = value === "SUS304" || value === "SUS316" ? value : undefined;
+          onChange({ ...f, cabinetMaterial: grade ? "stainless" : "cold_rolled", cabinetGrade: grade,
+            material: grade ?? "冷轧板", mountMaterial: plate });
         }} />
       {hint("material")}
     </div>
@@ -341,7 +343,7 @@ export function SpecForm({
   );
   function chooseSeries(value: string) {
     if (!value && (product || ae)) {
-      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", cabinetMaterial: undefined,
+      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", cabinetMaterial: undefined, cabinetGrade: undefined,
         mountMaterial: undefined, doorLock: undefined, innerEquipment: undefined });
       return;
     }
@@ -354,12 +356,12 @@ export function SpecForm({
       ? (aeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
       : (onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? previousDoor);
     const material: Partial<Specs> = option.value !== "AE" ? {
-      cabinetMaterial: undefined, mountMaterial: undefined, doorLock: undefined, innerEquipment: undefined,
+      cabinetMaterial: undefined, cabinetGrade: undefined, mountMaterial: undefined, doorLock: undefined, innerEquipment: undefined,
     }
       : isSalesAE(savedFields) ? { cabinetMaterial: savedFields.cabinetMaterial, material: savedFields.material,
         mountMaterial: savedFields.mountMaterial, doorLock: savedFields.doorLock ? "stock" : undefined }
       : { cabinetMaterial: "", material: "", mountMaterial: plate };
-    onChange({ ...f, ...material, kind: "cabinet", series: option.value, variantCode: option.variant,
+    onChange({ ...f, cabinetGrade: undefined, ...material, kind: "cabinet", series: option.value, variantCode: option.variant,
       model: nextCombined && !frontDoor ? "" : catalogModel(option, frontDoor),
       frontDoor, rearDoor: nextCombined ? "" : f.rearDoor, unit: "台" });
   }

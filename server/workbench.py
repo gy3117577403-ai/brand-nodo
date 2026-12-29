@@ -717,6 +717,11 @@ def checked_fields(data, files, confirm):
         if "cabinetMaterial" in data:
             need(isinstance(data["cabinetMaterial"], str), "请重新选择柜体材质。")
             fields["cabinetMaterial"] = string(data["cabinetMaterial"], 32)
+            if "cabinetGrade" in data:
+                grade = data["cabinetGrade"]
+                need(fields["cabinetMaterial"] == "stainless" and grade in sales_material.GRADES
+                     and fields["material"] == grade, "请重新选择不锈钢柜体牌号。")
+                fields["cabinetGrade"] = grade
             fields["mountMaterial"] = sales_mount.DEFAULT_PLATE
         else:
             need(isinstance(data["mountMaterial"], str), "请重新选择安装板材质。")
@@ -2321,7 +2326,8 @@ def standalone_accessory_selection(db, line, fields, data):
 
 
 def bind_sales_stock(db, qid, fields, line):
-    """Use a sales category, never a price grade or stock record supplied by the client."""
+    """Bind sales choices to the active price catalogue and trusted engineering stock."""
+    requested_grade = fields.pop("cabinetGrade", None)
     prior = line.get("fields", {})
     sheets = prior.get("sheetStock") or {}
     body = sheets.get("body")
@@ -2341,7 +2347,7 @@ def bind_sales_stock(db, qid, fields, line):
     # silently make a previously fixed engineering thickness editable.
     sales_gauge = ("cabinetMaterial" in fields and (not body or prior.get("salesGauge"))
                    and not line.get("engineering") and not line.get("receipt")
-                   and not prior.get("materialBom") and set(body or {}) <= {"category", "thickness"})
+                   and not prior.get("materialBom") and set(body or {}) <= {"category", "thickness", "grade"})
     if sales_gauge:
         fields["salesGauge"] = True
     if body:
@@ -2352,6 +2358,14 @@ def bind_sales_stock(db, qid, fields, line):
             fields["thickness"] = format(body["thickness"], "g")
     fields.update(material=material, sheetStock=dict(sheets))
     sales_mount.apply(fields, previous=line)
+    if requested_grade:
+        need(sales_gauge or fields["material"] == requested_grade,
+             "技术已指定柜体材质，请先交技术核对。", 409)
+        need(any(entry["value"].upper() == requested_grade
+                 for entry in price_library.material_options(db, COMPANY)["items"]),
+             "所选不锈钢牌号已不在板料价格库，请重新选择。", 409)
+        fields["sheetStock"]["body"] = dict(fields["sheetStock"]["body"], grade=requested_grade)
+        fields["material"] = requested_grade
 
 
 def configuration_fields(db, qid, line, data, confirm=False):
@@ -3826,6 +3840,7 @@ class Handler(BaseHTTPRequestHandler):
                     result = (quote_flow.get_version(db, COMPANY, read_owner, parts[0]) if parts
                               else quote_flow.versions(db, COMPANY, read_owner))
                     if parts:
+                        result["isQuoteOwner"] = result["ownerId"] == self.owner
                         state = price_revision_state(db, result)
                         if state:
                             result["priceRevision"] = state
@@ -5243,8 +5258,12 @@ class Handler(BaseHTTPRequestHandler):
                 preference = workspace_update.preference(self.owner, self.role)
                 pinned = workspace_update.preferred(self.headers.get("Cookie"), preference)
                 older = workspace_update.previous(pinned, page=True) if pinned != current else None
-                version, static_root = (pinned, older) if older else (current, ROOT)
-                if pinned != version:
+                # A bookmarked live quote must not keep loading an archived follow-up form.
+                # Leave the user's manual update preference intact for the rest of the workspace.
+                live_quote = (sales_page and query.get("quote") and query.get("task") == ["current"]
+                              and query.get("quoteHistory") != ["1"] and query.get("version"))
+                version, static_root = (pinned, older) if older and not live_quote else (current, ROOT)
+                if not older and pinned != version:
                     extra["Set-Cookie"] = f"{preference}={version}; Path=/; SameSite=Lax; Max-Age=2592000"
             elif path.endswith((".js", ".css")) and "nodo" in query:
                 stamp = query["nodo"][0]

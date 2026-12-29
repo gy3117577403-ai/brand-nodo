@@ -6,6 +6,22 @@ export const cabinetMaterials: { value: CabinetMaterial; label: string }[] = [
   { value: "stainless", label: "不锈钢板" },
 ];
 
+// A category controls hardware. Only an explicit, listed stainless grade sets the sheet price.
+export function cabinetOptions(items: { value: string }[]) {
+  const available = new Set(items.map(item => item.value.trim().toUpperCase()));
+  const cold = ["冷轧板", "SPCC", "SECC"].some(code => available.has(code));
+  return [
+    ...(cold ? [{ value: "cold_rolled", label: "冷轧板" }] : []),
+    ...["SUS304", "SUS316"].filter(code => available.has(code)).map(value => ({ value, label: "不锈钢板 · " + value })),
+  ];
+}
+
+export function cabinetValue(fields: Specs) {
+  const category = cabinetCategory(fields);
+  const grade = fields.material?.trim().toUpperCase();
+  return category === "stainless" && (grade === "SUS304" || grade === "SUS316") ? grade : category ?? "";
+}
+
 export function isSalesAE(fields: Specs) {
   return fields.kind === "cabinet" && (!fields.series || fields.series === "AE") &&
     (fields.model === "AE_SINGLE" || fields.model === "AE_DOUBLE" || (!fields.model && fields.series === "AE"));

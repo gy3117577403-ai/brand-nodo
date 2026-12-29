@@ -2838,7 +2838,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         },
         previewRecord: quote.previewRecord,
         formatAmount, allowSimulation: Boolean(intakeOptions.allowQuoteSimulation),
-        readOnly: historical || !ownsQuote(quote),
+        historical, readOnly: historical || !ownsQuote(quote),
         allowLinkedOrderContract: ownsQuote(quote) && !legacyAEQuote(quote) && Boolean(linkedSalesOrder(quote)),
         onSimulateDispatch() {
           if (activeRecordKey !== quote.versionId || !quoteFlowControls?.dispatch) return;

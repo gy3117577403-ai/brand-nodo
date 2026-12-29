@@ -71,6 +71,13 @@ def _plate(db, company, board, cut, grade, rates=None):
         return dict(row, issue=cut["review"])
     if rates is None:
         rates = sheet_rates.load(db, company)
+    # Resolve plain sales categories against the live grade without overriding
+    # explicit engineering grades or changing the material displayed on old orders.
+    if not board["grade"]:
+        default = {"cold_rolled": "SECC", "galvanized": "SGCC"}.get(board["category"])
+        if default and any(sheet_rates.identity(meta)[:2] == (stock.CATEGORIES[board["category"]], default)
+                           for meta, *_ in rates):
+            board["grade"] = default
     rate, issue = _rate(db, company, board, rates)
     if issue:
         # Missing yuan/kg must not erase a known kg value. Only a single,

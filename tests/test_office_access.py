@@ -546,6 +546,23 @@ class OfficeAccessTests(unittest.TestCase):
                 self.assertEqual(f["integrity"], "sha256-" + digest)
             self.assertEqual(client.request("/workbench-update.js?nodo=unknown")[0], 409)
 
+    def test_current_quote_uses_live_followup_without_changing_manual_preference(self):
+        update = wb.workspace_update
+        client = self.login("sales-a")
+        info = self.json(client, update.PATH)
+        pinned = "3" * 24
+        archive = self.path.parent / "ui"
+        files = {wb.OFFICE_SALES_PAGE}
+        with patch.dict(os.environ, {"NODO_UI_ARCHIVE": str(archive)}):
+            update.snapshot(wb.ROOT, archive, pinned, files, True)
+            page = "/project-workbench.html?role=sales&quote=S00059&version=V1&task=current"
+            client.request(page)
+            pref = update.preference(info["actor"], info["role"])
+            next(c for c in client.cookies if c.name == pref).value = pinned
+            self.assertIn(f'data-build="{info["build"]}"'.encode(), client.request(page)[2])
+            self.assertIn(f'data-build="{pinned}"'.encode(), client.request(page + "&quoteHistory=1")[2])
+            self.assertIn(f'data-build="{pinned}"'.encode(), client.request("/project-workbench.html")[2])
+
     def test_manual_history(self):
         update = wb.workspace_update
         client = self.login("eng-a")

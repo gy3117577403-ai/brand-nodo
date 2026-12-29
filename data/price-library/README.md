@@ -14,6 +14,17 @@
 
 [面价库的 204 条经验报价](../../arc-segmented-control/src/price-experience-data.json)由应用直接读取，单独计数。已取消的目录面价和历史报价不在本次快照内。
 
+## 板料价格
+
+板料取自 9082 于 2026-12-29 维护的价格档案。6 条记录中有 4 条在用，价格性质均为“业务价”。另 2 条按厚度记录的旧冷轧板已停用，保留原编号和历史单价。
+
+| 板料 | 牌号 | 单价（元/kg） | AE 销售选型 |
+| --- | --- | ---: | --- |
+| 冷轧板 | SECC | 4.20 | 柜体 |
+| 不锈钢板 | SUS304 | 16.00 | 柜体 |
+| 不锈钢板 | SUS316 | 32.40 | 柜体 |
+| 镀锌板 | SGCC | 4.55 | 默认安装板 |
+
 ## 数据说明
 
 - [catalog.sql](catalog.sql) 包含 `price_catalog`、`material_first_categories`、`material_assignments`、`material_directory_entries` 和 `material_cost_library`。包含 316 条分类、235 条柜型关联（活动底座 18 个规格、福马轮 GD 系列 12 个规格均适用于 JP、JS）、3 条目录配置和 32 条成本公式规则，其中 209 项物料绑定了公式。

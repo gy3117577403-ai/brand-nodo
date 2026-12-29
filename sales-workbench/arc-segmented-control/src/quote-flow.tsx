@@ -24,6 +24,7 @@ interface QuoteFlowOptions {
   version: QuoteVersionSummary;
   previewRecord?: QuoteVersion;
   readOnly?: boolean;
+  historical?: boolean;
   allowLinkedOrderContract?: boolean;
   orderLinked?: boolean;
   mountContract?: ComponentProps<typeof QuoteSelectionScreen>["mountContract"];
@@ -69,8 +70,8 @@ function saveSimulation(version: QuoteVersion) {
   return { ...version, simulation: true };
 }
 
-function QuoteHistory({ detail, preview, busy, onFollowup }: {
-  detail: QuoteVersion; preview: boolean; busy: boolean; onFollowup?: () => void;
+function QuoteHistory({ detail, preview, busy, ownerOnly, onFollowup }: {
+  detail: QuoteVersion; preview: boolean; busy: boolean; ownerOnly: boolean; onFollowup?: () => void;
 }) {
   return <section className="quote-flow-history" id="customer-followup" aria-labelledby="quote-flow-operation">
     <h3 id="quote-flow-operation">发出与客户反馈记录</h3>
@@ -99,15 +100,19 @@ function QuoteHistory({ detail, preview, busy, onFollowup }: {
         <p>{item.note}</p>
       </li>)}
     </ol> : <p className="quote-flow-empty">本版暂无客户反馈</p>}
+    {onFollowup && ownerOnly && <p className="quote-flow-empty" id="quote-followup-owner">
+      仅报价负责人「{detail.owner}」可登记发出和客户反馈。
+    </p>}
     {onFollowup && <button type="button" id="sales-output-followup" className={quoteConfirmedForOrder(detail) ? "button" : "button primary"}
-      aria-haspopup="dialog" disabled={busy} onClick={onFollowup}>
+      aria-haspopup="dialog" aria-describedby={ownerOnly ? "quote-followup-owner" : undefined}
+      disabled={busy || ownerOnly} onClick={onFollowup}>
       {detail.customerOutcome === "lost" || detail.customerHold ? "恢复跟进" : "报价跟进"}
     </button>}
   </section>;
 }
 
 function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
-  onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false,
+  onDestination, onSimulateDispatch, allowSimulation = false, readOnly = false, historical = readOnly,
   mountContract, onSelectionControls, orderLinked, allowLinkedOrderContract = false }: QuoteFlowOptions) {
   const [detail, setDetail] = useState<QuoteVersion | null>(null);
   const [loadError, setLoadError] = useSalesError();
@@ -127,6 +132,9 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
   const pending = useRef(false);
   const demonstration = Boolean(previewRecord || version.isExample);
   const simulateOnly = Boolean(detail && allowSimulation && !detail.dispatch);
+  const showFollowup = detail && !historical && (!demonstration || allowSimulation) && !orderLinked
+    && !detail.contractId && !detail.salesOrderId && !detail.priceRevision?.pending;
+  const ownerOnly = !(detail?.isQuoteOwner ?? !readOnly);
   const dispatchOnly = outcome === "dispatch";
   const needsActualDispatch = Boolean(detail && !demonstration && (!detail.dispatch || detail.simulation));
   const customerConfirmed = !demonstration && quoteConfirmedForOrder(detail);
@@ -222,7 +230,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
 
   function followup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!detail || readOnly || busy || detail.contractId) return;
+    if (!detail || !showFollowup || ownerOnly || busy) return;
     if (simulateOnly) {
       setFollowupOpen(false);
       onSimulateDispatch();
@@ -315,8 +323,7 @@ function QuoteFlow({ version, previewRecord, formatAmount, onChanged, onActions,
     {detail && <QuoteSelectionScreen key={detail.id} mountContract={mountContract} canRevise={!readOnly && !previewRecord && !orderLinked} approved={detail} orderLinked={orderLinked} onSelectionControls={onSelectionControls} readOnly initialLine={detail.lines[0].lineId}
       formatAmount={formatAmount} discountScope={"approved-" + detail.id}
       flowHistory={<QuoteHistory detail={detail} preview={Boolean(previewRecord)} busy={busy}
-        onFollowup={!readOnly && (!demonstration || allowSimulation) && !orderLinked && !detail.contractId
-          && !detail.salesOrderId && !detail.priceRevision?.pending ? () => {
+        ownerOnly={ownerOnly} onFollowup={showFollowup ? () => {
             setError("");
             setOutcome(restoreOutcome || (needsActualDispatch ? "dispatch" : ""));
             setFollowupOpen(true);
