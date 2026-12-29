@@ -36,6 +36,21 @@ def interior(sheet):
 
 
 class RailFoldTests(unittest.TestCase):
+    def test_unversioned_rail_section_and_explicit_version_precedence(self):
+        for length, code in RAIL.items():
+            spec = dict(SPEC, depth=length+23)
+            keep = ae_structure.plate_bounds(spec, ae_structure.DEFAULT, {"mount": 2.5})
+            row = dict(id=code, code=code, name=code, perUnit=1, modelVersion=1)
+            plan, _ = kit.arrange([row], spec, {code: [position("bottom")]}, {}, 1.5, [], [], None)
+            old = plan["parts"][0]
+            self.assertEqual(old.pop("railVersion"), 1)
+            self.assertEqual(old["size"][2], 24.62)
+            newer = dict(old, size=kit.dimensions(code))
+            self.assertEqual(ae_rails.plate_penetration(spec, old, keep), 1.94)
+            self.assertEqual(ae_rails.plate_penetration(spec, newer, keep), 0)
+            self.assertEqual(ae_rails.plate_penetration(spec, dict(old, railVersion=2), keep), 0)
+            self.assertEqual(ae_rails.plate_penetration(spec, dict(newer, railVersion=1), keep), 1.94)
+
     def test_light_only_accepts_current_or_pinned_legacy_rail(self):
         item = dict(version=1, asset="old")
         self.assertFalse(ae_rails._compatible_model(item))

@@ -5,7 +5,7 @@ use the same figures. Production consumes the archived links, not today's rules.
 """
 from collections import defaultdict
 
-from ae_delivery import collect_kits
+from ae_delivery import collect_kits, outer_hinge
 from ae_sheet_bridge import BOOK_PARTS, is_pilot, print_parts
 from ae_sheet_marks import number
 
@@ -145,7 +145,7 @@ def _roles(rows, schema):
             role = "earth"
         elif any(i.startswith("hinge_") for i in ids):
             role = "tube"
-        elif fixed and row.get("code") == fixed:
+        elif fixed and outer_hinge(row, fixed):
             role = "hinge"
         elif locks.intersection(ids):
             role = "lock"

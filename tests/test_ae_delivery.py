@@ -223,8 +223,25 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(cells(files["production"])[2][1], "=test")
         self.assertEqual(cells(files["purchase"])[1][1], "安装板种焊螺柱")
         self.assertEqual(len(cells(files["review"])), 2)
+        self.assertEqual(cells(costing(bill))[2][9], "仅列用量")
         self.assertEqual(cells(costing(bill))[3][9], "核对原单业务价")
         self.assertNotIn("12345678", str(cells(costing(bill))))
+
+    def test_cost_handoff_ignores_legacy_stud_placeholder_but_keeps_specific_notes(self):
+        bill = build_bill(*fixture())
+        stud = bill["rows"][1]
+        stud["note"] = "配套待核价"
+        original = json.dumps(bill)
+        exported = cells(costing(bill))[2]
+        self.assertEqual(exported[9], "仅列用量")
+        self.assertNotIn("配套待核价", exported[10])
+        self.assertEqual(json.dumps(bill), original)
+        stud["note"] = "供货待核"
+        self.assertIn("供货待核", cells(costing(bill))[2][10])
+        stud.update(key="kit/innerDoor/安装条", note="规格及价格待核")
+        self.assertEqual(cells(costing(bill))[2][10], "规格待核")
+        stud.update(note="特殊孔距，规格及价格待核")
+        self.assertEqual(cells(costing(bill))[2][10], "特殊孔距，规格及价格待核")
 
     def test_moved_panel_and_recut_panel(self):
         def mark(request, mesh, scene):

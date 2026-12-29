@@ -1,4 +1,5 @@
 import {parameter} from "./assembly-mass";
+import {engineeringNote,technicalIssue} from "./engineering-bom-archive";
 import { aeMountedPartName } from "./ae-kits";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, CircleAlert, FileText, LocateFixed, X } from "lucide-react";
@@ -51,7 +52,8 @@ export function MarkerLayer({page,actions,transform}:{page:Projection;actions:De
 function Details({actions,row}:{actions:DeliveryActions;row:Row}){
   const {data,pick}=actions;
   const [collapsed,fold]=useState(false);
-  const issues=data.issues.filter(i=>i.no===row.no);
+  const note=engineeringNote(row);
+  const issues=data.issues.filter(i=>i.no===row.no && technicalIssue(i.text));
   return <div className="ae-part-props">
     <header><button type="button" onClick={()=>fold(!collapsed)} aria-expanded={!collapsed}>
       <ChevronDown size={15} style={{transform:collapsed?"rotate(-90deg)":""}}/> {row.no} · {deliveryName(row)}</button>
@@ -59,7 +61,7 @@ function Details({actions,row}:{actions:DeliveryActions;row:Row}){
     {!collapsed&&<div>
       <p>{[row.code,parameter(row.spec),!row.spec.includes(row.material)&&parameter(row.material)].filter(Boolean).join(" · ")}</p>
       {row.mark&&<p>加工识别码　{row.mark}</p>}
-      {row.note&&<p>{row.note}</p>}
+      {note&&<p>{note}</p>}
       {issues.map(i=><div key={i.text} className="ae-row-issue"><CircleAlert size={14}/>{i.text}</div>)}
       <DeliveryLinks row={row} actions={actions}/>
     </div>}
@@ -76,7 +78,7 @@ export function IndexRail({actions,page}:{actions:DeliveryActions;page:Projectio
   },[active,page.key]);
   const rows=data.rows.filter(r=>page.nos.includes(r.no));
   return <aside className="ae-index" aria-label="装配明细">
-    <header>装配明细 <small>{rows.length} 项</small></header>
+    <header>装配明细 <small>{rows.length} 行</small></header>
     <div className="ae-index-list" ref={box}>
       {rows.map(r=><button key={r.no} type="button" aria-pressed={active===r.no}
         onClick={e=>{if(e.detail<2)pick(r.no)}} onDoubleClick={()=>{const doc=direct(r,sheets);if(doc)open(doc.key,r.no)}}>

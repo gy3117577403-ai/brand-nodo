@@ -157,7 +157,10 @@ def plate_penetration(spec, part, keep):
     side = face in ("left","right")
     axis, transverse = (0,2) if side else (2,0)
     outer = {"left":0,"right":spec["width"],"top":spec["height"],"bottom":0}[face]
-    legacy = part.get("railVersion") == 1
+    # Only snapshots predating railVersion need the original section height.
+    version, size = part.get("railVersion"), part.get("size")
+    legacy = version == 1 if version is not None else (
+        isinstance(size, (list, tuple)) and len(size) > 2 and size[2] == 24.62)
     y0 = d-RULE["rear"]-(27.12 if legacy else RULE["rearStart"])
     depth = 0
     for b in keep:

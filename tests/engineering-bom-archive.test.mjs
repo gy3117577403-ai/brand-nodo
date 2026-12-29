@@ -6,6 +6,7 @@ const {mountedBomSheet}=await import("../arc-segmented-control/src/assembly-kits
 const {engineeringBomLines}=await import("../arc-segmented-control/src/engineering-bom-lines.ts");
 const {archiveBom,costBasis}=await import("../arc-segmented-control/src/engineering-bom-archive.ts");
 const {groupedBom,bomResults}=await import("../arc-segmented-control/src/engineering-bom-filter.ts");
+const {drawingReviews,reviewItems,categoryLabel}=await import("../arc-segmented-control/src/engineering-bom-summary.ts");
 hook.deregister();
 
 function row(no,kind,props={}) {
@@ -47,6 +48,54 @@ test("the procurement summary includes procurement aliases, associated parts and
   assert.equal(bomResults(lines,"配套件","",false).length,3);
   assert.equal(bomResults(lines,"其他","",false).length,1);
   assert.equal(costBasis(d.rows[2]),"不重复计价");
+  assert.equal(categoryLabel("配套件",true),"其中配套件");
+  assert.equal(categoryLabel("配套件",false),"配套件");
+  assert.equal(categoryLabel("采购汇总",true),"采购汇总");
+});
+
+test("pending counts follow visible groups and keep cabinet warnings separate",()=>{
+  const members=aeKits[0].codes.map((code,i)=>row(String(i),"采购",{code,kitKey:"set",kitCount:1,kitUnit:"套"}));
+  const {s,d}=fixture([...members,row("2","自制"),row("3","采购")]);
+  d.issues=[{no:"0",text:"孔位待核"},{no:"0",text:"长度待核"},{no:"1",text:"长度待核"},
+    {no:"2",text:"固定方式待核"},{no:"",text:"整柜未定位"}];
+  const before=structuredClone(d);
+  assert.deepEqual(drawingReviews(d,s,2),{count:2,label:"待核 2 项 · 整柜提示 1 条"});
+  const {lines}=archiveBom(d,s,[],2);
+  const visible=(category,query="")=>reviewItems(groupedBom(bomResults(lines,category,query,false),s));
+  assert.equal(visible("采购汇总"),1);
+  assert.equal(visible("采购汇总","物料3"),0);
+  assert.equal(visible("自制件"),1);
+  assert.deepEqual(d,before);
+  d.issues=[d.issues.at(-1)];
+  assert.deepEqual(drawingReviews(d,s,2),{count:0,label:"整柜提示 1 条"});
+});
+
+test("quantity-only parts have no inferred business price or technical price alert",()=>{
+  const {s,d}=fixture([row("1","采购",{item:undefined,note:"配套待核价"}),
+    row("2","配套",{item:undefined,note:"仅列用量"}),row("3","配套",{charge:false}),row("4","采购")]);
+  d.issues=[{no:"4",text:"待补价"}];
+  const before=structuredClone(d);
+  const {lines}=archiveBom(d,s,[],2);
+  assert.deepEqual(d.rows.map(costBasis),["仅列用量","仅列用量","不重复计价","核对原单业务价"]);
+  assert.deepEqual(lines.map(line=>line.notes),[[],[],[],["待核价"]]);
+  assert.equal(drawingReviews(d,s,2).count,0);
+  assert.deepEqual(d,before);
+  Object.assign(d.rows[1],{key:"kit/outfit/紧固件",note:"规格及价格待核"});
+  assert.deepEqual(archiveBom(d,s,[],2).lines[1].notes,["规格待核"]);
+  d.issues.push({no:"4",text:"孔位待核，价格待补"});
+  assert.equal(drawingReviews(d,s,2).count,1);
+});
+
+test("draft price notes distinguish explicit missing prices from redaction and included parts",()=>{
+  const {s}=fixture([]);
+  const part=(id,values)=>({id,path:id,code:id,name:id,kind:"auxiliary",depth:0,modelStatus:"available",
+    unit:"件",perUnit:1,quantity:1,source:"选配",specification:"",charged:true,mode:"leaf",...values});
+  s.rows=[part("missing",{price:null}),part("hidden",{}),part("included",{charged:false,price:null}),
+    part("priced",{price:"0.00"}),part("parent",{mode:"children",price:null})];
+  const before=structuredClone(s),lines=engineeringBomLines(s);
+  assert.deepEqual(lines.map(line=>line.notes),[["待核价"],[],["总成明细，未另计价"],[],[]]);
+  assert.equal(reviewItems(groupedBom(lines,s)),0);
+  assert.deepEqual(s,before);
 });
 
 test("one upper stay has one archived quantity, its model and installation point",()=>{

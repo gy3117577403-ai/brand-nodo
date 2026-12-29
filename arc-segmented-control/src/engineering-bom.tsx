@@ -10,6 +10,7 @@ import Button from "./arc/button/button";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { DialogContent } from "./arc/dialog/dialog";
 import { SearchField } from "./arc/search-field/search-field";
+import { categoryLabel, reviewItems } from "./engineering-bom-summary";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { type Sheet } from "./bom-data";
 import { Log } from "./bom-views";
@@ -73,8 +74,8 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
   const {lines,matched}=material;
   const warnings=error?[error,...material.warnings]:material.warnings;
   const linked=matched?sheet:undefined;
-  const reviewCount = lines.filter(line => line.issues.length).length + warnings.length;
   const allGroups = useMemo(() => groupedBom(lines, linked), [lines, linked]);
+  const reviewCount = reviewItems(allGroups);
   const onlyReview = pending && reviewCount > 0;
   const results = useMemo(() => bomResults(lines, category, query, onlyReview), [lines, category, query, onlyReview]);
   const groups = useMemo(() => groupedBom(results, linked), [results, linked]);
@@ -92,7 +93,7 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
   const choices:string[]=data ? ["全部","自制件","采购汇总","配套件","工艺","其他"].filter(c=>
     c==="全部" || allGroups.some(group=>inCategory(group.row,c))) : [...categories];
   const counts = choices.map(value => ({
-    value, label: value,
+    value, label: categoryLabel(value,!!data),
     accessory: <span className="eb-count">{allGroups.filter(g=>inCategory(g.row,value)).length}</span>,
   }));
   const drawings:DeliveryActions|undefined=data && archive ? {
@@ -118,6 +119,7 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
     if (view === "table" && active) selected.current?.scrollIntoView({block: "nearest"});
   }, [view, active?.id]);
   useEffect(() => { if (view !== "table") back.current?.focus({preventScroll: true}); }, [view]);
+  const visibleReviews = reviewItems(groups);
   function reset() {
     setCategory("全部"); setPending(false); setQuery(""); setId("");
   }
@@ -167,8 +169,8 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
           <SearchField label="搜索物料" clearLabel="清除搜索" placeholder="名称、编码、图号或规格"
             value={query} onValueChange={value => { setQuery(value); setId(""); }}/>
         </div>
-        {reviewCount > 0 && <Checkbox checked={onlyReview} onCheckedChange={value => { setPending(value === true); setId(""); }}
-          label={"仅待核 " + reviewCount}/>}
+        {(visibleReviews>0 || onlyReview) && <Checkbox checked={onlyReview} onCheckedChange={value => { setPending(value === true); setId(""); }}
+          label={"仅待核 " + visibleReviews + " 项"}/>}
         {!!history && <Button type="button" size="sm" variant="ghost" onClick={() => setView("log")}><History size={16}/>调整记录</Button>}
         {canShow && <Button type="button" size="sm" variant="secondary" onClick={() => setView("model")}><Box size={16}/>三维装配</Button>}
       </div>
@@ -189,8 +191,8 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
         <summary>版本差异（{data.changes.length}）</summary>
         {data.changes.map((change,i)=><p key={i}>{change}</p>)}
       </details>}
-      {view === "table" && !!warnings.length && <details className="eb-warnings" key={String(onlyReview)} open={onlyReview||!!error||!matched}>
-        <summary>清单提示（{warnings.length}）</summary>
+      {view === "table" && !!warnings.length && <details className="eb-warnings" key={String(onlyReview)} open={!!review||onlyReview||!!error||!matched}>
+        <summary>整柜提示（{warnings.length} 条）</summary>
         {warnings.map((warning, i) => <p key={i}>{warning}</p>)}
       </details>}
       <div className="eb-layout" data-detail={!!active && view !== "log" || undefined}>
@@ -256,7 +258,7 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
             <span>物料详情</span>
             <Button type="button" size="sm" variant="ghost" aria-label="上一项" disabled={index === 0}
               onClick={() => setId(results[index - 1].id)}><ChevronLeft size={15}/></Button>
-            <small>{index + 1} / {results.length}</small>
+            <small>{groups.length!==results.length && "明细行 "}{index + 1} / {results.length}</small>
             <Button type="button" size="sm" variant="ghost" aria-label="下一项" disabled={index === results.length - 1}
               onClick={() => setId(results[index + 1].id)}><ChevronRight size={15}/></Button>
             <Button type="button" size="sm" variant="ghost" aria-label="收起物料详情" onClick={dismiss}><X size={16}/></Button>

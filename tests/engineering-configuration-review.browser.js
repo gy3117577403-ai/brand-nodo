@@ -26,7 +26,8 @@ async page => {
   route.searchParams.set("cabinetTask", taskId);
   const main = engineer.getByRole("main", exact("3D 模型配置"));
   const basics = main.getByRole("region", exact("基础规格和用料"));
-  const canvas = main.locator(".price-viewport-host canvas");
+  const canvas = main.locator(".price-viewport-host canvas:visible, .auto-canvas .fit-stage > canvas:first-child:visible");
+  const assembly = main.getByRole("region", exact("装配清单"));
   const material = name => basics.getByRole("button", { name: new RegExp("^" + name + " ") });
   const button = (tab, name) => tab.getByRole("button", exact(name));
   const dialog = (tab, name) => tab.getByRole("dialog", exact(name));
@@ -42,7 +43,7 @@ async page => {
     await main.getByRole("combobox", exact(name)).click();
     await engineer.getByRole("option", exact(option)).click();
   };
-  const titleOfDrawing = label => button(main, "查看 " + label + " 原图");
+  const originalButton = button(main, "核对原图");
   const stage = text => main.getByText(text, { exact: true }).waitFor();
   const publish = async reason => {
     await button(main, "保存并送审").click();
@@ -94,25 +95,32 @@ async page => {
     assert(await material("顶板").evaluate(node => document.activeElement === node), "关闭用料详情回到原行");
 
     await choose("工程修订", "V03");
-    const accessory = main.getByRole("button", { name: /^A3 资料盒 JN-ATT-010/ });
+    const accessory = assembly.locator("button.cabinet-material-row[aria-pressed]")
+      .filter({ hasText: /A3.*资料盒|资料盒.*A3/ });
     await accessory.waitFor();
-    assert(!((await accessory.innerText()).includes("工程试配")), "装配清单只保留名称、型号和用量");
+    const caption = await accessory.innerText();
+    assert(!/工程试配|JN-ATT-010|\d+\s*件/.test(caption), "清单只显示名称，型号和用量放入悬浮详情");
+    await accessory.hover();
+    const facts = engineer.getByRole("tooltip", exact(caption.trim() + "参数"));
+    await facts.getByText("JN-ATT-010", { exact: true }).waitFor();
+    await facts.getByText("每台用量", { exact: true }).waitFor();
     await canvas.waitFor();
     await capture(engineer, "engineering-config-stock.jpg");
     await accessory.click();
-    const accessoryDialog = dialog(engineer, "A3 资料盒");
-    await accessoryDialog.getByText("安装位置", { exact: true }).waitFor();
-    await button(accessoryDialog, "定位三维").click();
-    await button(main, "关闭柜门").waitFor();
+    await main.getByRole("button", { name: /^(关闭柜门|关门|关外门)$/ }).waitFor();
+    assert(await accessory.getAttribute("aria-pressed") === "true", "点选资料盒后定位三维并保持清单高亮");
     await choose("客户图版", "B1 · 历史");
-    await titleOfDrawing("B1").waitFor();
+    await originalButton.waitFor();
+    await main.getByRole("combobox", exact("客户图版")).filter({ hasText: "B1" }).waitFor();
     await material("顶板").waitFor();
     assert(await material("顶板").isVisible(), "切图版时留在用料并更新到该版");
-    await titleOfDrawing("B1").click();
-    await engineer.getByLabel("AE-202-B1.pdf 第 1 页", { exact: true }).waitFor();
-    await button(engineer, "关闭图纸预览").click();
+    await originalButton.click();
+    await main.getByRole("region", exact("客户原图 B1")).getByLabel("AE-202-B1.pdf 第 1 页", { exact: true }).waitFor();
+    await assembly.waitFor();
+    await button(main, "返回三维").click();
     await choose("客户图版", "B2");
-    await titleOfDrawing("B2").waitFor();
+    await originalButton.waitFor();
+    await main.getByRole("combobox", exact("客户图版")).filter({ hasText: "B2" }).waitFor();
     await button(basics, "基础规格").click();
     await button(main, "申请变更").click();
     await button(basics, "用料").click();

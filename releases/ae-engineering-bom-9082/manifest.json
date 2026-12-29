@@ -1,0 +1,29 @@
+{
+  "base": "aee096ffc157f1e2bae4e28b3c37b8392f5f42b6",
+  "technicalBase": "eadf8cf3abeaf6d52b21768d5af56fd7cea4c37c",
+  "uiBase": "ff65c3f79156e1691824cedc6fbfe8de3a3f9e79",
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "74299e534b45819dee0ae66c270a65255f988e9751ef103e21ecb856729ac18b",
+      "4685f7c28aae5779e0efa0bea48e52fab6dfcee49fc94166cb4c53be9ff7e191"
+    ],
+    "arc-segmented-control/dist/project-scope.css": [
+      "60fddddf60f3c6365999d592545d78883cab2be173edb143e3014efb7c83bada",
+      "3f20eb9af39d89e520ae3ff801ce6c28250de496446f8c4af075a18a86381ebc"
+    ]
+  },
+  "recipe": [
+    "从 technicalBase 取前端源码，保留 ae-material-check-9082 的 uiBase 与该清单 technicalBase 之间的 12 项现场源码差异。",
+    "应用本次 sources 中的前端源码，使用原锁文件构建。仅更新技术端 project-scope.js 和 project-scope.css。"
+  ],
+  "sources": {
+    "arc-segmented-control/src/engineering-bom.tsx": "2d21814652dc09fa34d89c30472e69061af5aa0cfdbb39d1f7e85ba90bd40e51",
+    "arc-segmented-control/src/engineering-bom-lines.ts": "0f5387e48e563032a4127bd2c5d21bef90805be942ce146a6f34c8136955007c",
+    "arc-segmented-control/src/engineering-bom-filter.ts": "d8334ff914fea92e0c17fbed05eff8297d74c8be54dddeab1456c957daec3276",
+    "arc-segmented-control/src/engineering-bom-model.tsx": "06ff5e69db195cf216e0630c9aee4008bbfb21a40a0f77e9588ed1d935395242",
+    "arc-segmented-control/src/engineering-bom.css": "fcd2d55bb906a6652d5379f88c999f5f530b04db3bc91aab31a0f3deaaf5246f",
+    "arc-segmented-control/src/engineering-cabinet.tsx": "2709c571b97d3f5258a071729b6e82d13fa2628d6d2a21304fe1edb00e9e5eba",
+    "arc-segmented-control/src/bom-snapshot.tsx": "d0619971cb77ed0d008b55973a606500bed7061845ed02e6c6bbee49acb6c1e0",
+    "arc-segmented-control/src/fitting-stage.tsx": "50916b7b88a10c3b9fe4bf98fe1e7b105e4b77a0d5923d2678af43ab5d35937b"
+  }
+}

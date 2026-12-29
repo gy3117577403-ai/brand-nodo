@@ -544,7 +544,12 @@ test("AE supports use the same top marks, mirror only in the drawing, and never 
   const moved=devices.moved(c,s,{item:"light",index:0},30,20);
   const lamp=devices.plan(s,moved);
   assert.equal(lamp.marks[3].x-left.marks[3].x,30);
-  assert.equal(lamp.marks[2].y-left.marks[2].y,20);
+  // At D250 the switch holds the lamp at 65% without overwriting the manual move.
+  assert.equal(lamp.support.y,162.5);
+  assert.equal(lamp.marks[2].y,left.marks[2].y);
+  const withoutSwitch={...c,leaves:c.leaves.map(leaf=>({...leaf,sensor:false}))};
+  const free=devices.plan(s,{...moved,leaves:withoutSwitch.leaves});
+  assert.equal(free.marks[0].y-devices.plan(s,withoutSwitch).marks[0].y,20);
   assert.equal(c.light.offset,0);
   const custom=devices.moved(moved,s,{item:"sensor",index:0},10,0);
   assert.equal(devices.plan(s,custom).marks[0].x-m.x,10);
@@ -552,8 +557,9 @@ test("AE supports use the same top marks, mirror only in the drawing, and never 
   assert.match(devices.plan(s,c).issues.join(),/净空/);
   c.light.original=false;
   const support={code:devices.refs.holder,position:{face:"top"},u:315,y:152};
-  const reuse=devices.plan(s,c,{fixingPlan:{interior:{parts:[support]}}});
-  assert.deepEqual(reuse.support,{x:315,y:152,reuse:true});
+  const existing={fixingPlan:{interior:{parts:[support]}}};
+  assert.deepEqual(devices.plan(s,c,existing).support,{x:315,y:162.5,reuse:true});
+  assert.deepEqual(devices.plan(s,withoutSwitch,existing).support,{x:315,y:152,reuse:true});
   for(const mount of ["strip","rail"]){
     c.light.mount=mount;
     const support=devices.plan(s,c);
@@ -1908,6 +1914,19 @@ test("KZG V2 follows the R3 tangent, neck and ramp without changing pinned V1 el
 function item(code,id,face,across=0,along=0,pair=0){
   return {id,code,position:{face,across,along,pair}};
 }
+test("KZG snapshots infer the old section only when the rail version is missing",()=>{
+  for(const [code,length] of Object.entries(inside.rails)){
+    const s={...internalSpec,width:600,height:800,depth:length+23};
+    const current=inside.planInside(s,[item(code,"rail","bottom")]).parts[0];
+    const old={...current,size:[35,length,24.62]};
+    const check=part=>core.structure(s,core.coreDefault,structureOf(s),core.padOf(defaultLink),[],[],
+      {interior:{parts:[part]}}).issues.filter(issue=>issue.includes("与安装板或折边重叠"));
+    assert.match(check(old).join(),/重叠 1\.94 mm/);
+    assert.deepEqual(check(current),[]);
+    assert.deepEqual(check({...old,railVersion:2}),[]);
+    assert.match(check({...current,railVersion:1}).join(),/重叠 1\.94 mm/);
+  }
+});
 test("A tight side rail clears the central lock or hinge, with saved positions still authoritative",()=>{
   for(const hinge of ["left","right"]){
     for(const [code,len] of Object.entries(inside.rails)){

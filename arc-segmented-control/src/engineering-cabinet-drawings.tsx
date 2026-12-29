@@ -3,9 +3,10 @@ import { useClock, WorkProgress } from "./task-center";
 import * as Popover from "@radix-ui/react-popover";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { EngineeringBom, type EngineeringBomSource } from "./engineering-bom";
+import { drawingReviews } from "./engineering-bom-summary";
 import {IndexRail,MarkerLayer,type DeliveryActions,type Projection} from "./engineering-delivery";
 import { ListTree, Check, ChevronDown, Download, FileArchive, FileText, Focus, History, Layers2, Minus, Plus, X } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { CabinetTakeoff } from "./engineering-cabinet-takeoff";
@@ -402,6 +403,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
   ];
   const paperKey = revision + ":" + paperTab;
   const data=view?.delivery;
+  const reviews=useMemo(()=>data&&drawingReviews(data,snapshot,bomSource.revision),[data,snapshot,bomSource.revision]);
   const assemblySheet=view?.sheets.find(sheet=>sheet.category==="installation"&&sheet.code==="AZ-01");
   const chosenKey = chosen[paperKey] ?? (reference ? undefined
     : restore?.key ?? assemblySheet?.key ?? engineeringSheets[0]?.key ?? data?.pages?.[0]?.key);
@@ -483,7 +485,7 @@ export function CabinetDrawings({ project, revision, workspace, label, historica
         {!current && showingPaper && !reference && <Button type="button" variant={production ? "secondary" : "ghost"} size="sm"
           aria-pressed={production} onClick={() => production ? pickTab("drawings") : showForm(forms.kind)}>生产清单</Button>}
         {data&&<Button type="button" ref={billTrigger} variant="ghost" size="sm" aria-haspopup="dialog" onClick={()=>setBill("engineering")}><ListTree size={15}/>BOM 清单</Button>}
-        {data&&data.issues.length>0&&<button type="button" className="ae-review-link" onClick={()=>setBill("review")}>待核 {data.issues.length}</button>}
+        {reviews?.label&&<button type="button" className="ae-review-link" onClick={()=>setBill("review")}>{reviews.label}</button>}
         {!production && !data&&!reference && showingPaper && view?.state === "ready" && <span className="eng-draw-origin">工程核对版</span>}
       </div>
       <div className="eng-draw-actions">

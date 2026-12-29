@@ -46,6 +46,22 @@ def lock_hole_ids(plan):
     return {h["id"] for h in plan.get("holes", ())} | set(plan.get("reused", ()))
 
 
+def door_cut_ids(pieces):
+    return {key: {h["id"] for h in pieces[key].get("holes", ()) if h.get("cutStatus") != "outside"}
+            for key in ("door", "door_right") if key in pieces}
+
+
+def lock_needs_review(plan, ids, door_cuts):
+    return bool(plan.get("issue") or (door_cuts is not None and
+                ids - door_cuts.get(plan.get("face", "door"), set())))
+
+
+def outer_hinge(row, fixed_code):
+    """Inner-door kits can share the SKU but have their own axis."""
+    return (row.get("code") == fixed_code and row.get("key", "").startswith("item/")
+            and not row.get("depth"))
+
+
 def equipment_mode(sheet, p, door_cuts=None):
     ident = p["item"]
     if p.get("mount"):
@@ -64,7 +80,7 @@ def equipment_mode(sheet, p, door_cuts=None):
             hints.append("开孔 " + "、".join(fresh))
         if reused:
             hints.append("沿用原孔 " + "、".join(reused))
-        if group.get("issue") or (door_cuts and ids - door_cuts.get(group.get("face", "door"), set())):
+        if lock_needs_review(group, ids, door_cuts):
             hints.append("锁孔与定位待核")
         if pending:
             hints.append("锁扣待核")
@@ -270,7 +286,7 @@ def build_bill(request, mesh, scene):
             group_name = "门板" if group in ("brace","door","door_right","tube") else "箱体"
             kind = "采购" if group=="stud" else "自制"
             display = "门板加强件" if group=="brace" else name.lstrip("左右") if group=="tube" else name
-            note = "配套待核价" if group=="stud" else "按本版加工图核对"
+            note = "仅列用量" if group=="stud" else "按本版加工图核对"
             if group=="brace" and trial:
                 display = "弯角件"
                 note = f'端孔 Ø{brace["endBore"]:g} 试装待核'
@@ -303,8 +319,7 @@ def build_bill(request, mesh, scene):
     for p in scene["placements"]:
         placements[p["item"]].append(p)
     reasons = {c["item"]:c["reason"] for c in scene["issues"]}
-    door_cuts = {p["id"]: {h["id"] for h in p.get("holes", ()) if h.get("cutStatus") != "outside"}
-                 for p in mesh["parts"] if p["id"] in ("door", "door_right")}
+    door_cuts = door_cut_ids({p["id"]: p for p in mesh["parts"]})
     strips = any(row.get("part") == "strip" for row in rows)
     for r, instances in bill_instances(sheet, placements, strips):
         item, code = r["id"], r["code"]
@@ -452,16 +467,14 @@ def build_bill(request, mesh, scene):
                     included = (kit.get("charged") is False or kit.get("charge") is False
                                 or (inner and kit.get("kind") and kit["kind"] not in INNER_PRICED))
                     row = add(join,"配套",name,code,size,"",n,unit,"联动","内门" if inner else "配套",
-                              "随主件" if included else "规格及价格待核")
+                              "随主件" if included else "规格待核")
                     if included:
                         row["charge"] = False
     if joint:
         pins = placements.pop("@hinge-pin", [])
         rule = joint["rule"]
         count = hp["count"]
-        # The inner leaf may use the same SKU but has its own hardware and axis.
-        fixed = sum(r["per"] for r in rows if r["code"] == rule["fixedCode"]
-                    and r["key"].startswith("item/") and not r.get("depth"))
+        fixed = sum(r["per"] for r in rows if outer_hinge(r, rule["fixedCode"]))
         tubes = sum(r["per"] for r in rows if r.get("part") == "tube")
         expected = sorted((round(x, 2), round(hp["axis"]["front"], 2), round(z, 2))
                           for z in hp["levels"] for x in (

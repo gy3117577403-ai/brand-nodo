@@ -25,7 +25,8 @@ export function railReach(t:number,dist:number){
 function railClearance(s:Spec,p:InsidePart,keep:number[][],studs:number[][],issues:string[]){
   const f=p.position.face,wall=side(f),a=wall?0:2,b=wall?2:0;
   const outer=f==="right"?s.width:f==="top"?s.height:0;
-  const legacy=p.railVersion===1||p.size[2]===24.62;
+  // Match ae_rails.plate_penetration for pre-versioned snapshots.
+  const legacy=p.railVersion==null?p.size?.[2]===24.62:p.railVersion===1;
   const peak=p.gauge+railRule.railPlane,y0=s.depth-railRule.rear-(legacy?27.12:railRule.rearStart);
   const label=p.name+" · "+faceNames[f]+"第 "+(p.index+1)+" 根";
   let depth=0;

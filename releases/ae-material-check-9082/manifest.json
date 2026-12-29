@@ -1,0 +1,55 @@
+{
+  "base": "e1023bb256112b3ba898f6d9e397d9618b351581",
+  "technicalBase": "0af4eb6a60b57b808201c89e883e624d33ea3b79",
+  "uiBase": "ff65c3f79156e1691824cedc6fbfe8de3a3f9e79",
+  "serviceBase": "e1023bb256112b3ba898f6d9e397d9618b351581",
+  "files": {
+    "arc-segmented-control/dist/project-scope.js": [
+      "06b324654aff85ef26073d2a13a07b5e02351397faa08dd86fc99fecf0a930d3",
+      "59964ec9b4779ed86b0914de2b492732740c349dbb3259c3dcad9069ccc04d09"
+    ],
+    "arc-segmented-control/dist/project-scope.css": [
+      "22184b7a15e40d5b543250995abbc78c37bde6d6d514fdbf9d7f541509260cb5",
+      "60fddddf60f3c6365999d592545d78883cab2be173edb143e3014efb7c83bada"
+    ],
+    "server/workbench.py": [
+      "6e83cd6ad26461fb79d3d722955a32291bce925689cc1cb83a43ab53f8d53a4c",
+      "67080fa12e9d3683b3edaf22ec986334e8974bc79bfe2ec53148aaa1f2c82faa"
+    ],
+    "server/engineering_changes.py": [
+      "fe7d112599cd877cddf350fd86215dacb66de6af80df7aefcc49e44d00e85c04",
+      "04e393e4465136d24b6de8b72de2203ee3d309f0a53c4f1e323b82cf102b9e74"
+    ]
+  },
+  "recipe": [
+    "保留在用技术端和独立销售端的版本差异。仅变更 files 列出的四项。",
+    "在 uiBase 的 arc-segmented-control 上应用本次技术分支 src 差异，使用相同锁文件构建 project-scope.js 与 project-scope.css。",
+    "在 serviceBase 的 server/workbench.py 上应用本次接单增量。server/engineering_changes.py 使用本次技术分支原文件。"
+  ],
+  "sources": {
+    "arc-segmented-control/dist/project-scope.css": "577948534939ef7f950f8221504542d7fa14c857cd55e379e1280961ae78bbab",
+    "arc-segmented-control/dist/project-scope.js": "63871596c844cf04f5af64116c28c3df1e482b10ebf27aebe9683ce6da519663",
+    "arc-segmented-control/src/assembly-entries.ts": "25493a865900de22146a56a6c4f86708b40eef14f3fa25a47b3c655179ef2f9a",
+    "arc-segmented-control/src/assembly-highlight.ts": "154656038fe79d3e6c83759b8a4e4dece75dbea939421af92f8209e13d2efd01",
+    "arc-segmented-control/src/assembly-inspector.tsx": "e928b2f579404c72687210a57fb0eeb74473edf98cb3cd06fdb34a3b3174a5ea",
+    "arc-segmented-control/src/automatic-assembly.tsx": "ee8b482b90653cfa191b53a38b55d71c10f6c3f13b52f4c7a4d65da703e64122",
+    "arc-segmented-control/src/cabinet-material-list.css": "09c3ab2b1477a594fc8ed33bdb482229164fd92943677358285ce43a8e332a9f",
+    "arc-segmented-control/src/cabinet-material-list.tsx": "bb0fd589c512d680d2c4a8b8fda79c2cfbf5b2a74b2af36e743176ef8af057ed",
+    "arc-segmented-control/src/cabinet-materials.ts": "2e0ac23446bd58043d25480cbd09ec1d2af74e07b1e00dca294de6142dbbf978",
+    "arc-segmented-control/src/cabinet-structure-options.css": "c0ed1d6e5b56de4b6a566be01888f451f5ff9eed21ea6ffa15636adbecd3a047",
+    "arc-segmented-control/src/engineering-api.ts": "6983f258f9be4951aeb44346cf9e495aa9170335269f8e0a078a2a7dc720c9a3",
+    "arc-segmented-control/src/engineering-assembly-list.tsx": "cf6344d56e67e62df61dc580d84864db3abe6eb9e02147c980bdc922bdfdfcb3",
+    "arc-segmented-control/src/engineering-assembly.tsx": "edd21e221d705f1bddb8c85f3150e092485ad9cc454d34e0e0d8652392623e7f",
+    "arc-segmented-control/src/engineering-cabinet-views.tsx": "fde88adc5fc56fb03afb2b029a29b4b992bc67762e0fab15019b8e7151bdde57",
+    "arc-segmented-control/src/engineering-cabinet.css": "193e2fcd44e2a8397642db69bf3dc0edd75e6dac3771b51f1ddfc81b7909bf62",
+    "arc-segmented-control/src/engineering-cabinet.tsx": "5f5b27f86d0f9b896efd562b116ac0f2425dc6141211b1d56b439d4659d0c21c",
+    "arc-segmented-control/src/engineering-original.css": "f53894eca5fcc06c6087a7128c80ca53cbfef722a4dd16f6ebf9f6b1590e6d6b",
+    "arc-segmented-control/src/engineering-original.tsx": "723a0845d47e6cad63d4ea5eccd561610540886953fe12dc9b38a1dbcd796754",
+    "arc-segmented-control/src/engineering-project-picker.css": "39373d94c914fe2150885caf0d9b335df482f6530a179bbe68d32d47a9d16c85",
+    "arc-segmented-control/src/engineering-workspace.tsx": "b760d55d54999d72d38cd6db58e4cf36f1df2f61c8d3b568f7f52810eb52d5bd",
+    "arc-segmented-control/src/fitting-stage.tsx": "930f06b1c10332215e555e5826cd5afdb3e1d4bc8b1756d0f68a12dfec6b7ead",
+    "arc-segmented-control/src/workspace-update.ts": "fb38b17fd821ead08a0a58d21ddcad8d9b57cd9564221172179bdc8d9f016979",
+    "server/engineering_changes.py": "04e393e4465136d24b6de8b72de2203ee3d309f0a53c4f1e323b82cf102b9e74",
+    "server/workbench.py": "7884152dcbcf1b87c465632aab298be20535639391dc1c4ffabf7eaf08160b0c"
+  }
+}

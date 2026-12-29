@@ -4,6 +4,7 @@ import {parameter,stockName} from "./assembly-mass";
 import {braceId,pinId,stripId,tubeId} from "./assembly-structure";
 import type {BomRow,Sheet} from "./bom-data";
 import {braceVariant} from "./door-brace";
+import {controlKitListed,kitBasis,type EngineeringKit} from "./engineering-kit-basis";
 import {innerKitId} from "./inner-door-layout";
 import {describeRule} from "./standard-config";
 
@@ -61,13 +62,14 @@ function materialLine(sheet:Sheet,row:BomRow,parent?:string):EngineeringBomLine{
   }
   for(const message of new Set(problems))if(message)issues.push("装配待核 · "+message);
   if(row.charged===false)notes.push("总成明细，未另计价");
+  // Omitted prices can be permission-filtered. A missing price only belongs
+  // in business notes when the bill explicitly reports it on a charged leaf.
+  else if(row.charged && row.mode!=="children" && row.price===null)notes.push("待核价");
   return {id:"row/"+row.path,row,name,code:code||drawing||"",spec:parameter(row.specification),
     category:row.kind==="accessory"?"自制件":"采购件",perUnit,quantity,unit,source,depth,parent,fields,issues,notes};
 }
 
 type Part=Pick<EngineeringBomLine,"id"|"name"|"perUnit"|"unit"|"source">&Partial<EngineeringBomLine>;
-type Kit={name:string;unit?:string;perUnit:number;specification?:string;code?:string;kind?:string;
-  length?:number;pending?:boolean;latchPending?:boolean};
 
 // Display only. The snapshot owns the item counts, even while meshes load.
 // Derived rows never become priced BOM rows or inputs to assembly selection.
@@ -123,9 +125,9 @@ export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
     }else lines.push(materialLine(sheet,row,parent));
   }
 
-  function kits(group:string,source:string,items?:Kit[]){
+  function kits(group:string,source:string,items?:EngineeringKit[]){
     items?.forEach((kit,i)=>{
-      if(group==="control"&&sheet.rows.some(r=>!r.depth&&r.assemblyKit===kit.name))return;
+      if(group==="control"&&controlKitListed(sheet.rows,kit))return;
       const {perUnit,code,unit}=kit;
       const issues:string[]=[];
       if(kit.pending)issues.push("装配待核 · 长度及锁紧方式");
@@ -144,7 +146,7 @@ export function engineeringBomLines(sheet:Sheet):EngineeringBomLine[]{
         }
       }
       add({id:"kit/"+group+"/"+i,target,name,code:code??"",spec,perUnit,unit:unit??"套",source,issues,
-        notes:["待核价，未计入金额"]});
+        fields:[["核算方式",kitBasis(kit,group==="inner")]]});
     });
   }
   kits("fastening","紧固件",p?.fastening?.kits);

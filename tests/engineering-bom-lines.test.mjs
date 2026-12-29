@@ -44,7 +44,8 @@ test("current single-door assemblies use the same rules in the bill and 3D detai
     assert.deepEqual(bill.filter(line=>line.fields.some(([name])=>name==="装配规则")).map(line=>line.id),
       ["brace","row/hinge","row/lock","tube","pin","foam"]);
     assert.deepEqual(bill.map(v=>v.quantity),[1,2,2,1,4,2,2,2,1794.41]);
-    assert.match(bill[4].notes[0],/待核价/);
+    assert.deepEqual(bill[4].notes,[]);
+    assert.deepEqual(bill[4].fields,[["核算方式","仅列用量"]]);
     const mounts=s.hingePlan.levels.map(y=>({hardware:"hinge",material:s.rows[0],hand,y}));
     const parts=structureItems(s,mounts).filter(q=>[braceId,pinId,tubeId].includes(q.id));
     assert.equal(parts.length,3);
@@ -107,7 +108,8 @@ test("one bill includes structural, catalogue and companion lines without changi
   assert.match(lines[2].fields.find(([key])=>key==="带入依据")[1],/柜高＜600 mm/);
   assert.deepEqual(lines[3].issues,["模型待核"]);
   assert.equal(lines[4].spec,"M8×32");
-  assert.match(lines[4].notes[0],/待核价/);
+  assert.deepEqual(lines[4].notes,[]);
+  assert.deepEqual(lines[4].fields,[["核算方式","仅列用量"]]);
   assert.equal(lines[6].code,"30209000002");
   assert.equal(lines[7].spec,"Ø4.9 × 60 mm");
   assert.deepEqual(engineeringBomLines(sheet),lines);
@@ -154,6 +156,28 @@ test("role-backed kits are represented once and disabled options stay absent",()
   assert.match(lines.at(-1).issues[0],/锁紧/);
   sheet.rows.pop();
   assert.equal(engineeringBomLines(sheet).find(v=>v.name==="门安装条").target,"structure/door/strip");
+});
+
+test("kit pricing distinguishes included inner fittings, unbound usage and explicit missing prices",()=>{
+  const sheet={units:2,rows:[],fixingPlan:{
+    innerDoor:{kits:[
+      {name:"内门静铰链",kind:"hinge",perUnit:4,unit:"件",charged:true,price:null},
+      {name:"内门锁",kind:"lock",perUnit:1,unit:"件",charge:true,price:null,latchPending:true},
+      {name:"内门上锁杆",kind:"upper",code:"30199000155",perUnit:1,unit:"根",charged:true},
+      {name:"内门下锁杆",kind:"lower",code:"30199000156",perUnit:1,unit:"根",charged:true},
+      {name:"内门弯角件",kind:"brace",perUnit:2,unit:"根",price:null},
+      {name:"内门安装条",kind:"strip",perUnit:1,unit:"根",charged:false,charge:true,price:null},
+      {name:"内门提升器 TS015",kind:"lift",perUnit:1,unit:"件",charge:true,mode:"children",price:null},
+    ]},
+    outfit:{kits:[{name:"底座紧固件",perUnit:4,pending:true,charge:false},{name:"定位件",perUnit:2}]}
+  }};
+  const before=structuredClone(sheet),lines=engineeringBomLines(sheet);
+  const included="随主件，不重复计价",usage="仅列用量";
+  assert.deepEqual(lines.map(line=>Object.fromEntries(line.fields)["核算方式"]),
+    [included,"待核价",usage,usage,usage,included,usage,included,usage]);
+  assert.deepEqual(lines.map(line=>line.quantity),[8,2,2,2,4,2,2,8,4]);
+  assert.deepEqual(lines.flatMap(line=>line.issues),["装配待核 · 实际锁紧方式","装配待核 · 长度及锁紧方式"]);
+  assert.deepEqual(sheet,before);
 });
 
 test("dual door lengths use the archived precision and an invalid run never becomes zero",()=>{

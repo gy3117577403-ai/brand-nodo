@@ -1,6 +1,7 @@
 import {aeKitPartName,aeMountedPartName} from "./ae-kits";
 import {parameter,stockName} from "./assembly-mass";
 import {braceVariant} from "./door-brace";
+import {controlKitListed,kitBasis,type EngineeringKit} from "./engineering-kit-basis";
 import {modes} from "./profile-geometry";
 import {seatName,memberLocation,isFace} from "./window-attachment";
 import {originalPair} from "./base-rule-data";
@@ -165,6 +166,16 @@ export function Tree({sheet,items,edit}:ViewProps){
   const panels=sheet.structurePlan?.panels;
   const brace=panels&&!panels.config.braceDisabled?panels.brace:undefined;
   const drawing=braceVariant(panels?.config.braceVariant),count=brace?.perUnit??(sheet.spec.model==="AE-202"?4:2);
+  function kitLine(group:string,kit:EngineeringKit,inPair=false){
+    const inner=group==="inner",unit=kit.unit??"套";
+    const name=inner?aeKitPartName(kit.code,kit.name):kit.name;
+    return <div className="bom-line link-length" key={group+"-"+(kit.kind??kit.name)}>
+      {name}{kit.code&&!name.includes(kit.code)&&" · "+kit.code}
+      {kit.specification?" · "+kit.specification:kit.length!=null&&" · "+kit.length+" mm"}
+      {" · 每台 "}{kit.perUnit} {unit} · 合计 {sheet.units*kit.perUnit} {unit}
+      {kit.pending&&" · 长度及锁紧待核"}{kit.latchPending&&" · 实际锁紧方式待核"}
+      {!inPair&&" · "+kitBasis(kit,inner)}</div>;
+  }
   return <div className="bom-tree">
     <div className="bom-line bom-title"><Layers3 size={17}/><strong>{sheet.spec.model} 柜体总成</strong>
       <small>柜体本体 × {sheet.units} 台{price?" · 本体费用另计":""}</small></div>
@@ -176,27 +187,21 @@ export function Tree({sheet,items,edit}:ViewProps){
         {drawing.unitKg!=null&&<> · 单重 {drawing.unitKg} kg</>}</>}
       {" · 每台 "}{count} 根 · 合计 {count*sheet.units} 根 · 端孔 Ø{brace.endBore}
       {drawing?" · 试装件，加工待核":brace.endPending&&" 试装待核"} · 随门板列示</div>}
-    {sheet.structurePlan?.fastening?.kits.map(kit=><div className="bom-line link-length" key={"fastening-"+kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.structurePlan?.entry?.kits.map(kit=><div className="bom-line link-length" key={"entry-"+kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.structurePlan?.controls?.kits.filter(k=>!sheet.rows.some(r=>r.assemblyKit===k.name)).map(kit=><div className="bom-line link-length" key={"control-"+kit.name}>
-      {kit.name}{kit.code&&!kit.name.includes(kit.code)?" · "+kit.code:""} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.structurePlan?.panels?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.structurePlan?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
-    {sheet.fixingPlan?.crossbars?.kits?.map(kit=><div className="bom-line link-length" key={"cross-"+kit.name}>
-      {kit.name} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>)}
+    {sheet.structurePlan?.fastening?.kits.map(kit=>kitLine("fastening",kit))}
+    {sheet.structurePlan?.entry?.kits.map(kit=>kitLine("entry",kit))}
+    {sheet.structurePlan?.controls?.kits.filter(kit=>!controlKitListed(sheet.rows,kit)).map(kit=>kitLine("control",kit))}
+    {panels?.kits.map(kit=>kitLine("panel",kit))}
+    {sheet.structurePlan?.kits.map(kit=>kitLine("structure",kit))}
+    {sheet.fixingPlan?.crossbars?.kits?.map(kit=>kitLine("crossbar",kit))}
     {kitRows(sheet.fixingPlan?.innerDoor?.kits??[],k=>k.code?{id:k.kind??k.name,code:k.code}:undefined,
       ()=>"inner",(a,b)=>a.unit===b.unit&&a.perUnit===b.perUnit&&Number.isInteger(a.perUnit)&&a.perUnit>0).map(({row,pair})=>{
-      const line=(kit:typeof row)=><div className="bom-line link-length" key={kit.name}>
-      {aeKitPartName(kit.code,kit.name)}{kit.code&&" · "+kit.code}{kit.length!=null&&" · "+kit.length+" mm"} · 每台 {kit.perUnit} {kit.unit} · 合计 {sheet.units*kit.perUnit} {kit.unit} · 待核价，未计入金额</div>;
-      return pair?<details key={pair.key}><summary style={{cursor:"pointer"}}>内门 · {pair.kit.name} · 每台 {row.perUnit} 套 · 合计 {sheet.units*row.perUnit} 套 · 待核价，未计入金额</summary>
-        {pair.parts.map(line)}</details>:line(row);
+      if(!pair)return kitLine("inner",row);
+      const basis=new Set(pair.parts.map(part=>kitBasis(part,true)));
+      return <details key={pair.key}><summary style={{cursor:"pointer"}}>内门 · {pair.kit.name} · 每台 {row.perUnit} 套 · 合计 {sheet.units*row.perUnit} 套
+        {basis.size===1&&" · "+kitBasis(row,true)}</summary>
+        {pair.parts.map(part=>kitLine("inner",part,basis.size===1))}</details>;
     })}
-    {sheet.fixingPlan?.outfit?.kits.map(kit=><div className="bom-line link-length" key={kit.name}>
-      {kit.name}{kit.specification&&" · "+kit.specification} · 每台 {kit.perUnit} 套 · 合计 {sheet.units*kit.perUnit} 套{kit.pending&&" · 长度及锁紧待核"} · 待核价，未计入金额</div>)}
+    {sheet.fixingPlan?.outfit?.kits.map(kit=>kitLine("outfit",kit))}
     {sheet.hingePlan?.joint&&<div className="bom-line link-length">
       动铰链管 {sheet.hingePlan.joint.length} mm ＋ 插销 · 每台各 {sheet.hingePlan.count} 根 · 合计各 {sheet.units*sheet.hingePlan.count} 根 · 试装待核，未另计价</div>}
     {sheet.linkage?.foam&&<div className="bom-line link-length">

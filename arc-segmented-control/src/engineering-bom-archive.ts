@@ -20,7 +20,19 @@ export function costBasis(row:DeliveryRow) {
   if(row.charge===false)return "不重复计价";
   if(row.item)return "核对原单业务价";
   const kind=category(row.kind);
-  return kind==="采购件" || kind==="配套件" ? "待核价" : "按工艺核对";
+  return kind==="采购件" || kind==="配套件" ? "仅列用量" : "按工艺核对";
+}
+
+// Earlier archives printed a blanket price warning on derived studs. Retain
+// actual process notes, including mixed technical and business comments.
+export function engineeringNote(row:DeliveryRow) {
+  if(!row.item && /^(配套待核价|待核价，未计入金额)$/.test(row.note?.trim()))return "";
+  if(!row.item && row.key.startsWith("kit/") && row.note==="规格及价格待核")return "规格待核";
+  return row.note;
+}
+
+export function technicalIssue(text:string) {
+  return !/^(?:配套)?(?:待核价|待补价|缺价|价格待补|单价待补)(?:，未计入金额)?[。.]?$/.test(text.trim());
 }
 
 function repeated(values:string[]) {
@@ -68,7 +80,11 @@ export function archiveBom(data:Delivery,sheet:Sheet|undefined,selection:Line[],
   const found=new Set<string>();
   const lines:Line[]=data.rows.map((row,i)=>{
     const source=lookup(row);
-    const issues=new Set(data.issues.filter(item=>item.no===row.no).map(item=>item.text));
+    const comments=data.issues.filter(item=>item.no===row.no).map(item=>item.text);
+    const issues=new Set(comments.filter(technicalIssue));
+    const notes=new Set([engineeringNote(row),...source?.notes??[]].filter(Boolean));
+    notes.delete(costBasis(row));
+    if(row.charge!==false && row.item && comments.some(text=>!technicalIssue(text)))notes.add("待核价");
     const fields:[string,string][]=[["工程序号",row.no],["部位",row.area],["物料类别",row.kind]];
     if (row.material) fields.push(["材料",row.material]);
     if (row.mark) fields.push(["加工识别码",row.mark]);
@@ -91,7 +107,7 @@ export function archiveBom(data:Delivery,sheet:Sheet|undefined,selection:Line[],
       name:row.kitRole || (source?.row?.rod ? aeMountedPartName({...source.row,name:row.name}) : aeKitPartName(row.code,row.name)),
       code:row.code || source?.code || "",spec:row.spec || source?.spec || "",category:category(row.kind),
       perUnit:row.per,quantity:row.total,unit:row.unit,source:row.source,depth:row.depth??source?.depth??0,
-      fields,issues:[...issues],notes:[...new Set([row.note,...source?.notes??[]].filter(Boolean))],
+      fields,issues:[...issues],notes:[...notes],
       target:target??source?.target,
     };
   });

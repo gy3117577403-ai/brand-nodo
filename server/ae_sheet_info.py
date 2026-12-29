@@ -3,7 +3,7 @@
 from collections import Counter
 from math import isfinite
 
-from ae_delivery import collect_kits, parameter
+from ae_delivery import collect_kits, door_cut_ids, lock_hole_ids, lock_needs_review, parameter
 
 
 _METALS = {"cold_rolled": "冷轧板", "galvanized": "镀锌板", "stainless": "不锈钢板"}
@@ -40,13 +40,13 @@ def _sheet(piece, stock):
     return " ".join(filter(None, (gauge, _metal(stock))))
 
 
-def _lock_note(locks, door):
+def _lock_note(locks, pieces):
     """Reused hand cuts count as lock holes only when bound to the lock plan."""
-    cuts = {h["id"] for h in door.get("holes", ()) if h.get("cutStatus") != "outside"}
+    cuts = door_cut_ids(pieces)
     uncut = 0
     for lock in locks:
-        ids = {h["id"] for h in lock.get("holes", ())} | set(lock.get("reused", ()))
-        if ids - cuts:
+        ids = lock_hole_ids(lock)
+        if lock_needs_review(lock, ids, cuts):
             return "锁孔与定位待核"
         if not ids:
             uncut += 1
@@ -62,6 +62,27 @@ def _stud_notes(pieces):
         codes = Counter(p.get("code", "") for key, p in pieces.items() if key.startswith(prefix))
         for code, count in codes.items():
             yield f"{code} {name} {count} 根".strip()
+
+
+def _foam_notes(bom):
+    """Use the archived path counts and per-cabinet length, which already includes the lap strip."""
+    linkage = bom.get("linkage", {})
+    if not bom.get("foamRule") or not linkage.get("settings", {}).get("foam"):
+        return "", ""
+    usage = linkage.get("foam") or {}
+    loops, runs = usage.get("loops"), usage.get("openRuns")
+    routes = []
+    if loops:
+        routes.append(f"{loops:g} 圈")
+    if runs:
+        routes.append(f"开口 {runs:g} 条")
+    if usage.get("strip"):
+        routes.append("左门搭边纵条 1 条")
+    if not routes:
+        return "", ""
+    total = usage.get("perUnit")
+    length = f"{total:.2f} mm" if total else ""
+    return "PU 发泡密封条 " + "、".join(routes), length
 
 
 def assembly_info(title, mesh, pieces, request, hole_count):
@@ -102,10 +123,13 @@ def assembly_info(title, mesh, pieces, request, hole_count):
          f"铰链 {hinges:g} 套" if hinges else "")
     braces = sum(key.startswith("brace_") for key in pieces)
     strips = sum(key.startswith("strip_") for key in pieces)
-    linkage = bom.get("linkage", {})
-    loops = (linkage.get("foam") or {}).get("loops") if linkage.get("settings", {}).get("foam") else 0
+    foam, length = _foam_notes(bom)
     note(f"弯角件 {braces} 根" if braces else "", f"门安装条 {strips} 根" if strips else "",
-         f"PU 发泡密封条 {loops:g} 圈" if loops and bom.get("foamRule") else "")
+         "" if double else " ".join(filter(None, (foam, length))))
+    if double:
+        note(foam)
+        if length:
+            note("每台发泡总长 " + length)
     note(*_stud_notes(pieces))
 
     plans = {key: request.get(key, bom.get(key)) for key in ("structurePlan", "fixingPlan")}
@@ -118,8 +142,7 @@ def assembly_info(title, mesh, pieces, request, hole_count):
         review = "弯角件与门锁固定点待核" if locks and "lockBraceRule" in pending else "弯角件固定点待核"
     else:
         review = "固定点或板面加工待核" if pending else ""
-    doors = {"holes": [cut for k in ("door", "door_right") for cut in pieces.get(k, {}).get("holes", ())]}
-    note(_lock_note(locks, doors), review)
+    note(_lock_note(locks, pieces), review)
     if hole_count:
         visible = {h["id"] for p in pieces.values() for h in p.get("holes", ()) if h.get("cutStatus") != "outside"}
         faces = {h["face"] for h in params.get("holes", ()) if h["id"] in visible}

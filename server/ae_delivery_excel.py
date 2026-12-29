@@ -117,8 +117,14 @@ def costing(bill):
     rows=[]
     for row in bill["rows"]:
         method=("不重复计价" if row.get("charge") is False else "核对原单业务价" if row.get("item")
-                else "待核价" if row["kind"] in BOUGHT else "按工艺核对")
-        notes=[kit_reference(row),row["note"],*(issue["text"] for issue in bill["issues"] if issue["no"]==row["no"])]
+                else "仅列用量" if row["kind"] in BOUGHT else "按工艺核对")
+        note = row["note"]
+        # Older CAD archives stamped this placeholder on every stud, without a price lookup.
+        if note == method or (row.get("part") == "stud" and note == "配套待核价"):
+            note = ""
+        elif row.get("key", "").startswith("kit/") and not row.get("item") and note == "规格及价格待核":
+            note = "规格待核"
+        notes=[kit_reference(row),note,*(issue["text"] for issue in bill["issues"] if issue["no"]==row["no"])]
         rows.append([row[k] for k in ("no","name","code","spec","material","kind","per","total","unit")]
                     +[method," · ".join(filter(None,notes)),bill["cabinet"],bill["revision"],
                       bill["bomRevision"] or "随工程版",bill["qty"]])

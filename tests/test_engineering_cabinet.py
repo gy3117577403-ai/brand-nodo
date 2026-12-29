@@ -72,6 +72,15 @@ class EngineeringCabinetTests(unittest.TestCase):
     def claim(self, task_id=None):
         return self.api(f"/{task_id or self.task_id}/claim", {"version": 1})
 
+    def claim_for_fixture(self, task_id=None):
+        """Custom V01 fixtures supply their own geometry after the worker comes online."""
+        with patch.object(self.server, "cad_exchange", None):
+            claimed = self.claim(task_id)
+        self.assertEqual(claimed["state"], "working")
+        self.assertIn("CAD", claimed["modelNotice"])
+        self.assertEqual(wb.engineering_cabinet.previews(self.db, task_id or self.task_id), [])
+        return claimed
+
     def assert_http_error(self, status, action):
         with self.assertRaises(HTTPError) as denied:
             action()
@@ -234,7 +243,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         return self.cabinet()["previews"][0]
 
     def test_takeoff_uses_one_snapshot_and_preserves_archived_images(self):
-        self.claim()
+        self.claim_for_fixture()
         first = self.ready_sheet_model()
         revision = first["revision"]
         self.assertEqual(self.takeoff(revision)["state"], "idle")
@@ -267,7 +276,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assert_http_error(404, lambda: self.api(image.removeprefix("/api/engineering").replace("door_right.svg", "invalid.svg")))
 
     def test_takeoff_requires_current_archived_model_and_assignee(self):
-        self.claim()
+        self.claim_for_fixture()
         self.assert_http_error(404, lambda: self.takeoff(1, {}))
         self.ready_sheet_model()
         self.ready_sheet_model(1, height=700)
@@ -280,7 +289,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assert_http_error(403, lambda: self.takeoff(2))
 
     def test_takeoff_waits_for_both_outputs(self):
-        self.claim()
+        self.claim_for_fixture()
         self.ready_sheet_model()
         self.takeoff(1, {})
         self.finish_takeoff(1, sheet_only=True)
@@ -289,7 +298,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertIsNone(state["result"])
 
     def test_takeoff_rejects_wrong_measurements_and_allows_retry(self):
-        self.claim()
+        self.claim_for_fixture()
         self.ready_sheet_model()
         self.takeoff(1, {})
         self.finish_takeoff(1, wrong_code=True)
@@ -301,7 +310,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual(self.takeoff(1)["state"], "ready")
 
     def test_openings_and_a3_archive_as_one_revision(self):
-        self.claim()
+        self.claim_for_fixture()
         self.catalog()
         base = self.assemble([A3], height=700)["previews"][0]
         self.finish_worker(base, height=700, attached=True, boards=True)
@@ -325,7 +334,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual(self.generate(newest["revision"], height=700)["previews"][0]["revision"], newest["revision"])
 
     def test_openings_require_a_plate_and_finite_positive_dimensions(self):
-        self.claim()
+        self.claim_for_fixture()
         self.assert_geometry_error(409, lambda: self.drill([MOUNT_HOLE], 0))
         base = self.generate(height=700)["previews"][0]
         self.finish_worker(base, height=700, boards=True)
@@ -343,7 +352,7 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assertEqual(trial["holes"][1]["width"], 300)
 
     def test_worker_without_matching_through_cut_does_not_archive(self):
-        self.claim()
+        self.claim_for_fixture()
         base = self.generate(height=700)["previews"][0]
         self.finish_worker(base, height=700, boards=True)
         self.cabinet()
@@ -367,6 +376,63 @@ class EngineeringCabinetTests(unittest.TestCase):
         self.assert_http_error(404, lambda: self.cabinet(data={"action": "initialize"}))
         self.server.role = "sales"
         self.assert_http_error(403, self.cabinet)
+
+    def test_claim_starts_and_archives_without_opening_the_cabinet(self):
+        claimed = self.claim()
+        self.assertNotIn("modelNotice", claimed)
+        self.assertTrue(claimed["assignedToMe"])
+        first, = wb.engineering_cabinet.previews(self.db, self.task_id)
+        self.assertEqual((first["revision"], first["state"]), (1, "queued"))
+        request = json.loads((self.exchange / first["token"] / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual(request["standardParts"], claimed["parts"]["standard"])
+        self.assertEqual(request["parameters"]["height"], 801)
+        self.assert_http_error(409, self.claim)
+        self.finish_worker(first)
+        deadline = time.monotonic() + 5
+        while True:
+            row, = wb.engineering_cabinet.previews(self.db, self.task_id)
+            if row["state"] != "queued" or time.monotonic() >= deadline:
+                break
+            time.sleep(.05)
+        self.assertEqual((row["state"], row["token"]), ("ready", first["token"]))
+        view = self.cabinet(data={"action": "initialize"})
+        self.assertEqual((view["activeRevision"], len(view["previews"])), (1, 1))
+        self.assertNotIn("modelNotice", view["task"])
+
+    def test_offline_claim_keeps_assignment_and_manual_retry(self):
+        claimed = self.claim_for_fixture()
+        self.assertTrue(claimed["assignedToMe"])
+        view = self.cabinet(data={"action": "initialize"})
+        self.assertEqual((view["task"]["version"], view["activeRevision"]), (claimed["version"], 1))
+        self.assertNotIn("modelNotice", view["task"])
+
+    def test_claim_preserves_queued_model_when_exchange_is_temporarily_unwritable(self):
+        with patch.object(wb.engineering_cabinet, "queue_file", side_effect=OSError):
+            claimed = self.claim()
+        self.assertIn("暂不可写", claimed["modelNotice"])
+        first, = wb.engineering_cabinet.previews(self.db, self.task_id)
+        request = self.exchange / first["token"] / "request.json"
+        self.assertFalse(request.exists())
+        self.assertEqual(self.cabinet()["activeRevision"], 1)
+        self.assertTrue(request.is_file())
+        self.assertEqual(len(wb.engineering_cabinet.previews(self.db, self.task_id)), 1)
+
+    def test_incomplete_legacy_handoff_can_still_be_claimed(self):
+        packet = json.loads(wb.engineering.latest(self.db, QUOTE, KEYS[0])["packet"])
+        packet["specs"].update(model="AE-101", doorHinge="")
+        with self.db:
+            self.db.execute("UPDATE engineering_tasks SET packet=? WHERE id=?", (wb.encoded(packet), self.task_id))
+        claimed = self.claim()
+        self.assertEqual(claimed["state"], "working")
+        self.assertIn("铰链方向", claimed["modelNotice"])
+        self.assertFalse(self.cabinet()["previews"])
+
+    def test_returned_claim_cannot_queue_a_stale_model(self):
+        self.claim_for_fixture()
+        claimed = wb.engineering.latest(self.db, QUOTE, KEYS[0])
+        self.api(f"/{self.task_id}/return", {"version": claimed["version"], "reason": "details", "note": REQUIREMENT})
+        wb.engineering_changes.initialize_claimed(self.db, claimed, self.exchange, team=None)
+        self.assertEqual(wb.engineering_cabinet.previews(self.db, self.task_id), [])
 
     def test_cad_failure_retries_and_deduplicates_submission(self):
         self.claim()
@@ -456,7 +522,7 @@ class EngineeringCabinetTests(unittest.TestCase):
                 "revision": changed["revision"], "status": "confirmed", "fields": fields,
             })
             b2 = self.handoff()
-        self.claim(b2)
+        self.claim_for_fixture(b2)
         source = self.cabinet(b2)["sourceParts"]
         self.assertEqual([(item["id"], item["origin"]) for item in source], [(A4["id"], "sales"), (SEAL["id"], "sales")])
         trial = self.assemble([A3, SEAL], height=700, task_id=b2)["previews"][0]
@@ -468,7 +534,7 @@ class EngineeringCabinetTests(unittest.TestCase):
 
     def test_different_model_version_and_unmatched_cad_output_are_rejected(self):
         self.catalog()
-        self.claim()
+        self.claim_for_fixture()
         self.assert_geometry_error(409, lambda: self.assemble([{**A3, "version": 2}]))
         trial = self.assemble([A3])["previews"][0]
         self.finish_worker(trial)
@@ -558,6 +624,8 @@ class EngineeringCabinetTests(unittest.TestCase):
                 hand = "left" if front == "LEFT_SINGLE" else "right"
                 self.sales_plate(category, cabinet=True, doorLock=lock, height=height, frontDoor=front,
                                  width="1000" if double else "600", model="AE_DOUBLE" if double else "AE_SINGLE")
+                queued, = wb.engineering_cabinet.previews(self.db, self.task_id)
+                self.assert_lock_assembly(json.loads(queued["payload"])["materialBom"], lock, hand)
                 path = "/model-projects/" + self.task_id
                 project = self.api(path)
                 self.assertEqual(project["task"]["specs"]["doorLock"], lock)
