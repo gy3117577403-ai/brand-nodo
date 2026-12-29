@@ -835,7 +835,7 @@ def generate(db, row, task, version, exchange, standard_parts, *, confirmation=N
         policy = editions.project(db, row["company"], editions.active_sheet(row, task, active, packet), draft.get("mountUpdates"))
         sheet, draft_fields = sales_revision(db, task or row, original, packet, proposal, parts, draft, overrides, policy)
         if packet.get("orderModel"):
-            payload["_orderSelection"] = order_model.frozen_selection(draft_fields)
+            payload["_orderSelection"] = order_model.frozen_selection(draft_fields, revised=True)
         sales_door_lock.apply_choice(payload, draft_fields)
         payload["materialBom"] = quote_bom.for_technical(sheet)
     elif packet.get("materialBom"):

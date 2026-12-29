@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import accounts
 import engineering_orders
+import engineering_inbox
 import customer_complaints
 from customers import normalized
 import fulfillment
@@ -854,7 +855,7 @@ def sales_actions(c):
             actions.append("change")
     if w.get("tasks"):
         actions.append("tasks")
-        if can_answer_questions(c) and engineering_orders.pending_review(c):
+        if engineering_inbox.pending(c):
             actions.append("decideEngineering")
         if can_answer_questions(c) and any(q.get("status") == "sales" for t in w["tasks"]
                                            for q in t.get("questions", [])):
@@ -1459,7 +1460,20 @@ def handle_engineer(c, action, data):
 
 
 def sales_tasks(c):
-    return [{**t, **engineering_orders.task_info(c,t), "stateLabel": TASK_STATES[t["state"]],
+    def projects(t):
+        info = engineering_orders.task_info(c, t)
+        for project in info.get("projects", []):
+            if c.sales and project["revision"] > 1:
+                link = engineering_orders.lookup(c.db, project["projectId"])
+                if active := applied_configuration(c, link):
+                    revision, fields = active
+                    project["effective"] = dict(revision=revision, quantity=fields.get("quantity", 1),
+                                                **configuration_summary(fields), canCost=can_read_engineering_cost(c))
+            if change := project.get("change"):
+                change["canDecide"] = engineering_inbox.can_decide(c, t, change)
+        return info
+
+    return [{**t, **projects(t), "stateLabel": TASK_STATES[t["state"]],
              **({"questions": [question_card(c, t, q) if q.get("id") else q for q in t["questions"]]}
                 if t.get("questions") else {}),
              **({"supervisorName": c.name(t["supervisor"])} if t.get("supervisor") else {}),
@@ -1560,19 +1574,84 @@ def handoff_parts(fields):
     return [entry for entry in result if entry is not None]
 
 
+def applied_configuration(c, link):
+    """Overlay only a released order model. Signed sales lines remain immutable."""
+    if link["version"] != c.version_id or link["company"] != c.company or link["number"] != c.id:
+        return None
+    approved = json.loads(c.approved or "{}")
+    original = approved_lines(c, approved).get(link["line"]) or {}
+    if original.get("lineId") != link["source"]:
+        return None
+    # A subsequent drawing-only revision inherits the last approved physical selection.
+    row = c.db.execute("""
+        SELECT p.revision, json_extract(p.payload,'$._orderSelection') AS selection
+          FROM engineering_project_previews p
+         WHERE p.task_id=? AND p.state='ready' AND p.revision>1
+           AND EXISTS (SELECT 1 FROM order_engineering_events e
+                 JOIN engineering_project_previews a ON a.task_id=e.project
+                      AND a.revision>e.revision AND a.revision<=p.revision AND a.state='ready'
+                      AND json_extract(a.payload,'$.draftVersion')=json_extract(e.detail,'$.version')
+                WHERE e.project=p.task_id AND e.action='change' AND json_extract(e.detail,'$.state')='approved')
+         ORDER BY p.revision DESC LIMIT 1""", (link["project"],)).fetchone()
+    if not row or not row["selection"]:
+        return None
+    source = next((s["fields"] for s in approved.get("selection", ()) if s.get("key")==link["source"]), None)
+    if not source:
+        return None
+    fields = dict(source)
+    for key in ("innerEquipment", "materialBom", "salesAssembly", "catalogParts", "doorLock"):
+        fields.pop(key, None)
+    fields.update(json.loads(row["selection"]))
+    return row["revision"], fields
+
+
+def can_read_engineering_cost(c):
+    return bool(c.editor and (c.actor.role == "admin" or c.actor.id in (c.assignee, c.owner))
+                and c.permits("订单管理", "编辑"))
+
+
+def engineering_cost(db, company, actor, args):
+    import engineering_order_cost
+    pid = args["engineeringCost"][0]
+    link = engineering_orders.lookup(db, pid)
+    need(link and link["company"] == company and actor.role in SALES, "找不到可访问的订单工程。", 403)
+    c = load(db, company, actor, link["number"])
+    need(can_read_engineering_cost(c), "无权核对该订单成本。", 403)
+    active = applied_configuration(c, link)
+    need(active and args.get("revision") == [str(active[0])], "修订已变化，请刷新订单。", 409)
+    revision, fields = active
+    row = db.execute("""SELECT payload FROM engineering_project_previews
+                       WHERE task_id=? AND revision=? AND state='ready'""", (pid, revision)).fetchone()
+    return engineering_order_cost.breakdown(db, company, link, revision, json.loads(row[0]), fields)
+
+
+def configuration_summary(fields):
+    config = {k: fields[k] for k in HANDOFF_FIELDS
+              if type(fields.get(k)) in (str, int, float) and fields[k] != ""}
+    import ae_sales
+    assembly = fields.get("salesAssembly") or {}
+    position = assembly.get("stayPosition") or ae_sales.saved_stay(fields, assembly.get("scope"))
+    where = ae_sales.stay_label(position)
+    if where:
+        config["stayPosition"] = where
+    return dict(config=config, parts=handoff_parts(fields))
+
+
 def handoff_lines(c, task, lines, files):
     approved = json.loads(c.approved or "{}")
     originals = approved_lines(c, approved)
     selections = {item["key"]: item.get("fields") or {} for item in approved.get("selection", []) if item.get("key")}
+    projects = {l["line"]: l for l in engineering_orders.links(c, task)}
     for line in lines:
         original = originals.get(line["index"])
         if not original or not original.get("lineId"):
             continue
         key = original["lineId"]
         if fields := selections.get(key):
-            line["config"] = {k: fields[k] for k in HANDOFF_FIELDS
-                              if type(fields.get(k)) in (str, int, float) and fields[k] != ""}
-            line["parts"] = handoff_parts(fields)
+            link = projects.get(line["index"])
+            if link and (active := applied_configuration(c, link)):
+                line["engineeringRevision"], fields = active
+            line.update(configuration_summary(fields))
         # The quote file id is not an order download token. Pre-linkage handoffs
         # may only fall back to an unambiguous system copy in this very task.
         if original.get("fileId"):

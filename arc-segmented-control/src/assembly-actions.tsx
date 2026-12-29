@@ -20,6 +20,7 @@ import {presetLift,controlId,stayEnds,setStayEnd,type StayEnd} from "./control-l
 
 export type Operation=
   |{type:"detach";name:string;patch:Partial<CabinetDraft>;impact:string}
+  |{type:"placement"}
   |{type:"stay";index:number;end:StayEnd;name:string;restore?:boolean}
   |{type:"lifter";index:number;name:string}
   |{type:"vent";index:number;name:string}
@@ -28,7 +29,7 @@ export type Operation=
   |{type:"remove"|"quantity"|"replace";row:BomRow;alternatives?:PriceRecord[]}
   |{type:"restore";entry:Removal};
 import {trialFixings} from "./fixing-layout";
-const titles={detach:"删除自选件",lifter:"删除门提升器",stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
+const titles={placement:"门限位器安装位置",detach:"删除自选件",lifter:"删除门提升器",stay:"删除门限位器",lock:"选择门锁",vent:"删除通风件",noLock:"删除图纸锁",remove:"删除装配件",quantity:"调整数量",replace:"更换装配件",
   restore:"恢复此项",reset:"恢复整柜标配",brace:"恢复弯角件",foam:"发泡条",stock:"恢复标配门锁"};
 
 export function AssemblyActions({editor,action,sheet,records,variants,select,close,onDeleted,restoreLockFocus}:{
@@ -42,6 +43,13 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
   const [choice,choose]=useState<string|undefined>(action.type==="lock"?action.variant:undefined);
   const [all,setAll]=useState(false);
   const type=action.type;
+  const core=sheet.structurePlan,existing=core?.controls?.config??core?.config.controls;
+  const currentEnds=(existing?.leaves??[]).map(leaf=>leaf.stopR1?stayEnds(leaf):[]);
+  const [desired,changeEnds]=useState<StayEnd[][]>(currentEnds);
+  const changeStops=JSON.stringify(currentEnds)!==JSON.stringify(desired);
+  const addsPosition=desired.some((list,i)=>list.some(end=>!currentEnds[i]?.includes(end)));
+  const count=(leaves:StayEnd[][])=>leaves.reduce((sum,ends)=>sum+ends.length,0);
+  const stayUnit=sheet.rows.find(r=>!r.depth&&r.assemblyRole==="stay")?.unit||"套";
   const variant=type==="lock"?variants.find(v=>v.value===choice):undefined;
   const foam=!!sheet.linkage?.settings.foam;
   const deleting=type==="detach"||type==="lifter"||action.type==="stay"&&!action.restore||type==="remove"||type==="noLock"||type==="vent"||type==="foam"&&foam;
@@ -59,13 +67,33 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
         const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((leaf,i)=>i===action.index?presetLift(leaf,false):leaf)};
         return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),structure:{...core.config,controls}}};
       }
+      case "placement":{
+        if(!changeStops||!existing||!core||!sheet.stayRule)return;
+        const structure=addsPosition&&core.panels?.config.braceDisabled?
+          setBraces(d,sheet,true).fixingSettings.structure:core.config;
+        const leaves=existing.leaves.map((leaf,i)=>{
+          if(JSON.stringify(currentEnds[i])===JSON.stringify(desired[i]))return leaf;
+          // A change of ends must not reset an existing calibrated pivot.
+          if(leaf.stopR1&&desired[i].length)return {...leaf,stopTop:desired[i].includes("top"),stopBottom:desired[i].includes("bottom")};
+          const top=setStayEnd(leaf,"top",desired[i].includes("top"),sheet.stayRule);
+          return setStayEnd(top,"bottom",desired[i].includes("bottom"),sheet.stayRule);
+        });
+        const hand=sheet.fixingPlan?.innerDoor?.config;
+        const keep=hand&&!count(desired)&&!d.fixingSettings?.innerDoor;
+        return {fixingSettings:{...(d.fixingSettings??sheet.fixingPlan?.settings??defaultFixing),
+          ...(keep?{innerDoor:hand}:{}),structure:{...structure,controls:{...existing,approved:undefined,leaves}}}};
+      }
       case "stay":{
         const core=sheet.structurePlan!,cfg=core.config.controls??d.fixingSettings?.structure?.controls??core.controls?.config;
         const structure=action.restore&&core.panels?.config.braceDisabled?
           setBraces(d,sheet,true).fixingSettings.structure:core.config;
         const {index,end,restore}=action;
         if(!cfg||!cfg.leaves[index]||stayEnds(cfg.leaves[index]).includes(end)===!!restore)return;
-        const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((l,i)=>i===index?setStayEnd(l,end,!!restore,sheet.stayRule):l)};
+        const controls={...cfg,approved:undefined,leaves:cfg.leaves.map((l,i)=>{
+          if(i!==index)return l;
+          const next=setStayEnd(l,end,!!restore,sheet.stayRule);
+          return l.stopR1&&next.stopR1?{...l,stopTop:next.stopTop,stopBottom:next.stopBottom}:next;
+        })};
         // Removing the last stay must not flip an already placed inner door.
         const hand=sheet.fixingPlan?.innerDoor?.config;
         const keepInner=hand&&!restore&&!controls.leaves.some(l=>l.stopR1)&&!d.fixingSettings?.innerDoor;
@@ -101,9 +129,25 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
     return ()=>{clearTimeout(timer);controller.abort();};
   },[key]);
   const result=preview?.key===key?preview:undefined;
-  const after=result?.sheet,delta=after?difference(sheet,after):[];
-  const stayConflict=action.type==="stay"&&action.restore&&sheet.fixingPlan?.innerDoor?"请先移除内门组件，再恢复门限位器。":"";
-  const problem=stayConflict||ventRemoval?.error||result?.error||result?.conflict;
+  const after=result?.sheet;
+  const otherRows=(s:Sheet)=>type==="placement"?{...s,rows:s.rows.filter(r=>r.assemblyRole!=="stay")}:s;
+  const delta=after?difference(otherRows(sheet),otherRows(after)):[];
+  const stayConflict=((action.type==="stay"&&action.restore)||(type==="placement"&&addsPosition))&&sheet.fixingPlan?.innerDoor?"请先移除内门组件，再恢复门限位器。":"";
+  const expected=type==="placement"&&changeStops?desired:type==="stay"?currentEnds.map((ends,index)=>
+    action.index!==index?ends:action.restore?[...new Set([...ends,action.end])]:ends.filter(end=>end!==action.end)):undefined;
+  const actual=after?.structurePlan?.controls;
+  const installed=actual?.config.leaves.map(l=>l.stopR1?stayEnds(l):[])??[];
+  const conflict=actual?.issues?.find(v=>!core?.controls?.issues?.includes(v));
+  const kits=actual?.kits?.filter(k=>k.name===(actual.innerGuide?.link??after?.stayRule?.name))
+    .reduce((n,k)=>n+k.perUnit,0)??0;
+  const billed=after?.rows.filter(v=>!v.depth&&v.assemblyRole==="stay");
+  const stayIssue=after&&expected&&(
+    count(expected)!==count(installed)||expected.some((ends,i)=>ends.some(e=>!installed[i]?.includes(e)))||
+    conflict||kits!==count(expected)||
+    (billed?.length||sheet.rows.some(r=>!r.depth&&r.assemblyRole==="stay"))&&
+      billed?.reduce((n,k)=>n+k.perUnit,0)!==count(expected))?
+      conflict||"门限位器联动数量与本柜安装位置不一致，请重新核对。":"";
+  const problem=stayConflict||stayIssue||ventRemoval?.error||result?.error||result?.conflict;
   const risk=(deleting&&(after?.warnings[0]||after?.hingePlan?.issue))||after?.lockPlan?.find(l=>l.issue)?.issue||
     (after?.lockPlan?.some(l=>l.check&&!l.confirmed)?"双门小方锁须由技术岗逐把核对锁舌搭接。":"")||
     after?.structurePlan?.panels?.issues[0]||
@@ -125,6 +169,15 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
       onEscapeKeyDown={e=>{if(type==="lock"&&e.isComposing)e.preventDefault();}}
       onCloseAutoFocus={e=>{if(type==="lock"){e.preventDefault();restoreLockFocus();}}}>
       <div className="asm-body">
+        {type==="placement"&&<div className="asm-stop-choices">
+          {desired.map((ends,i)=><div key={i} role="group" aria-label={desired.length===1?"安装位置":i?"左门":"右门"}>
+            <span>{desired.length===1?"安装位置":i?"左门":"右门"}</span>
+            {([["仅上",["top"]],["仅下",["bottom"]],["上下",["top","bottom"]],["不装",[]]] as const).map(([label,points])=>
+              <button type="button" key={label} aria-pressed={ends.length===points.length&&points.every(p=>ends.includes(p))}
+                disabled={label!=="仅上"&&label!=="不装"&&(sheet.stayRule?.revision??1)<2}
+                onClick={()=>changeEnds(old=>old.map((v,j)=>j===i?[...points]:v))}>{label}</button>)}
+          </div>)}
+        </div>}
         {type==="lock"&&<LockPicker sheet={sheet} records={records} variants={variants}
           preview={choice===undefined?sheet:after} choice={variant} choose={choose} error={result?.error}/>}
         {removal&&<div className="asm-variants" role="group" aria-label="删除范围">
@@ -151,9 +204,10 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
             <strong>本柜变化</strong>
             {action.type==="detach"&&<span>{action.impact}</span>}
             {type==="vent"&&<span>移除 {target} × 1 组</span>}
-            {type==="stay"&&!delta.length&&<span>{deleting?"移除":"恢复"} {target} × 1 套</span>}
+            {type==="placement"&&<span>门限位器 {count(currentEnds)} {stayUnit} → {count(desired)} {stayUnit}</span>}
+            {type==="stay"&&!delta.length&&<span>{deleting?"移除":"恢复"} {target} × 1 {stayUnit}</span>}
             {type==="lifter"&&!delta.length&&<span>移除 {target} × 1 件</span>}
-            {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="detach"&&type!=="stay"&&type!=="lifter"&&type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}
+            {delta.length?delta.map((v,i)=><span key={i}>{v}</span>):type!=="placement"&&type!=="detach"&&type!=="stay"&&type!=="lifter"&&type!=="vent"&&<span>{type==="lock"?"锁型不变，更新选型方式并重置锁具定位":"更新本柜装配设置"}</span>}
             {risk&&<p className="mat-warning">{risk}</p>}
             {d.holes.length>0&&<small>保留 {d.holes.length} 个手动孔</small>}
           </>}
@@ -167,7 +221,10 @@ export function AssemblyActions({editor,action,sheet,records,variants,select,clo
             onDeleted(target);
             select("");
           }else if(action.type==="stay")select(controlId({item:"stop",index:action.index,end:action.end}));
-          else if(type==="reset")select("");
+          else if(type==="placement"){
+            const index=desired.findIndex(v=>v.length);
+            select(index<0?"":controlId({item:"stop",index,end:desired[index][0]}));
+          }else if(type==="reset")select("");
           else if(type==="lock"||type==="stock")select(after.lockPlan?.[0]?.id??"");
           editor.apply(patch);close();
         }}>

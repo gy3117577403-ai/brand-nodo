@@ -86,7 +86,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
   const liftPoints=selected?.lifter?liftIds(draft,liftSide):undefined;
   const installedStays=useMemo(()=>stayIds(sheet?.structurePlan?.controls?.config.leaves),[sheet]);
   const positions=useMemo(()=>stayPositions(draft.model==="AE-202"),[draft.model]);
-  const stayPoints=useMemo(()=>selected?.stay?stayEdit??(installedStays.length?installedStays:positions.map(p=>p.id)):undefined,
+  const stayPoints=useMemo(()=>selected?.stay?stayEdit??(installedStays.length?installedStays:positions.filter(p=>p.end==="top").map(p=>p.id)):undefined,
     [selected,stayEdit,installedStays,positions]);
   const existingLift=pickedLifter(sheet);
   const installedSide:LiftSide=draft.model!=="AE-202"||existingLift?.perUnit!==1?"both":
@@ -302,7 +302,7 @@ export function CabinetSelection({resume,source,kind,startId,closeDirect,replace
                   </dd></Fragment>;
                 })}
                 <dt>距铰链侧</dt><dd>{current.stay.side} mm</dd>
-                <dt>开门限位</dt><dd>{current.stay.angle}° · 默认上下各 1 套</dd>
+                <dt>开门限位</dt><dd>{current.stay.angle}° · 默认仅上</dd>
                 <dt>长槽 / 止位孔</dt><dd>{current.stay.slotWidth} / Ø{current.stay.detent} mm</dd>
                 <dt>固定孔参考</dt><dd>距对应端 {current.stay.top} mm · Ø{current.stay.hole} mm</dd>
               </>}

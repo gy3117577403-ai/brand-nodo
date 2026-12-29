@@ -26,7 +26,7 @@ export function withPreference(e:CabinetEntry,registry:Directory|undefined,scope
 export function seedChoice(e:CabinetEntry,d:CabinetDraft,sheet?:Sheet){
   const q=e.preference;
   const liftSide:LiftSide=q?.kind==="lift"&&q.value==="left"?"left":q?.kind==="lift"&&q.value==="right"?"right":"both";
-  const ends=q?.kind==="stay"?String(q.value).split(":"):["both"];
+  const ends=q?.kind==="stay"?String(q.value).split(":"):["top"];
   const stayPoints=e.stay?stayPositions(d.model==="AE-202")
     .filter(p=>{const pos=ends[p.index]??ends[0];return pos==="both"||pos===p.end;}).map(p=>p.id):undefined;
   const wallDirection=e.wall?((q?.kind==="wall"?q.value:e.wall.rule.defaultDirection)==="horizontal"?

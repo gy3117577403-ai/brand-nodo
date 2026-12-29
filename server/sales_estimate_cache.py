@@ -125,9 +125,12 @@ class AssemblyMatches:
                  for k, part in (assembly.sheet_stock or {}).items() if isinstance(part, dict)}
         installed = [(p["id"], p["perUnit"], p.get("ruleVersion"), p.get("modelVersion"))
                      for p in sheet["rows"]]
+        # Equal quantities can have different physical seats and collision checks.
+        seats = sorted((key, item.get("assemblyChoice"), item.get("assemblyCount"))
+                       for key, item in assembly.options.items() if item.get("assemblyRole") == "stay")
         key = digest([self.scope, assembly.spec, assembly.door_lock, assembly.fields.get("innerEquipment"),
                       stock, installed, items(selected),
-                      items(independent), sorted(assembly.options)])
+                      items(independent), sorted(assembly.options), seats])
         # Coalesce a reload racing the original request, including a client which
         # went away while the server was still matching its last few candidates.
         with _match_locks[int(key[:2], 16) % len(_match_locks)]:

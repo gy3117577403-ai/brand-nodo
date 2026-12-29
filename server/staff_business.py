@@ -190,6 +190,18 @@ def check_write(case, action, data):
         need(action in actions(case), "当前岗位或履约阶段不允许此操作。", 403)
         return
     target = order_resource(case, menu, case.data.get("submittedBy"))
+    if action == "decideEngineering" and case.actor.id != case.assignee:
+        # Resolve the prior signer from the actual engineering record. The
+        # caller's claimed stage/role can never switch the permission checked.
+        import engineering_orders
+        task = next((t for t in case.data.get("tasks", []) if t["id"] == data.get("ref")), None)
+        link = task and next((r for r in engineering_orders.links(case,task)
+                              if r["project"] == data.get("projectId")), None)
+        change = link and engineering_orders.change(case.db,link["project"])
+        need(change and change.get("stage") == "supervisor" and change.get("salesBy"),
+             "请选择当前待复核的工程变更。", 403)
+        op = "审批"
+        target = order_resource(case, menu, change["salesBy"])
     if menu == "技术交接":
         task = next((x for x in case.data.get("tasks", []) if x["id"] == data.get("ref")), None)
         if action in ("return", "question", "resolveQuestion", "reopenQuestion") and task and task["type"] == "handoff":

@@ -205,7 +205,11 @@ def match_stamps(db, company, model, independent):
     book = _Catalogue(db, company)
     excluded = book.candidates.get(model, {})
     parts = [(k, identity) for k, (identity, _) in book.parts.items() if identity and k not in excluded]
-    fitting = _stamp([book.technical, book.configurations.get(model), parts])
+    # A change to the default physical seats must also expire browser match versions.
+    inputs = [book.technical, book.configurations.get(model), parts]
+    if model in ("AE-101", "AE-202"):
+        inputs.append("stay-top-v1")
+    fitting = _stamp(inputs)
     # Prices and independent reservations can change while the panel stays open.
     # Do not return either to an unprivileged client in the version check.
     rates = [(k, price[1:5]) for k, (_, price) in book.parts.items() if k not in excluded]

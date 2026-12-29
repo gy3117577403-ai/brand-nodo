@@ -1,3 +1,5 @@
+import { AssemblyEntry,CompareAssembly,type RowFacts } from "./assembly-edit-tools";
+import type {Comparison} from "./assembly-edit-model";
 import {aeMountedPartName} from "./ae-kits";
 import {ancestors,materialOutline,type MaterialNode,type MaterialSection,type Group} from "./material-outline";
 import {type ReactNode,useId,useLayoutEffect,useRef,useState} from "react";
@@ -18,9 +20,9 @@ type Line={
 // The standalone viewer and the archived order use different mesh indexes.
 // Only the caller can resolve a scene hit back to the corresponding physical item.
 export function MaterialTreeView<MaterialLine extends Line>({
-  rows,selection,message,groupedMaterials,matchesMaterial,selectedMaterial,
+  rows,selection,message,groupedMaterials,matchesMaterial,selectedMaterial,facts,compare,bottom,
 }:{
-  rows:MaterialLine[];selection?:Selection;message?:string;
+  rows:MaterialLine[];selection?:Selection;message?:ReactNode;facts?:(item:MaterialLine)=>RowFacts;compare?:Comparison;bottom?:ReactNode;
   groupedMaterials:(rows:MaterialLine[])=>Group<MaterialLine>[];
   matchesMaterial:(row:MaterialLine,query:string)=>boolean;
   selectedMaterial:(rows:MaterialLine[],active?:string,preferred?:string)=>MaterialLine|undefined;
@@ -42,10 +44,15 @@ export function MaterialTreeView<MaterialLine extends Line>({
   const matches=new Set<string>();
   const revealPath=new Set<string>();
   if(query){
+    function includeBranches(node:Node){
+      for(const child of node.children){matches.add(child.key);includeBranches(child);}
+      if(node.children.length)revealPath.add(node.key);
+    }
     for(const node of index.values()){
       const line=node.line!;
       if(!matchesMaterial(line,query)&&!names(line).toLowerCase().includes(query))continue;
       matches.add(node.key);
+      includeBranches(node);
       for(const key of ancestors(node)){matches.add(key);revealPath.add(key);}
     }
   }
@@ -83,31 +90,33 @@ export function MaterialTreeView<MaterialLine extends Line>({
     if(query&&!matches.has(node.key))return null;
     const row=node.line;
     const name=row?names(row):node.name;
-    const {code,specification,entry}=row??{};
+    const {entry}=row??{};
     const {key,qty,risk}=node;
     const open=isOpen(key);
     const branch=node.children.length>0&&(!query||revealPath.has(key));
-    const holes=specification?.includes("孔")&&branch;
     const toggle=()=>setOpened(old=>({...old,[key]:!old[key]}));
     const arrow=<ChevronDown size={15} aria-hidden="true"/>;
     const alert=risk&&<CircleAlert className="cabinet-material-risk" size={14} aria-label={risk}/>;
     const target=row?.meshId??entry?.target;
-    const title=[name,specification,code,qty,risk].filter(Boolean).join(" · ");
-    const content=<>
-      <span className="cabinet-material-name">{name}
-        {!holes&&specification&&!name.includes(specification)&&<small>{specification}</small>}
-      </span>
-      {alert}<span className="cabinet-material-qty">{qty}</span>
-    </>;
+    const content=<><span className="cabinet-material-name">{name}</span>{alert}</>;
+    // Kit headings are display-only. Keep their per-cabinet quantity and both
+    // components discoverable without treating the heading as a third part.
+    const details:RowFacts|undefined=row?facts?.(row):key.startsWith("kit/")?{
+      actions:[],info:[["每台用量",qty],["组成",node.children.map(child=>
+        (child.line?names(child.line):child.name)+" × "+child.qty).join("、")],["核对",risk||""]]
+    }:undefined;
+    const wrapper=(body:ReactNode)=>details?
+      <AssemblyEntry name={name} entryKey={row?.id??key} facts={details}>{body}</AssemblyEntry>:
+      <div className="cabinet-material-pick">{body}</div>;
     const id=depth===0?group+"-"+key.slice(8):undefined;
     return <div key={key} className="cabinet-material-branch">
       {depth===0?<button type="button" className="cabinet-material-stock" aria-label={name}
         aria-expanded={open} aria-controls={id} disabled={!!query} onClick={toggle}>
-        {name}{alert}<small>{query?node.children.filter(c=>matches.has(c.key)).length:qty}</small>{arrow}
-      </button>:<div className="cabinet-material-pick">
+        {name}{alert}<span style={{marginLeft:"auto"}}>{arrow}</span>
+      </button>:wrapper(<>
         {branch&&target&&selection&&<button type="button" className="cabinet-material-toggle"
           aria-label={(open?"收起":"展开")+name+"的配件"} aria-expanded={open} disabled={!!query} onClick={toggle}>{arrow}</button>}
-        {row&&selection&&target?<button type="button" className="cabinet-material-row" title={title}
+        {row&&selection&&target?<button type="button" className="cabinet-material-row"
           disabled={selection.disabled} aria-pressed={selected===row}
           onClick={()=>{
             // Preserve the picked fastener when its geometry belongs to the parent.
@@ -115,14 +124,11 @@ export function MaterialTreeView<MaterialLine extends Line>({
             selection.select(target,!!entry&&entry.parts.length>1);
             if(branch&&!open)toggle();
           }}>{content}</button>:branch?
-          <button type="button" className="cabinet-material-row" title={title}
+          <button type="button" className="cabinet-material-row"
             aria-expanded={open} disabled={!!query} onClick={toggle}>{arrow}{content}</button>:
-          <div className="cabinet-material-row" title={title}>{content}</div>}
-      </div>}
+          <div className="cabinet-material-row">{content}</div>}
+      </>)}
       {branch&&<div id={id} hidden={!open} className={depth?"cabinet-material-children":undefined}>
-        {open&&holes&&<div className="cabinet-material-branch">
-          <div className="cabinet-material-row"><span className="cabinet-material-name">安装孔位<small>{specification}</small></span></div>
-        </div>}
         {open&&node.children.map(child=>render(child,depth+1))}
       </div>}
     </div>;
@@ -137,9 +143,11 @@ export function MaterialTreeView<MaterialLine extends Line>({
           }}/>
           <button type="button" aria-label="关闭搜索" onClick={closeSearch}><X/></button></>}
     </header>
+    {compare&&<CompareAssembly compare={compare}/>}
     <div className="cabinet-material-scroll" ref={scroll}>
       {message&&<p role="status">{message}</p>}
       {sections.map(node=>render(node))}
+      {bottom}
       {(!sections.length||query&&!matches.size)&&(query||!message)&&<p role="status">{query?"没有匹配的物料":"暂无装配物料"}</p>}
     </div>
   </section>;

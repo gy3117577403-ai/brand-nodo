@@ -55,7 +55,7 @@ export const stay=profile.stayRule;
 export const guidedLeaf=(q:Leaf,guide?:Plan["innerGuide"])=>guide&&q.stopR1?{...q,low:true,guideDrop:fit.guideDrop}:q;
 export function presetStay(q:Leaf,on:boolean,r=stay):Leaf{
   const {angle,pivot,seat,back,down}=rule.leaf;
-  return on?{...q,stop:true,stopR1:true,stopTop:true,stopBottom:r.revision>=2,low:false,pinStop:true,pivot:fixed(r.pivotX-r.axis),
+  return on?{...q,stop:true,stopR1:true,stopTop:true,stopBottom:false,low:false,pinStop:true,pivot:fixed(r.pivotX-r.axis),
     seat:fixed(r.side-r.axis),angle:r.angle,down:r.drop,back:r.blockY}:
     {...q,stop:false,stopR1:false,stopTop:false,stopBottom:false,pinStop:false,low:false,angle,pivot,seat,back,down};
 }

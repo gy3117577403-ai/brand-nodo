@@ -60,7 +60,7 @@ export function purchaseLimits(p:PriceRecord, sheet:Sheet) {
     return {min:n,max:n,step:1};
   }
   if(sheet.stayRule?.code===p.code){
-    const n=sheet.stayRule.perLeaf*(dual?2:1);
+    const n=dual?2:1;
     return {min:n,max:n,step:1};
   }
   if(sheet.liftingRule?.code===p.code)return {min:sheet.liftingRule.quantity,step:1,max:sheet.liftingRule.quantity};
@@ -106,7 +106,7 @@ export function purchaseEntries(entries:CabinetEntry[],sheet:Sheet,d:CabinetDraf
     if(stay&&p.code===stay.code&&p.modelCode===p.code&&p.version===stay.modelVersion&&p.meshUrl&&!replacing&&sheet.structurePlan){
       const old=pickedStay(sheet);
       e.stay=stay;e.state=old?"已装配":"可试装";e.category="门限位器";e.caption+=" 门限位器 2519.000";
-      e.hint="每扇上下各 1 套 · "+stay.angle+"°";
+      e.hint="每扇默认仅上 · "+stay.angle+"°";
       e.reason="上下框距铰链侧 "+stay.side+" mm，固定孔位、锁止配合待核。";
       if(!old&&sheet.fixingPlan?.innerDoor){e.state="互斥";e.reason="请先移除内门组件，再选配门限位器。";e.hint="与内门互斥";delete e.stay;}
       if(old){e.installed={perUnit:old.perUnit,unit:"套",version:p.version};e.origin="手动选配";}
@@ -206,7 +206,7 @@ export function purchasePatch(d:CabinetDraft,sheet:Sheet,entry:CabinetEntry,quan
     const fix=sheet.structurePlan?.panels?.config.braceDisabled?setBraces(d,sheet,true).fixingSettings:d.fixingSettings??trialFixings();
     const core=fix.structure??sheet.structurePlan?.config;
     const positions=stayPositions(d.model==="AE-202");
-    const points=positions.filter(pos=>!stayPoints||stayPoints.includes(pos.id));
+    const points=positions.filter(pos=>stayPoints?stayPoints.includes(pos.id):pos.end==="top");
     if(!core||!r||entry.stay.revision!==r.revision||p.code!==r.code||r.modelVersion!==p.version||replaceId||row||
        !quantity||quantity!==points.length||stayPoints&&quantity!==stayPoints.length)
       throw Error("请重新选择 2519.000 门限位器及安装位置。");

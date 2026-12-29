@@ -320,7 +320,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
   }else if(input.entry.stay){
     const r=input.entry.stay,core=sheet.structurePlan,c=core?.controls;
     const parts=c?.kits.filter(k=>k.name===(c.innerGuide?.link??r.name));
-    const ids=stayIds(c?.config.leaves),expected=input.stayPoints??stayPositions(after.model==="AE-202").map(p=>p.id);
+    const ids=stayIds(c?.config.leaves),expected=input.stayPoints??stayPositions(after.model==="AE-202").filter(p=>p.end==="top").map(p=>p.id);
     if(c?.innerGuide&&(!sheet.fixingPlan?.innerDoor?.complete||
        c.kits.filter(k=>k.name===c.innerGuide?.name&&k.perUnit===qty).length!==1||c.kits.some(k=>k.name===r.name)))
       problems.add("请核对内门与低矮导向座的联动用量。");

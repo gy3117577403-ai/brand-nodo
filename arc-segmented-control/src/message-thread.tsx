@@ -135,7 +135,10 @@ export function Thread({me,room,focus,reply,visible,signal,context,renderCard,tr
               {!grouped&&<div className="mc-author">{!mine&&<b>{m.name}</b>}<time title={new Date(m.sent).toLocaleString("zh-CN")}>{time(m.sent)}</time></div>}
               <div className="mc-bubble" data-mention={important} title={grouped?time(m.sent):undefined}>
                 {m.reply&&<button type="button" className="mc-quote" onClick={()=>fetchPage("locate",m.reply!.seq)}>{m.reply.name} · {m.reply.text}</button>}
-                {m.text&&!cardText(m)&&!(renderCard&&m.context?.event==="question"&&room.card?.orderRoom&&room.card.questions.some(q=>q.id===m.context?.question))&&<div className="mc-body"><PostBody post={m}/></div>}
+                {m.text&&!cardText(m)&&!(renderCard&&room.card?.orderRoom&&(
+                  m.context?.event==="question"&&room.card.questions.some(q=>q.id===m.context?.question)||
+                  m.context?.event==="engineering"&&room.card.changes?.some(item=>item.seq===m.seq)
+                ))&&<div className="mc-body"><PostBody post={m}/></div>}
                 {m.share&&room.card&&<BusinessPost card={room.card} post={m}
                   openDrawing={drawing&&m.context?()=>drawing(m.context!):undefined}/>}
                 {renderCard?.(m)}

@@ -105,6 +105,17 @@ def latest(db,pid):
                          WHERE task_id=? ORDER BY revision DESC LIMIT 1""", (pid,)).fetchone()
 
 
+def approval_base(db, pid, item):
+    """A withdrawn failed build keeps its history. Start the next review on the last working assembly."""
+    preview = latest(db, pid)
+    if (preview and preview["state"] == "failed" and item
+            and (item.get("withdrawn") or item.get("state") in ("pending", "returned"))):
+        return db.execute("""SELECT revision,token,state,message,created FROM engineering_project_previews
+                             WHERE task_id=? AND state='ready' ORDER BY revision DESC LIMIT 1""",
+                          (pid,)).fetchone() or preview
+    return preview
+
+
 def change(db,pid):
     result = db.execute("""SELECT detail FROM order_engineering_events WHERE project=? AND action='change'
                            ORDER BY seq DESC LIMIT 1""", (pid,)).fetchone()
@@ -165,7 +176,8 @@ def artifact(db, company, actor, args):
 
 def status(c, link, include_files=False):
     pid,db = link["project"],c.db
-    preview = latest(db,pid)
+    item = change(db,pid)
+    preview = approval_base(db, pid, item)
     state = preview["state"] if preview else "waiting"
     error = link["error"]
     if link["pending"]:
@@ -191,8 +203,10 @@ def status(c, link, include_files=False):
                 break
     if state=="failed":
         data["canRetry"]=not db.execute("SELECT 1 FROM engineering_project_previews WHERE task_id=? AND state='ready'",(pid,)).fetchone()
-    if item:=change(db,pid):
+    if item:
         data["change"]=item
+        if item["state"] == "approved" and state == "failed":
+            data["canRetry"] = True
     if include_files and data["drawings"] and data["checked"]:
         data["results"]=results(db,pid,job)
     return data
@@ -225,8 +239,10 @@ def guard(db, reference, actor, path, *, writing):
     if path in (["order"],["assembly"],["bom"]):
         return
     need(active(c,t) and not link["checked"],"请先解除自检或核对当前任务状态。",409)
-    state=(change(db,reference) or {}).get("state")
-    need(state!="pending" and (state!="approved" or path==["generate"]), "变更已送审，请先处理本次申请。",409)
+    request = change(db,reference) or {}
+    legacy_generation = not request.get("id") and request.get("state") == "approved" and path == ["generate"]
+    need(request.get("state") not in ("pending", "approved") or legacy_generation,
+         "变更正在审批或应用，请先处理本次申请。",409)
     preview=latest(db,reference)
     need(preview and preview["state"]!="queued", "请等待本次建模完成。",409)
 
@@ -241,13 +257,14 @@ def owner_info(db,reference,actor):
     selected=next((f for f in info["work"]["files"] if f["id"]==current.get("fileId")),{})
     state=summary.get("change",{}).get("state")
     edit=active(c,t) and not link["checked"] and summary["state"] in ("ready","failed")
+    draft_diff = draft_summary(db,project(db,reference)) if edit else ""
     return dict(number=c.id,task=t["id"],customer=info.get("customer",""),salesperson=info.get("salesperson",""),
                 projectId=reference,line=link["line"],name=summary["name"],fileId=current.get("fileId"),
                 fileName=selected.get("name",""),quantity=current.get("quantity"),drawingVersion=current.get("drawingVersion"),
                 config=current.get("config",{}),parts=current.get("parts",[]),products=info["task"]["projects"],
-                requiresChange=change_needed(db,project(db,reference)) if edit else False,
+                requiresChange=bool(draft_diff), changeSummary=draft_diff,
                 editable=edit and state not in ("pending","approved"),canEdit=active(c,t),
-                canGenerate=edit and state=="approved")
+                canGenerate=edit and state=="approved" and not summary["change"].get("id"))
 
 def seal(db,pid,rev):
     """Identify the verified archive, not a file uploaded to the handoff."""
@@ -292,12 +309,16 @@ def require_submission(c,t,*,review=False):
         t["engineeringSubmission"]=frozen
 
 
-def change_needed(db,row):
+def draft_summary(db,row):
     try:
-        return model.requires_change(db,row)
+        return model.change_summary(db,row)
     except Problem:
         # Incomplete drafts are allowed. Generation always validates the actual saved selection.
-        return False
+        return ""
+
+
+def change_needed(db,row):
+    return bool(draft_summary(db,row))
 
 
 def before_generate(db,row):
@@ -311,21 +332,31 @@ def before_generate(db,row):
 
 
 def decide(c,t,data):
-    import order_work
-    pid=data.get("projectId")
-    need(isinstance(pid,str) and order_work.can_answer_questions(c) and active(c,t),"仅当前销售经办人可确认。",403)
-    row=next((l for l in links(c,t) if l["project"]==pid),None)
-    need(row,"该工程不属于本次技术任务。",403)
-    item=change(c.db,pid) or {}
-    p=project(c.db,pid)
-    need(item.get("state")=="pending" and item["version"]==data.get("draftVersion")==p["draft_version"]
-         and item["revision"]==latest(c.db,pid)["revision"],"变更已处理或草稿已更新。",409)
-    note=order_work.string(data.get("note"),1500)
-    approve=data.get("decision")=="approve"
-    need(approve or (data.get("decision")=="return" and note),"请填写退回原因。")
-    item.update(state="approved" if approve else "returned",note=note,at=c.now,reviewer=c.actor.name)
-    record(c,pid,item["revision"],"change",item)
-    c.event(("确认工程变更" if approve else "退回工程变更")+f" · 第 {row['line']+1} 项",note,task=t)
+    from engineering_inbox import decide as review
+    return review(c,t,data)
+
+
+def queue_approved(db, pid, item, now):
+    """Persist the work in the same transaction as the final order decision."""
+    need(item["state"] == "approved" and item["version"] == project(db, pid)["draft_version"],
+         "审批版本已更新，请刷新。", 409)
+    result = db.execute("""UPDATE order_engineering SET error='',pending=1,priority=?
+                         WHERE project=? AND pending=0 AND checked IS NULL""", (now,pid))
+    need(result.rowcount == 1, "这次修订已在处理，请刷新。", 409)
+
+
+def _generate_approved(db, row, item, exchange):
+    """The existing generator also revalidates seats, fit, linked holes and stock."""
+    import engineering_projects as projects
+    import workbench
+    active = projects.active_model(db, row, None)
+    need(active and active["revision"] == item["revision"] and row["draft"]
+         and row["draft_version"] == item["version"] and model.change_summary(db,row) == item["summary"],
+         "审批后配置或物料已变，请撤回并重新核对。", 409)
+    args = (db, row, None, item["version"], exchange, workbench.standard_parts)
+    decision = projects.generate(*args)
+    need(decision and decision["state"] == "confirm", "配置已变化，请重新核对本次修订。", 409)
+    projects.generate(*args, confirmation=decision["confirmation"])
 
 
 def act(db,pid,actor,data):
@@ -347,14 +378,18 @@ def act(db,pid,actor,data):
     if action=="retry":
         need(p["state"]=="failed","已有建模任务或模型已就绪。",409)
         need(p["canRetry"],"请从工程内修正草稿后重新生成修订。",409)
+        need(edit.get("state") != "pending","请先处理本次变更。",409)
         db.execute("UPDATE order_engineering SET error='',pending=1,started=?,priority=? WHERE project=?",
                    (c.now,c.now,pid))
     elif action=="withdraw":
+        need(not edit.get("id") or data.get("changeId") == edit["id"], "变更申请已更新，请刷新。", 409)
         need(edit.get("state") in ("pending","approved") and p["state"]!="queued",
              "当前没有可撤回的变更。",409)
-        edit.update(state="returned",at=c.now,note="技术已撤回")
-        record(c,pid,rev,"change",edit)
-        return
+        from engineering_inbox import withdraw
+        if edit["state"] == "approved":
+            need(p["state"] in ("failed", "ready"), "正在生成新修订，请稍后核对。", 409)
+            db.execute("UPDATE order_engineering SET error='',pending=0 WHERE project=?", (pid,))
+        return withdraw(c,t,link,edit)
     else:
         need(p["state"]=="ready","请等待当前模型生成。",409)
         need(edit.get("state") not in ("pending","approved"),"请先处理本次配置变更。",409)
@@ -363,9 +398,8 @@ def act(db,pid,actor,data):
             need(row["draft"] and row["draft_version"]==data.get("version"),"请保存并核对最新草稿。",409)
             summary=model.change_summary(db,row)
             need(summary,"没有需销售确认的配置变更。")
-            record(c,pid,rev,"change",dict(state="pending",summary=summary,reason=reason,at=c.now,
-                                version=row["draft_version"],revision=rev,author=c.actor.name))
-            return
+            from engineering_inbox import submit
+            return submit(c,t,link,rev,row,summary,reason,data)
         if action=="unlock":
             db.execute("UPDATE order_engineering SET checked=NULL,seal=NULL WHERE project=?",(pid,))
         else:
@@ -417,7 +451,11 @@ def dispatch(db, exchange, cad_root, limit=2):
                      case.version_id==link["version"], "当前交接已变更，请重新核对。",409)
                 config=next((f for i,k,f in selections(case,task) if i==link["line"] and k==link["source"]),None)
                 need(config,"未找到订单批准配置。",409)
-                model.enqueue(db,row,config,exchange)
+                item = change(db,pid)
+                if item and item["state"] == "approved":
+                    _generate_approved(db,row,item,exchange)
+                else:
+                    model.enqueue(db,row,config,exchange)
             except Exception as exc:
                 db.execute("ROLLBACK TO order_model")
                 if isinstance(exc,Problem):

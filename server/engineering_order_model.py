@@ -23,7 +23,7 @@ def _only(record, keys):
     return {k: record[k] for k in keys.split() if k in record}
 
 
-def frozen_selection(fields):
+def frozen_selection(fields, *, revised=False):
     # Retain only what is needed to check the original configuration on edits.
     # The order, its selling prices and the customer's data stay outside CAD.
     result = _only(fields, "kind series model frontDoor doorHinge doorLock width height depth baseHeight "
@@ -34,10 +34,14 @@ def frozen_selection(fields):
     }
     if sales_assembly.bound(fields):
         source = fields["salesAssembly"]
-        frozen = _only(source, "scope configuration processes")
+        frozen = _only(source, "scope configuration processes stayPosition optionParents")
         frozen["doorLock"] = _only(source.get("doorLock", {}), "value current")
         frozen["standard"] = [_only(p, "id code name unit specification version perUnit total linked "
                                        "modelVersion ruleVersion") for p in source["standard"]]
+        if revised and (inner := source.get("innerEquipment")):
+            # Keep display names for the handoff, without sale/cost amounts or unresolved price flags.
+            frozen["innerEquipment"] = dict(parentItemId=inner.get("parentItemId"),
+                rows=[_only(item, "id kind code name perUnit unit") for item in inner.get("rows", [])])
         if "innerHardware" in source:
             frozen["innerHardware"] = [_only(p, "kind code perUnit lengthMm") for p in source["innerHardware"]]
         result["salesAssembly"] = frozen
@@ -76,7 +80,13 @@ def enqueue(db, row, fields, exchange):
         return active["revision"]
     original = json.loads(row["initial"])
     selection = original.pop("_orderSelection")
-    need(selection == frozen_selection(fields), "订单选型已经变更，请刷新工程。", 409)
+    expected = frozen_selection(fields)
+    # Before seat selection was stored, an existing task retained only the per-unit
+    # quantities. Compare it against the same projection, never a new default.
+    for key in ("stayPosition", "optionParents"):
+        if key not in selection.get("salesAssembly", {}):
+            expected.get("salesAssembly", {}).pop(key, None)
+    need(selection == expected, "订单选型已经变更，请刷新工程。", 409)
     spec = cabinet.cabinet_specs(None, original)
     packet = {"specs": original}
     if sales_assembly.bound(selection):
@@ -157,6 +167,14 @@ def change_summary(db, row):
     for key in dict.fromkeys((*old, *new)):
         _, _, code, version, unit = key
         title = names.get(key) or prior_names[key]
+        if code == sales_assembly.ae_sales.controls.STAY["code"]:
+            def seats(sheet, qty):
+                rules = sales_assembly.ae_sales
+                position = rules.stay_position((sheet.get("structurePlan") or {}).get("config"))
+                label = rules.stay_label(position) if qty else ""
+                return f"{changes.number_text(qty)}{unit}/台" + (f"（{label}）" if label else "")
+            compare("门限位器 " + code, seats(before["materialBom"], old[key]), seats(proposed, new[key]))
+            continue
         if code and code not in title:
             title += f"（{code}）"
         if version:

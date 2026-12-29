@@ -971,6 +971,15 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
   const sideSheet=reviewSheet??(!visibleDraft&&snapshot?.project===taskId&&snapshot?.revision===revision?.revision?snapshot?.sheet:undefined);
   const structureMode=!holeMode&&isAE((visibleDraft??spec)?.model??"");
   const assemblyView = structureMode && !drawingMode;
+  const [catalogProject,setCatalogProject]=useState("");
+  useEffect(()=>{if(!visibleDraft)setCatalogProject("");},[taskId,!!visibleDraft]);
+  const showCatalog=!!visibleDraft && catalogProject===taskId;
+  const activeSheet=frozenBom??(snapshot?.project===taskId&&snapshot.revision===revision?.revision?snapshot.sheet:undefined);
+  const question=order&&!historical && orderLine?(name:string)=>window.dispatchEvent(new CustomEvent("nodo:order-chat",{
+    detail:{ref:order.number,task:order.task,line:orderLine.line,ask:true,prefill:name}
+  })):undefined;
+  const [materialHost,setMaterialHost]=useState<HTMLDivElement|null>(null);
+  const materialsVisible=assemblyView && automatic && !showCatalog;
   const showSpecs = !structureMode || specsOpen;
   const specToCheck = visibleDraft ?? spec;
   const needsSpecs = assemblyView && !!specToCheck && (
@@ -1319,6 +1328,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           issues={problemRows.filter(item=>!item.fit?.decision && !item.finding?.ignored).length}
           disabled={switching || submitting || choosing || !!moving || pendingWindow}
           drafting={hasOrderDraft} requestChange={requestChange}
+          summary={draftSync.changeSummary() ?? order.changeSummary}
           canChange={requiresChange && !stale && !incomplete && !pendingManual && !draftSync.error}
           openOriginal={orderOriginal} onOriginal={()=>{setSplitOriginal(false); setOrderOriginal(value=>!value);}}
           onSwitch={id=>void openTask(id,"local")} onReturn={async ()=>{
@@ -1329,7 +1339,6 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
               ? {...previous,order:updated,editable:updated.editable} : previous);
             setRefresh(value=>value+1);
           }}
-          onApproved={()=>{ setOrderOriginal(false); void generate(); }}
           onView={selectView} flush={draftSync.flush}/> :
           <ProjectPicker current={project} disabled={submitting || switching} beforeCreate={beforeSwitch} onDeleted={leaveDeletedProject}
             onPick={next => { void openTask(next.id, next.source); }} />}
@@ -1444,6 +1453,12 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             <BomSnapshot sheet={(selected?.materialBom??task?.materialBom)!}
               label={draftModel?"草稿物料 BOM":editing?"查看已确认 BOM":undefined}/>
           </div>}
+          {assemblyView&&visibleDraft&&<div className="asm-side-tabs" role="group" aria-label="本柜装配">
+            <button type="button" aria-pressed={!showCatalog} onClick={()=>setCatalogProject("")}>装配清单</button>
+            <button type="button" aria-pressed={showCatalog} onClick={()=>setCatalogProject(taskId)}>补充选配</button>
+          </div>}
+          {materialsVisible&&available&&<div className="eng-material-host" ref={setMaterialHost}/>}
+          <div style={{display:materialsVisible&&available?"none":"contents"}}>
           <CabinetParts structure={structureMode?{sheet:sideSheet,active:trialSelection,project:taskId,onChecking:setChoosing,
             issue:visibleDraft?(!enough?"请补全柜型和尺寸":locks?.error):undefined}:undefined}
             lifter={pickedLifter(sideSheet)} stay={pickedStay(sideSheet)} plate={pickedPlate(reviewSheet?.structurePlan,reviewSheet?.spec)} strip={pickedStrip(reviewSheet?.structurePlan)} joint={pickedJoint(reviewSheet?.hingePlan)} foam={pickedFoam((visibleDraft??spec).model,(visibleDraft??revision)?.assemblyOptions?.foamRevision,
@@ -1468,6 +1483,7 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
             }}
             onRequest={startChange} onChange={(parts,releases) => edit(releases?
               {parts,mountUpdates:{...releases,...visibleDraft?.mountUpdates}}:{parts})} />
+          </div>
         </>}
         {workflow}
       </div>}
@@ -1557,6 +1573,8 @@ export function CabinetWorkspace({ taskId, navigate, onDrawing, specTab, onSpecT
           canUndoManual={canUndoManual} onUndoManual={undoManualHole} />
           : <div className="eng-plate-empty" role="status">{inProgress(plateReview??undefined)||submitting&&needsPlateReview ? "正在准备板面…" : modelMesh.loading ? "正在读取 CAD 板面…" : "暂无可用的加工板面"}</div>
         : available && automatic ? <EngineeringAssembly stock={assemblyStock(trialSource ?? selected ?? spec, locks?.structure?.gauge.door)} project={taskId} live={locks} retryLive={recheck}
+            materialHost={materialsVisible?materialHost:null} originalSheet={activeSheet} onQuestion={question}
+            originalBoards={revision?.boards} draftBoards={boards}
             onApply={patch=>{setError("");setSaveNotice("");edit(patch);}}
             replace={(id,restore)=>replaceRef.current?.(id,restore)}
             startEdit={canRequest&&!draft?startChange:undefined}

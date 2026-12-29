@@ -298,6 +298,18 @@
 .ow-model-changes li + li { border-top:1px solid var(--line); margin-top:6px; padding-top:6px; }
 .ow-model-changes strong { flex:1 1 14em; overflow-wrap:anywhere; }
 .ow-model-changes p { width:100%; white-space:pre-wrap; }
+.ow-effective summary { cursor:pointer; padding:10px 0; font-weight:600; }
+.ow-effective summary b { float:right; font-variant-numeric:tabular-nums; }
+.ow-effective details { border-bottom:1px solid var(--line); }
+.ow-effective [data-cost] > header, .ow-effective [data-cost] li {
+  display:flex; gap:12px; justify-content:space-between; padding:7px 0;
+  font-variant-numeric:tabular-nums;
+}
+.ow-effective [data-cost] > header b { color:var(--primary); font-size:1.1em; }
+.ow-effective [data-cost] ul { margin:0; padding:0 0 8px 12px; list-style:none; }
+.ow-effective [data-cost] li span:last-child { flex:none; }
+.ow-effective [data-cost] small { display:block; color:var(--secondary); }
+.ow-effective [data-clock]:empty { display:none; }
 .ow-tech-list button span {
   display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-top:3px; font-size:12px; color:var(--secondary);
 }

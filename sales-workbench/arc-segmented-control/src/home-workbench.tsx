@@ -60,6 +60,7 @@ type WorkbenchTask = {
   next: string;
   technicalCostingLabel?: string;
   technicalProgress?: "progress" | "supplement" | "complete" | "engineering-change";
+  engineeringStage?: "sales" | "supervisor";
   technicalQuestions?: boolean;
   returnReason?: string;
   revisionHref?: string;
@@ -120,7 +121,9 @@ function isOrderApproval(task: WorkbenchTask) {
 }
 
 function assignedReview(task: WorkbenchTask, supervisor: boolean, currentOwner: string) {
-  return supervisor && task.activity === "approval" && task.approvalStep === "review" &&
+  // Only an authorized handoff produces this task; its first decision belongs to the salesperson.
+  const salesConfirmation = task.technicalProgress === "engineering-change" && task.engineeringStage === "sales";
+  return (supervisor || salesConfirmation) && task.activity === "approval" && task.approvalStep === "review" &&
     task.assignee === currentOwner && !task.previewOnly;
 }
 
@@ -134,6 +137,9 @@ function matchesSalesCategory(task: WorkbenchTask, category: string, mayApprove:
   if (category === "alert") {
     return (task.alert?.bucket === "overdue" || task.alert?.bucket === "near") &&
       task.activity !== "complaint" && task.category !== "客诉" && !task.complaintRelated;
+  }
+  if (task.technicalProgress === "engineering-change" && category === "approval") {
+    return assignedReview(task, mayApprove, currentOwner);
   }
   if (task.technicalProgress) return category === "won" || (category === "all" && task.technicalProgress !== "complete");
   if (task.activity && Object.hasOwn(orderProgressLabels, task.activity)) return false;
@@ -498,6 +504,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     (task.assignee === currentOwner ? "本人" : isOrderApproval(task) && task.approvalStep === "review" ? "销售主管" : "—");
   const optionTasks = technical ? [] : categoryTasks;
   const shownStage = (task: WorkbenchTask) => {
+    if (task.technicalProgress === "engineering-change") return task.label;
     if (businessQueue && task.activity === "revision") return task.category + "退回（需修改）";
     if (businessQueue && isOrderApproval(task) && task.approvalStep === "review") {
       const change = task.title.includes("变更") || task.label.includes("变更");
@@ -708,7 +715,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         const verify = task.verificationAction && actionable;
         const submit = actionable && task.approvalStep === "submit";
         const orderAction = task.technicalProgress
-          ? task.technicalProgress === "engineering-change" && actionable ? "审批变更"
+          ? task.technicalProgress === "engineering-change" && actionable ? (task.engineeringStage === "supervisor" ? "复核变更" : "确认变更")
             : task.technicalProgress === "supplement" && actionable ? "补资料" : task.technicalQuestions ? "查看疑问" : "看进度"
           : task.category === "订单" && (task.label === "订单交付" ? "查看交付安排"
           : orderTodoActions[task.activity ?? ""]?.[actionable ? 0 : 1]);
@@ -721,7 +728,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
           : task.activity === "hold" ? "查看跟进"
           : actionable && task.activity === "signing" ? "去确认签订"
           : actionable && task.activity === "convert" ? "去转单"
-          : actionable && task.approvalStep === "review" ? "去审批"
+          : actionable && task.approvalStep === "review" ? orderAction || "去审批"
           : actionable && task.activity === "approved" && task.salesRecord && !task.handledAt ? "发出报价"
           : task.activity === "followup" && task.quoteFollowupLocked ? "查看报价"
           : actionable && task.activity === "followup" ? "登记跟进"

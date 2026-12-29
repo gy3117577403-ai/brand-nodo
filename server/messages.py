@@ -235,6 +235,14 @@ class Inbox:
     def cards(self):
         return topics.topics(self.db, self.company, self.actor, self.people)
 
+    def applying(self, data):
+        """Small, permission-checked probe for CAD completion without a new chat event."""
+        exact(data, "room")
+        card = self.room(data.get("room")).get("card") or {}
+        need(card.get("orderRoom"), "请从订单群查看工程变更。", 403)
+        return dict(ids=[item["id"] for item in card["changes"]
+                         if item["state"] == "approved" and not item.get("failed")])
+
     def source(self, kind, ref, task):
         key = kind, ref, task
         if key not in self.sources:
@@ -288,7 +296,13 @@ class Inbox:
     def question_images(self, room):
         # A todo can open a question outside the current chat page. Do not copy
         # its bytes into order JSON or expose an attachment after a reassignment.
-        owners = {q[key]: q for q in room["card"]["questions"] for key in ("seq", "sourcePost") if q.get(key)}
+        owners = {}
+        questions = {q["id"]:q for q in room["card"]["questions"]}
+        for card in (*questions.values(), *room["card"].get("changes", [])):
+            source = questions.get(card.get("question"), {})
+            for seq in {card.get("seq"), card.get("sourcePost"), source.get("sourcePost")}:
+                if seq:
+                    owners.setdefault(seq, []).append(card)
         if not owners:
             return
         sql, params = scope([room])
@@ -298,8 +312,8 @@ class Inbox:
                 AND f.thumb IS NOT NULL""" + sql + " ORDER BY f.rowid",
                 (self.company, room["id"], encoded(list(owners)), *params)):
             item = dict(row)
-            owner = owners[item.pop("post")]
-            owner.setdefault("files", []).append(dict(item, picture=1))
+            for owner in owners[item.pop("post")]:
+                owner.setdefault("files", []).append(dict(item, picture=1))
 
     def room(self, rid):
         need(type(rid) is str, "请选择会话。")
@@ -448,7 +462,12 @@ class Inbox:
 
     def context(self, seq):
         row = self.db.execute("SELECT task,line,question,event FROM message_order_context WHERE post=?", (seq,)).fetchone()
-        return {k:v for k,v in dict(row).items() if v is not None} if row else None
+        if not row:
+            return None
+        context = {k:v for k,v in dict(row).items() if v is not None}
+        if context.get("event", "").startswith("engineering:"):
+            context["event"], context["change"] = context["event"].split(":", 1)
+        return context
 
     def send(self, data, *, question=None, event=None):
         exact(data, "room text mentions parent files nonce context share")
@@ -466,7 +485,7 @@ class Inbox:
             need(not target or target == inherited, "请在原产品下回复。")
             target = inherited
         if parent and event == "question":
-            need(not prior or not prior.get("question"), "请在原疑问中继续处理。")
+            need(not prior or not (prior.get("question") or prior.get("change")), "请在原业务卡片中继续处理。")
             # Order writes use BEGIN IMMEDIATE, so two clients cannot both promote a post.
             duplicate = self.db.execute("""SELECT 1 FROM message_posts p
                 JOIN message_order_context x ON x.post=p.seq
@@ -488,7 +507,7 @@ class Inbox:
         if old:
             need(old["checksum"] == checksum, "已处理过该请求，请核对消息。",409)
             return dict(seq=old["seq"])
-        files = receive_files(data.get("files", []), images_only=event == "question")
+        files = receive_files(data.get("files", []), images_only=event is not None)
         seq = self.db.execute("""INSERT INTO message_posts(company,room,author,sent,body,mentions,parent,nonce,checksum)
              VALUES(?,?,?,?,?,?,?,?,?)""",
              (self.company,rid,self.me,now(),text,encoded(mentions),parent or None,nonce,checksum)).lastrowid
@@ -642,7 +661,7 @@ def serve(handler, company, route):
     data = body.get("data",{})
     need(type(data) is dict and isinstance(op,str),"消息格式无效。")
     mutations = {"send","setting","change","start","orderRoom"}
-    need(op in mutations or op in ("sync","history","search","topics"),"未知消息操作。")
+    need(op in mutations or op in ("sync","history","search","topics","applying"),"未知消息操作。")
     if op == "sync":
         exact(data,"since")
         bookmark = hub.listen(actor.id,string(data.get("since"),64))

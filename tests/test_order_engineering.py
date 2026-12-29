@@ -118,6 +118,7 @@ class OrderEngineeringTests(unittest.TestCase):
                 with self.assertRaises(Problem):
                     self.guard(path)
             request = dict(projectId=pid, ref=self.task["id"], draftVersion=version,
+                           changeId=orders.change(db,pid)["id"], stage="sales",
                            decision=decision, note="复核板厚")
             flow.deny(flow.reviewer, "decideEngineering", **request)
             flow.act(flow.seller, "decideEngineering", **request)
@@ -127,15 +128,48 @@ class OrderEngineeringTests(unittest.TestCase):
                     orders.before_generate(db, self.row())
         with self.assertRaises(Problem):
             self.guard("draft")
-        self.guard("generate")
-        orders.before_generate(db, self.row())
-        args = db, self.row(), None, version, None, wb.standard_parts
-        result = projects.generate(*args)
-        projects.generate(*args, confirmation=result["confirmation"])
+        with self.assertRaises(Problem):
+            self.guard("generate")
+        self.assertTrue(orders.lookup(db, pid)["pending"])
+        self.assertNotIn("effective", lifecycle.work.sales_tasks(flow.case())[0]["projects"][0])
+        with patch.object(cabinet, "synchronize"):
+            orders.dispatch(db, None, None)
+            orders.dispatch(db, None, None)
+        self.assertEqual(orders.latest(db, pid)["revision"], 2, orders.lookup(db, pid)["error"])
         self.assertEqual(orders.change(db, pid)["state"], "approved")
+        self.assertNotIn("effective", lifecycle.work.sales_tasks(flow.case())[0]["projects"][0])
         self.ready(2)
         self.assertEqual(orders.change(db, pid)["state"], "applied")
+        effective = lifecycle.work.sales_tasks(flow.case())[0]["projects"][0]["effective"]
+        self.assertEqual(effective["revision"], 2)
+        self.assertEqual(float(effective["config"]["thickness"]), 1.75)
+        self.assertEqual(orders.owner_info(db,pid,flow.engineer)["config"],effective["config"])
         self.assertEqual(self.draft["sheetStock"]["body"]["thickness"], 1.75)
+
+    def test_withdraw_failed_generation_and_retry_from_last_ready_model(self):
+        db, flow, pid = self.db, self.flow, self.pid
+        self.draft["sheetStock"]["body"]["thickness"] = 1.75
+        self.save()
+        version = self.row()["draft_version"]
+        def send():
+            self.act("change", version=version, reason="按图复核")
+            change = orders.change(db,pid)
+            flow.act(flow.seller,"decideEngineering",projectId=pid,ref=self.task["id"],
+                     draftVersion=version,changeId=change["id"],stage="sales",decision="approve")
+            return change["id"]
+        first = send()
+        with patch.object(cabinet,"synchronize"):
+            orders.dispatch(db,None,None)
+        with db:
+            db.execute(f"UPDATE {cabinet.WORKSPACE_PREVIEWS} SET state='failed' WHERE task_id=? AND revision=2",(pid,))
+            orders.act(db,pid,flow.engineer,dict(action="withdraw",revision=2,changeId=first))
+        self.assertEqual(orders.owner_info(db,pid,flow.engineer)["products"][0]["revision"],1)
+        self.assertNotEqual(first,send())
+        with patch.object(cabinet,"synchronize"):
+            orders.dispatch(db,None,None)
+        self.assertEqual(orders.latest(db,pid)["revision"],3,orders.lookup(db,pid)["error"])
+        self.ready(3)
+        self.assertEqual(orders.change(db,pid)["appliedRevision"],3)
 
     def test_technical_holes_do_not_need_sales_approval(self):
         self.draft["holes"] = [dict(id="H71", type="circle", diameter=8, face="back", u=160, v=250)]

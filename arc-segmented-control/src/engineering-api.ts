@@ -271,6 +271,10 @@ export type OrderModelProduct = {
   checked: boolean;
   change?: {
     state: "pending" | "approved" | "returned" | "applied";
+    id?: string;
+    stage?: "sales" | "supervisor";
+    withdrawn?: boolean;
+    appliedRevision?: number;
     reason: string;
     note?: string;
     version: number;
@@ -297,12 +301,15 @@ export interface EngineeringOrder {
   canEdit: boolean;
   canGenerate: boolean;
   requiresChange?: boolean;
+  changeSummary?: string;
 }
 
 export type OrderModelAction =
-  | { action: "assembly" | "check" | "retry" | "priority" | "unlock" | "withdraw" }
+  | { action: "assembly" | "check" | "retry" | "priority" | "unlock" }
+  | { action:"withdraw"; changeId?:string }
   | { action: "holes"; mode: "done" | "none" }
-  | { action: "change"; reason: string; version: number };
+  | { action: "change"; reason: string; version: number;
+      impacts?:string[]; attachment?:{name:string;data:string} };
 
 export type AssemblyAction = {id:string;type:"remove"|"group"|"quantity"|"replace";target?:string;qty?:number;lock?:boolean};
 export type AssemblyOptions = {actions?:AssemblyAction[];foam?:boolean;foamRevision?:number;reset?:boolean;restore?:string[]};
@@ -335,6 +342,7 @@ export interface CabinetDraftBase {
 
 export interface SavedCabinetDraft {
   requiresChange?: boolean;
+  changeSummary?: string;
   version: number;
   value: CabinetDraft | null;
   base: CabinetDraftBase;

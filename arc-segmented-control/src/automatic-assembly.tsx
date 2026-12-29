@@ -541,13 +541,13 @@ export function AssemblyScene({engineering,avoid,sheet,reviewOpen,onReviewClose,
           {selected.interior&&canInspect&&<button type="button" className="inside-launch" onClick={()=>showInterior(true)}><Move/>{applyInside?"调整位置":"查看位置"}</button>}
           {canMove&&<button type="button" onClick={()=>onAdjust(selected.id)}><Move/>调整位置</button>}
         </div>}
-        <button type="button" className="auto-fold" aria-label={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
-          aria-expanded={!collapsed} title={(collapsed?"展开":"收起")+(editing?"联动尺寸":"装配清单")}
-          onClick={()=>collapse(v=>!v)}>{engineering?(collapsed?<PanelRightOpen/>:<PanelRightClose/>):collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":"清单"):""}</button>
+        <button type="button" className="auto-fold" aria-label={(collapsed?"展开":"收起")+(editing?"联动尺寸":engineering?.listHost?"装配详情":"装配清单")}
+          aria-expanded={!collapsed} title={(collapsed?"展开":"收起")+(editing?"联动尺寸":engineering?.listHost?"装配详情":"装配清单")}
+          onClick={()=>collapse(v=>!v)}>{engineering?(collapsed?<PanelRightOpen/>:<PanelRightClose/>):collapsed?<ChevronUp/>:<ChevronDown/>}{collapsed?(editing?"尺寸":engineering?.listHost?"详情":"清单"):""}</button>
       </div>
       {!collapsed&&editing&&<LinkControls plan={plan} hinges={hingeUI} lock={lock} open={door??inside} tune={tune!} pick={pick} go={go} page={page} selected={selected}/>}
-      {!collapsed&&!editing&&engineering&&!status?<div className="auto-list asm-dock">
-        <AssemblyList assets={assets} cabinet={cabinet} spec={spec} structure={structure} fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
+      {(!collapsed||!!engineering?.listHost)&&!editing&&engineering&&!status?<div className="auto-list asm-dock" style={collapsed?{display:"none"}:undefined}>
+        <AssemblyList detailsOnly={!!engineering.listHost} assets={assets} cabinet={cabinet} spec={spec} structure={structure} fit={fit} positioning={position.active} editor={engineering} sheet={sheet} records={records} mounts={mounts} foam={foam}
           branches={{openBranches,setOpenBranches,lastReveal,pickRequest,locateRequest}}
           explosion={<><button type="button" className="ex-launch" onClick={explode}
             disabled={loading||!!refreshing||!!display||position.active||fit.comparing||fit.active}

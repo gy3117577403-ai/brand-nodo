@@ -34,8 +34,8 @@ def descriptor(code, fit, scope, book, case):
     if code == rule("stayRule").get("code") and book["stayRule"]["revision"] >= 2:
         ends = [("both", "上下"), ("top", "仅上"), ("bottom", "仅下")]
         if scope == "AE-202":
-            return dict(select("stay", "安装位置", "both", ends + [("none", "不装")]), perLeaf=True)
-        return select("stay", "安装位置", "both", ends)
+            return dict(select("stay", "安装位置", "top", ends + [("none", "不装")]), perLeaf=True)
+        return select("stay", "安装位置", "top", ends)
     if code == ae_controls.CATALOG["lamp"]:
         return select("lamp", "灯具固定", "weld", [("weld", "灯支架"), ("strip", "安装条"), ("rail", "扩展轨")])
     if scope == "AE-202":

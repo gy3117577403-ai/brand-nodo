@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import fulfillment
+import engineering_inbox
 import order_work
 import staff_business
 from workspace_common import Problem
@@ -23,9 +24,11 @@ def room_tasks(case):
         if case.actor.id == case.assignee:
             return tasks
         # Include a sales approver only for an actual pending review they can perform.
-        if case.actor.role == "sales" and case.reviewer and {"decide", "review"}.intersection(
-                order_work.sales_actions(case)):
-            return tasks
+        if case.actor.role == "sales" and case.reviewer:
+            if (case.phase == "review" or case.data.get("change")) and (
+                    {"decide", "review"}.intersection(order_work.sales_actions(case))):
+                return tasks
+            return engineering_inbox.review_tasks(case,tasks)
         return []
     if case.actor.role != "engineering":
         return []
@@ -45,7 +48,8 @@ def room_card(case, source, people, policies):
         if person.id == case.actor.id or person.team != case.team:
             continue
         if person.role != "engineering" and person.id != case.assignee and not (
-                person.role == "sales" and person.review_quotes and (case.phase == "review" or case.data.get("change"))):
+                person.role == "sales" and person.review_quotes and
+                (case.phase in ("review","working") or case.data.get("change"))):
             continue
         # Never apply the caller's department/crew permissions to another member.
         if person.id not in policies:
@@ -61,7 +65,7 @@ def room_card(case, source, people, policies):
                 policies[person.id] = None
         if policies[person.id] is False:
             continue
-        scope = SimpleNamespace(staff_policy=policies[person.id],
+        scope = SimpleNamespace(staff_policy=policies[person.id], execute=case.db.execute,
                                 preview_fulfillment=getattr(case.db, "preview_fulfillment", {}))
         other = order_work.Order(scope, case.company, person, source, people)
         if room_tasks(other):
@@ -88,7 +92,7 @@ def room_card(case, source, people, policies):
             if lock:
                 row["lock"] = lock
             lines.append(row)
-        questions.extend(order_work.project_questions(case, task))
+        questions.extend(q for q in order_work.project_questions(case, task) if q["line"] in task["lines"])
     params = {"project": case.id} if case.sales else {
         "view": "dashboard", "workItem": case.id, "workTask": tasks[0]["id"]}
     status = (order_work.TASK_STATES.get(tasks[0]["state"]) if len(tasks) == 1 else None)
@@ -96,7 +100,8 @@ def room_card(case, source, people, policies):
                 title=case.values.get("customer") or case.values.get("name") or case.id,
                 status=status or order_work.NODES.get(case.phase, "在办"), href=PAGE + urlencode(params),
                 eligible=eligible, orderRoom=True, version=case.version,
-                salesName=case.name(case.assignee), lines=lines, questions=questions)
+                salesName=case.name(case.assignee), lines=lines, questions=questions,
+                changes=engineering_inbox.cards(case, tasks))
 
 
 def order_access(case, kind, task):

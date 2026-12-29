@@ -132,7 +132,7 @@
       ({complaint:"已登记客诉",caseStep:"客诉处理记录已保存",comment:"评论已发送",upload:"附件已保存",invoice:"已完成开票登记。",invoiceBatch:"已完成开票登记。",
         rescheduleDue:action === "rescheduleDue" ? "已更新 "+data.orders.length+" 张订单的交货日期。" : "",submit:"已提交销售主管审核。",handoff:"已交给技术岗",issue:"整改单已下发到工厂",
         reject:"已退回修改",approve:"评审通过",change:"已提交变更申请",
-        decideEngineering:data.decision==="approve"?"变更已批准，等待工程生效":"已退回技术修改",
+        decideEngineering:data.decision==="approve"?(data.stage==="sales"&&data.impacts?.length?"已提交销售主管复核":"变更已批准，等待工程生效"):"已退回技术修改",
         finish:order.task?.projects?.length ? "已提交技术主管审图" : "处理结果已提交",
         acceptTechnical:"任务已接收，可继续分配",assignTechnical:"已分配给技术人员",question:"已将疑问提交给销售",
         verify:"整改已验收",rework:"已退回整改",take:"任务已接收",return:"已退回补资料",mark:"已标为已读"})[action] || "订单已更新");
@@ -707,12 +707,12 @@
   const modelPending = project => project.state==="queued" || project.state==="waiting";
   function modelStage(project) {
     const change=project.change?.state;
-    if (change==="pending") return "待销售审批变更";
+    if (change==="pending") return project.change.stage==="supervisor"?"待销售主管复核":"待销售确认";
     if (project.state==="failed") return "建模失败";
     if (change==="approved" && !modelPending(project)) return "变更待应用";
     if (modelPending(project)) return project.stage || (project.state==="queued"?"建模中":"等待建模");
     if (project.checked) return "自检完成";
-    if (change==="returned") return "变更已退回";
+    if (change==="returned") return project.change.withdrawn?"变更已撤回":"变更已退回";
     if (project.drawings) return "待自检";
     if (project.holes) return "待出图";
     if (project.assembly) return "待核对孔位";
@@ -824,7 +824,7 @@
       ["底座高度",mm(c.baseHeight)],["柜体材质",label(c.cabinetMaterial || c.material || line.material)],
       ["箱体料厚",mm(c.thickness)],["安装板材质",label(c.mountMaterial)],["前门",label(c.frontDoor)],
       ["铰链方向",label(c.doorHinge)],["后门",label(c.rearDoor)],["外门锁",label(c.doorLock)],
-      ["表面处理",c.finish],["色号",c.color || line.color]
+      ["门限位器",c.stayPosition],["表面处理",c.finish],["色号",c.color || line.color]
     ]);
     return facts + technicalParts(line.parts,line.quantity) || '<p class="ow-tech-empty">未记录选型配置</p>';
   }
@@ -1133,7 +1133,7 @@
         <ul class="ow-model-changes">${task.projects.map(project=>`<li>
           <strong>${esc(project.name)}</strong>${modelBadge(project)}
           ${project.change?`<p>${esc(project.change.summary)} ${esc(project.change.note)}</p>`:""}
-          ${engineeringDecisionButton(order,task,project)}
+          ${engineeringDecisionButton(order,task,project)}${engineeringCostButton(project)}
         </li>`).join("")}</ul></section>`:""}
       ${(task.questions || []).map(q=>`<div class="ow-tech-question"><b>${esc(order.lines?.[q.line]?.name)} · 技术疑问</b>
         <p>${esc(q.note)}</p><small>${esc(q.by)} · ${esc(date(q.at))}</small></div>`).join("")}
@@ -1144,35 +1144,113 @@
       ${fileLinks(files)}
       <details class="ow-box"><summary>办理记录</summary>${order.work.events.filter(e=>e.task===task.id).map(eventRow).join("")}</details></div>`;
   }
+  function engineeringCostButton(project) {
+    const current=project.effective;
+    if (!current) return "";
+    return `<button type="button" class="ow-btn" data-ow="engineeringCost" data-project="${esc(project.projectId)}"
+      data-version="${esc(current.revision)}">${current.canCost?"生效配置与成本":"生效配置"}</button>`;
+  }
+
+  function costGroups(result) {
+    const yuan = amount => amount == null ? "待补" :
+      amount.toLocaleString("zh-CN",{style:"currency",currency:"CNY"});
+    const entry = item => `<li>
+      <span>${esc(item.name)}${item.position?` · ${esc(item.position)}`:""}
+      ${item.quantity!=null?`<small>${esc(item.quantity)} ${esc(item.unit)}</small>`:""}
+      ${item.issue?`<small>${esc(item.issue)}</small>`:""}</span>
+      <span>${yuan(item.amount)}</span></li>`;
+    const group = (name,items,amount) => items.length ?
+      `<details data-breakdown="${esc(name)}"><summary>${esc(name)}<b>${esc(amount)}</b></summary>
+        <ul>${items.map(entry).join("")}</ul></details>` : "";
+    return `<header><strong>已核算小计</strong><b>${yuan(result.subtotal)} / 台</b></header>
+      ${result.rows.map(row=>group(row.name,row.items,row.pending
+        ? (row.amount ? yuan(row.amount)+" · " : "")+"待补 "+row.pending+" 项" : yuan(row.amount))).join("")}
+      ${result.pending?`<small>待补 ${esc(result.pending)} 项</small>`:""}
+      ${group("选配销售价参考",result.salesItems,"")}`;
+  }
+
+  function engineeringCost(order,id,number) {
+    const project=order.work.tasks.flatMap(t=>t.projects||[]).find(p=>p.projectId===id);
+    const active=project?.effective;
+    if (!active || String(active.revision)!==number) return notify("配置已更新，请刷新订单。");
+    const label="V"+number.padStart(2,"0");
+    openForm(order,"engineeringCost",`<div class="ow-wide ow-stack ow-effective">
+      <details ${active.canCost?"":"open"}><summary>装配清单 · ${esc(label)}</summary>
+        ${technicalConfiguration(active)}</details>
+      ${active.canCost?`<section data-cost></section><small data-clock role="status"></small>`:""}</div>`,
+      {title:active.canCost?"生效配置与成本":"生效配置",subtitle:order.id+"　"+project.name,readOnly:true});
+    const state=formState;
+    if (!active.canCost || state?.action!=="engineeringCost") return;
+    const controller=new AbortController(), body=state.form.querySelector("[data-cost]");
+    const clock=state.form.querySelector("[data-clock]");
+    let timer, repeat, start=performance.now();
+    const elapsed=()=>clock.textContent="正在核算 · "+((performance.now()-start)/1000).toFixed(1)+" 秒";
+    const load=async()=>{
+      try {
+        const query=new URLSearchParams({engineeringCost:id,revision:number});
+        const result=await request(null,"?"+query,controller.signal);
+        if (formState!==state) return;
+        const expanded=new Set([...body.querySelectorAll("details[open]")].map(d=>d.dataset.breakdown));
+        body.innerHTML=costGroups(result);
+        body.querySelectorAll("details").forEach(d=>d.open=expanded.has(d.dataset.breakdown));
+        if (result.loading && performance.now()-start<90000) {
+          repeat=setTimeout(load,2800);
+          return;
+        }
+        clearInterval(timer);
+        clock.textContent=result.loading?"板件仍在核算，稍后可重新查看。":"";
+      } catch(error) {
+        clearInterval(timer);
+        if (!controller.signal.aborted) clock.textContent=error.message;
+      }
+    };
+    state.viewer={destroy(){ controller.abort();clearInterval(timer);clearTimeout(repeat); }};
+    elapsed();
+    timer=setInterval(elapsed,250);
+    void load();
+  }
+
   function canDecideEngineering(order,task,project) {
     return task?.type==="handoff" && task.state==="active" && project?.change?.state==="pending"
-      && order.work.actions?.includes("decideEngineering");
+      && project.change.canDecide!==false && order.work.actions?.includes("decideEngineering");
   }
   function engineeringDecisionButton(order,task,project) {
     return canDecideEngineering(order,task,project) ? `<button type="button" class="ow-btn ow-primary"
       data-ow="decideEngineering" data-ref="${esc(task.id)}" data-project="${esc(project.projectId)}"
+      data-change-id="${esc(project.change.id)}" data-stage="${esc(project.change.stage)}"
       data-version="${esc(project.change.version)}">审批变更</button>` : "";
   }
-  function engineeringDecision(order,ref,id,version) {
+  function engineeringDecision(order,ref,id,version,changeId,stage) {
     const task=order.work.tasks?.find(t=>t.id===ref);
     const project=task?.projects?.find(p=>p.projectId===id);
-    if (!canDecideEngineering(order,task,project) || String(project.change.version)!==String(version)) {
+    if (!canDecideEngineering(order,task,project) || String(project.change.version)!==String(version)
+        || changeId && changeId!==project.change.id || stage && stage!==project.change.stage) {
       notify("该版本已处理或不在当前办理范围，请查看最新进度。");
       return;
     }
     const change=project.change;
+    if(change.id&&account?.messages){
+      if(!formState||closeForm())chatEvent({ref:order.id,task:ref,line:project.line,change:change.id});
+      return;
+    }
+    const labels={price:"成交价",due:"交期",agreement:"客户约定"};
+    const secondary=change.stage==="supervisor";
     openForm(order,"decideEngineering",
       `<section class="ow-box ow-wide ow-stack"><strong>${esc(project.name)}</strong>
         <div>${esc(task.personName)} · V${esc(project.revision)}</div>
         <small>变更内容</small><p>${esc(change.summary)}</p>
-        <small>变更原因</small><p>${esc(change.reason)}</p></section>`+
+        <small>变更原因</small><p>${esc(change.reason)}</p>
+        <small>影响范围</small><div>${Object.entries(labels).map(([key,label])=>
+          `<label><input type="checkbox" name="impact" value="${key}" ${change.impacts?.includes(key)?"checked disabled":secondary?"disabled":""}> ${label}</label>`).join("　")}</div>
+        ${change.salesName?`<small>销售确认 · ${esc(change.salesName)} ${esc(change.salesNote)}</small>`:""}</section>`+
       note("审批意见（退回时必填）","note","",false), {
         ref,submit:"批准变更",extra:'<button type="submit" value="return" class="ow-btn">退回修改</button>',
         collect:(data,button)=>{
           const decision=button?.value==="return" ? "return" : "approve";
           const note=String(data.get("note") || "").trim();
           if (decision==="return" && !note) throw Error("请填写退回原因。");
-          return {projectId:id,draftVersion:change.version,decision,note};
+          return {projectId:id,draftVersion:change.version,decision,note,changeId:change.id,stage:change.stage,
+            impacts:secondary||decision==="return"?undefined:[...(change.impacts||[]),...data.getAll("impact")]};
         }
       });
   }
@@ -2091,13 +2169,15 @@
     if (["denyChange","reject","return","rework","returnDrawings"].includes(key)) return sendForm(key);
     const order = current;
     if (!order || api?.selected?.() !== order.id) return;
+    if (key==="engineeringCost") return engineeringCost(order,trigger.dataset.project,trigger.dataset.version);
     if (key==="stage" || key==="records") return records(order,ref);
     if (key==="files") return api.tab("updates");
     if (key==="comment") return comment(order,ref);
     if (key==="upload") return uploadForm(order);
     if (key==="mark") return save(order,"mark",{}).catch(err=>{ notify(err.message); reportOrderError(err.message); });
     if (key==="issue") return issue(order);
-    if (key==="decideEngineering") return engineeringDecision(order,ref,trigger.dataset.project,trigger.dataset.version);
+    if (key==="decideEngineering") return engineeringDecision(order,ref,trigger.dataset.project,trigger.dataset.version,
+      trigger.dataset.changeId,trigger.dataset.stage);
     if (["details","verify","supplement"].includes(key)) return processTask(order,key,ref);
     if (["submit","review","decide"].includes(key)) return reviewForm(order,key);
     editing(order,key);
@@ -2156,7 +2236,8 @@
       } else if (key === "engineering-change") {
         api.tab("execution");
         if (!formState && !pending)
-          engineeringDecision(order,route.get("ref"),route.get("projectId"),route.get("draftVersion"));
+          engineeringDecision(order,route.get("ref"),route.get("projectId"),route.get("draftVersion"),
+            route.get("changeId"),route.get("stage"));
       } else if (key === "order-question") {
         const ref=route.get("ref"),id=route.get("question");
         const task=order.work.tasks?.find(t=>t.id===ref && t.type==="handoff");

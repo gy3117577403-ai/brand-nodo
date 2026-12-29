@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Box, Check, ClipboardCheck, FileText, GitPullRequest } from "lucide-react";
+import { ArrowLeft, Box, Check, ClipboardCheck, FileText, GitPullRequest, MessageSquare, Scan, X } from "lucide-react";
 import { Button } from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { engineeringSelectPopup } from "./engineering-project-picker";
 import { OriginalTools, type DrawingCapture } from "./engineering-original-tools";
+import { MessageCapture } from "./message-capture";
+import { encode } from "./message-service";
 import { explain } from "./selection-api";
 import { actOnOrderModel, orderDrawingUrl, type EngineeringOrder, type OrderModelAction, type OrderModelProduct } from "./engineering-api";
 import "./engineering-order.css";
@@ -61,7 +63,7 @@ function OrderFacts({order}: {order: EngineeringOrder}) {
     ["箱体料厚",c.thickness ? String(c.thickness).replace(/\s*mm$/i,"")+" mm" : ""],
     ["安装板材质",c.mountMaterial], ["前门",c.frontDoor], ["后门",c.rearDoor],
     ["铰链方向",c.doorHinge], ["表面处理",c.finish], ["色号",c.color], ["外门锁",c.doorLock],
-    ["结构",c.structure], ["底座高度",c.baseHeight ? c.baseHeight+" mm" : ""], ["图号",c.drawingNo],
+    ["门限位器",c.stayPosition], ["结构",c.structure], ["底座高度",c.baseHeight ? c.baseHeight+" mm" : ""], ["图号",c.drawingNo],
   ];
   return <>
     <dl className="eng-order-facts">
@@ -90,7 +92,7 @@ type OrderToolsProps = {
   onSwitch: (id:string) => void;
   onReturn: () => void;
   onApplied: (order:EngineeringOrder) => void;
-  onApproved: () => void;
+  summary?: string;
   onView: (view:"audit"|"holes"|"drawings") => void;
   issues: number;
   hasHoles: boolean;
@@ -103,10 +105,23 @@ type OrderToolsProps = {
   modelBusy: boolean;
 };
 
-export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn, onApplied, onApproved,
+export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn, onApplied, summary,
   onView, flush, disabled, history, drafting, requestChange, canChange, modelBusy, issues, hasHoles }: OrderToolsProps) {
   const [dialog, setDialog] = useState<"change" | "check">();
   const [reason, setReason] = useState("");
+  const [impacts, setImpacts] = useState<string[]>([]);
+  const [capture, setCapture] = useState(false);
+  const [attachment, setAttachment] = useState<File>();
+  const [thumbnail, setThumbnail] = useState("");
+  useEffect(()=>{
+    if (!attachment) {setThumbnail(""); return;}
+    const url = URL.createObjectURL(attachment);
+    setThumbnail(url);
+    return ()=>URL.revokeObjectURL(url);
+  },[attachment]);
+  useEffect(()=>{
+    setReason(""); setImpacts([]); setAttachment(undefined); setCapture(false);
+  },[order.projectId]);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
   const guard = useRef(false);
@@ -127,12 +142,15 @@ export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn
   }, [order.canEdit, product?.projectId, waiting]);
   if (!product) return null;
   const change = product.change;
+  const changeLabel = change?.withdrawn ? "变更已撤回"
+    : change?.state==="pending" && change.stage==="supervisor" ? "待销售主管复核"
+    : change ? changeState[change.state] : "";
   const locked = change?.state==="pending" || change?.state==="approved";
   const editable = order.canEdit && !history && !modelBusy;
   const verify = editable && order.editable && !drafting && !locked && product.state === "ready" && !product.checked;
   const available = !disabled && !sending;
   const next = history ? "查看订单" : product.state === "failed" ? "建模失败"
-    : locked || change?.state==="returned" && drafting ? changeState[change.state] : product.checked ? "已自检"
+    : locked || change?.state==="returned" && drafting ? changeLabel : product.checked ? "已自检"
     : !verify ? "订单信息" : !product.assembly ? "核对装配" : !product.holes ? "确认孔位"
     : !product.drawings ? "查看进度" : "图纸自检";
   function show(which: "change" | "check") {
@@ -148,11 +166,11 @@ export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn
       if (value.action === "change") {
         const version = await flush();
         if (version===null) throw new Error("草稿暂存失败，请先重试暂存。");
-        value = {...value,version};
+        value = {...value,version,impacts,attachment:attachment ? await encode(attachment) : undefined};
       }
       const latest = await actOnOrderModel(product.projectId, product.revision || 0, value);
       onApplied(latest);
-      setReason("");
+      setReason(""); setAttachment(undefined); setImpacts([]);
       setDialog(undefined);
     } catch (cause) { setError(explain(cause)); }
     finally { guard.current = false; setSending(false); }
@@ -182,12 +200,33 @@ export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn
       <ClipboardCheck size={15} aria-hidden="true"/>
       {waiting ? <OrderElapsed label={product.stage || "等待建模"} since={product.started}/> : next}
     </Button>
-    <Dialog open={!!dialog} onOpenChange={open=>{if(!open&&!sending)setDialog(undefined);}}>
+    {capture && <MessageCapture canAsk={false} insertLabel="附到申请" onCancel={()=>setCapture(false)}
+      onFinish={file=>{setAttachment(file);setCapture(false);}}/>}
+    <Dialog open={!!dialog&&!capture} onOpenChange={open=>{if(!open&&!sending)setDialog(undefined);}}>
       <DialogContent className="arc-workbench-theme eng-theme eng-order-dialog" closeLabel="关闭"
         title={dialog==="change"?"申请配置变更":"订单与工程核对"}
         description={[order.number, order.name, product.revision ? "V"+String(product.revision).padStart(2,"0") : ""].filter(Boolean).join(" · ")}>
-        {dialog==="change" ? <Textarea label="变更原因" value={reason} disabled={sending} rows={4}
-          maxLength={1000} placeholder="说明本次修改的配置和原因" onChange={e=>setReason(e.target.value)}/> : <>
+        {dialog==="change" ? <div className="eng-change-form">
+          {summary && <div className="eng-order-change" aria-label="装配变化">
+            {summary.split("；").map((line,i)=><p key={i}>{line}</p>)}
+          </div>}
+          <Textarea label="变更原因" value={reason} disabled={sending} rows={3}
+            maxLength={1000} placeholder="请填写变更依据或图纸要求" onChange={e=>setReason(e.target.value)}/>
+          <div className="eng-change-tools">
+            {attachment && thumbnail && <img src={thumbnail} alt="变更标注缩略图"/>}
+            <Button type="button" size="sm" variant="secondary" disabled={sending} onClick={()=>setCapture(true)}>
+              <Scan size={15} aria-hidden="true"/>{attachment ? "重新截图" : "截图标注"}
+            </Button>
+            {attachment && <Button type="button" size="sm" variant="ghost" disabled={sending}
+              onClick={()=>setAttachment(undefined)} aria-label="移除截图"><X size={15}/></Button>}
+          </div>
+          <fieldset disabled={sending}>
+            <legend>涉及以下变更时，需销售主管复核</legend>
+            {([["price","成交金额"],["due","交期"],["agreement","客户约定"]] as const).map(([key,label])=>
+              <label key={key}><input type="checkbox" checked={impacts.includes(key)}
+                onChange={e=>setImpacts(e.target.checked?[...impacts,key]:impacts.filter(k=>k!==key))}/>{label}</label>)}
+          </fieldset>
+        </div> : <>
           <div className="eng-order-steps">
             {steps(product).map(([done,label])=><span key={label} data-done={done||undefined}>
               {done && <Check size={14} aria-label="已完成"/>}{label}
@@ -196,8 +235,15 @@ export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn
           {waiting && <p role="status"><OrderElapsed label={product.stage || "后台建模"} since={product.started}/></p>}
           {product.error && <p className="eng-config-error" role="alert">{product.error}</p>}
           {change && <div className="eng-order-change">
-            <b>{changeState[change.state]}</b>
-            <p>{change.summary || change.reason}</p>
+            <b>{changeLabel}</b>
+            <p>{change.summary}</p>
+            {change.reason && <p>{change.reason}</p>}
+            {change.id && <Button type="button" size="sm" variant="ghost" onClick={()=>{
+              setDialog(undefined);
+              window.dispatchEvent(new CustomEvent("nodo:order-chat",{detail:{
+                ref:order.number,task:order.task,line:order.line,change:change.id
+              }}));
+            }}><MessageSquare size={14} aria-hidden="true"/>订单群</Button>}
             {change.note && <p>{change.note}</p>}
           </div>}
           {history ? <p>正在查看历史修订，请返回当前修订后核对。</p> :
@@ -212,9 +258,8 @@ export function OrderTools({ order, openOriginal, onOriginal, onSwitch, onReturn
               {editable && product.state==="failed" && product.canRetry && confirm({action:"retry"},"重试建模")}
               {editable && order.editable && drafting && !locked && canChange && <Button type="button" size="sm" variant="primary"
                 disabled={!available} onClick={()=>show("change")}><GitPullRequest size={15} aria-hidden="true"/>申请变更</Button>}
-              {editable && locked && confirm({action:"withdraw"},"撤销变更",false)}
-              {editable && order.canGenerate && change?.state==="approved" && <Button type="button" size="sm" variant="primary"
-                onClick={()=>{setDialog(undefined);onApproved();}}>生成已批准修订</Button>}
+              {editable && (change?.state==="pending" || change?.state==="approved" && product.state==="failed") &&
+                confirm({action:"withdraw",changeId:change.id},"撤销变更",false)}
               {editable && product.checked && confirm({action:"unlock"},"取消自检",false)}
               {verify && (!product.assembly ? <>
                 <Button type="button" variant="secondary" size="sm" onClick={()=>openView("audit")}>

@@ -74,6 +74,9 @@ def selection(items, db, company, spec, book, lift):
         if not item["aePick"]:
             continue
         value = match.get("quick", {}).get(scope, {}).get("value")
+        if code == controls.STAY["code"]:
+            # Endpoints are installation capabilities. A new selection has one upper seat per leaf.
+            value = book.get("stayPosition") or value or "top"
         item["assemblyChoice"] = value
         if code in (ae_fixings.PLATE, *ae_inner_door.POSTS):
             item["aePick"] = False
@@ -265,7 +268,52 @@ def _installed(role, core):
     need(False, "销售选件的装配类型已变化，请重新核对选配。", 409)
 
 
-def engineering_roles(prior, fixing, options=None):
+def stay_position(core):
+    """Serialize the actual active seats, including a single leaf of a double door."""
+    leaves = ((core or {}).get("controls") or {}).get("leaves", ())
+    if not leaves:
+        return None
+    positions = []
+    for leaf in leaves:
+        ends = controls.motion.stay_ends(leaf) if leaf.get("stopR1") else ()
+        positions.append("both" if len(ends) == 2 else ends[0] if ends else "none")
+    if not any(p != "none" for p in positions):
+        return None
+    return positions[0] if len(set(positions)) == 1 else ":".join(positions)
+
+
+def stay_label(position):
+    labels = {"top": "仅上", "bottom": "仅下", "both": "上下", "none": "不装"}
+    if not isinstance(position, str):
+        return ""
+    if position in labels:
+        return labels[position]
+    seats = position.split(":")
+    if len(seats) == 2 and all(side in labels for side in seats):
+        return f"右门{labels[seats[0]]}、左门{labels[seats[1]]}"
+    return ""
+
+
+def saved_stay(fields, scope):
+    """Read old, server-owned snapshots without reapplying a newer catalogue default."""
+    frozen = fields.get("salesAssembly") or {}
+    part = next((p for group in fields.get("catalogParts", {}).values()
+                 for p in group if p.get("code") == controls.STAY["code"]), None)
+    if not part:
+        return None
+    origin = frozen.get("scope") or part.get("assemblyScope")
+    if origin and (origin == "AE-202") != (scope == "AE-202"):
+        return None  # Never transfer a two-leaf pattern to a single door.
+    position = frozen.get("stayPosition") or part.get("stayPosition")
+    if position:
+        return position
+    # Pre-position drafts held the scope and physical count, not an endpoint.
+    if part.get("perUnit") == (4 if scope == "AE-202" else 2):
+        return "both"
+    return None
+
+
+def engineering_roles(prior, fixing, options=None, *, order_model=False):
     """Resolve structural seats to one authorised option, including additions made by engineering."""
     retained = {}
     core = (fixing or {}).get("structure", {})
@@ -275,6 +323,12 @@ def engineering_roles(prior, fixing, options=None):
             continue  # Included by the assembly rule, never add a second billable pick.
         count = _installed(role, core)
         if count == 0:
+            continue
+        if order_model and role == "stay" and count is not None:
+            # Recalculate from validated physical seats, never a posted quantity.
+            need((options or {}).get(row["id"], {}).get("assemblyCount") == count,
+                 "门限位器安装位置与用量不一致，请核对。", 409)
+            retained[row["id"]] = count
             continue
         need(count is None or count == row["perUnit"],
              f'「{row["name"]}」每台原选 {row["perUnit"]:g} {row["unit"]}，当前安装 {count} {row["unit"]}。'

@@ -1,19 +1,21 @@
-import {aeMountedPartName} from "./ae-kits";
+import {createPortal} from "react-dom";
+import {CabinetMaterialList} from "./cabinet-material-list";
+import {materialRows,type MaterialLine} from "./cabinet-materials";
+import {stayHead,stopPosition,type Comparison} from "./assembly-edit-model";
 import {useReplacementChoices} from "./mount-directory-data";
 import {detach} from "./assembly-removal";
 import {BaseSizeFields} from "./base-depth";
 import {withBaseSize} from "./base-windows";
 import {outfitCodes} from "./outfit-layout";
 import {trialId} from "./fitting-layout";
-import {automaticChild} from "./assembly-relations";
+import {assemblyEntries,entryMatches,ventStatus,type Entry} from "./assembly-entries";
 import {plateId} from "./cabinet-plate";
 import {hostTitle} from "./mount-parents";
-import {stayPositions,stayIds} from "./purchase-selection";
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {ContextMenu} from "@base-ui/react/context-menu";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {AssemblyFacts} from "./assembly-facts";
-import {stripId,braceId,tubeId,structureGroup,structureSlot,type StructureItem} from "./assembly-structure";
+import {stripId,braceId,tubeId,structureSlot,type StructureItem} from "./assembly-structure";
 import {braceFitError} from "./door-brace";
 import {assemblyTree,branchView,assemblySection,assemblyCaption} from "./assembly-list-tree";
 import {materialSections} from "./material-outline";
@@ -27,21 +29,24 @@ import {MountReviewLibrary} from "./mount-review-library";
 import {MountUpdates} from "./mount-updates";
 import {postDistance,positionPost,innerDirection} from "./inner-door-layout";
 import {InspectorSplit,LockChoice,PositionChooser,Millimetres} from "./assembly-inspector";
-import {trialCode} from "./door-lock-policy";
-import {isLock,lockLabel,lockMode,removals,rootsOf,rowEdit,type CabinetEditor} from "./assembly-choices";
-import type {BomRow,Sheet} from "./bom-data";
+import {lockLabel,removals,rowEdit,type CabinetEditor} from "./assembly-choices";
+import type {Sheet} from "./bom-data";
 import {getSpec,type Mount} from "./fitting-layout";
 import {specPin} from "./ae-layout-advice";
 import {rails} from "./interior-layout";
-import {drawings,faceName,isCabinetFilter,mirrored,physical,span,type Vent} from "./panel-layout";
+import {drawings,faceName,isCabinetFilter,mirrored,span,type Vent} from "./panel-layout";
 import type {PriceRecord} from "./price-library-api";
 import {assemblySide,localRoof} from "./assembly-layout";
 import {mm} from "./ae-linkage";
 import {describeRule} from "./standard-config";
 import "./engineering-assembly-list.css";
 
-export type Editor=CabinetEditor & {stock?:import("./engineering-api").CabinetStock;notice?:string[];dismiss:()=>void;revision?:number;frozen?:boolean};
+export type Editor=CabinetEditor & {
+  listHost?:HTMLDivElement|null;comparison?:Comparison;onQuestion?:(name:string)=>void;
+  pending?:{id:string;label:string};schedule?:(id:string,label:string)=>void;consume?:()=>void;
+  stock?:import("./engineering-api").CabinetStock;notice?:string[];dismiss:()=>void;revision?:number;frozen?:boolean};
 type Props={
+  detailsOnly?:boolean;
   spec:import("./fitting-layout").Spec;cabinet?:import("./fitting-layout").MeshData;
   assets:Record<string,import("./fitting-layout").MeshData>;
   fit:import("./fit-review").FitReview;
@@ -57,11 +62,6 @@ type Props={
 };
 import {useWork} from "./ae-workflow";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
-type Entry={
-  guide?:Mount["guide"];
-  id:string;name:string;source:string;qty:string;risk?:string;row?:BomRow;parts:Mount[];
-  structure?:StructureItem;related?:boolean;lock?:boolean;custom?:boolean;target:string;vent?:Vent;ventIndex?:number;
-};
 type Action={label:string;run:()=>void;danger?:boolean};
 
 function ConfigMenu({children}:{children:ReactNode}){
@@ -142,20 +142,6 @@ function Line({entry,branches,selected,choose,hover,actions,parent,review,paused
   </ContextMenu.Root>;
 }
 
-function ventStatus(sheet:Sheet,index:number,v:Vent){
-  const plan=sheet.structurePlan?.panels;
-  // The panel planner appends one group per vent after the drawing-lock groups.
-  const group=plan?.groups[plan.groups.length-plan.config.vents.length+index];
-  const fresh=group?.ids.length??0,reused=group?.reused?.length??0;
-  const pending=group&&plan?.pending.includes(group.name);
-  const paused=v.cut&&(!fresh&&!reused||!!plan?.issues.length);
-  const risk=group?.issue||(pending?"通风孔组待技术核对":paused?"孔组暂缓，请核对门板与通风设置":undefined);
-  const holes=!v.cut?"已关":paused?"暂缓开孔":fresh?"自动 "+fresh+" 孔":"";
-  const counts=[holes,v.cut&&reused?"复用 "+reused+" 孔":""].filter(Boolean).join(" · ");
-  const review=!v.cut?"仅试装":paused||group?.issue?"暂缓开孔":
-    pending?"待技术核对":plan?.check&&plan.check===plan.config.approved?"已核对":"未核对";
-  return {group,risk,counts,review};
-}
 function VentFields({v,index,sheet}:{v:Vent;index:number;sheet:Sheet}){
   const spec=getSpec({model:sheet.spec.model,dimensions:sheet.spec,doorHinge:sheet.spec.hinge});
   const shape=span(spec,v.face),model=drawings.vents[v.model];
@@ -177,24 +163,6 @@ function VentFields({v,index,sheet}:{v:Vent;index:number;sheet:Sheet}){
   </>;
 }
 
-const doorLock = (row: BomRow) => isLock(row.code) || trialCode(row.code);
-
-function describeEntry(row:BomRow,p:Props):Entry {
-  const {mounts,editor,sheet}=p;
-  const parts=mounts.filter(m=>m.material.id===row.id);
-  const explicit=editor.draft?.parts.some(m=>m.id===row.id);
-  const lock=doorLock(row),rod=parts[0]?.direction;
-  const windows=parts[0]?.outfit?.kind==="cover"?sheet.fixingPlan?.settings.outfit?.windows:undefined;
-  const linked=windows?.filter(q=>q.automatic).length??parts.filter(m=>m.interior?.linked).length;
-  const related=!!(linked&&linked===row.perUnit||automaticChild(row)||rod);
-  const custom=!!(explicit||rowEdit(sheet,row)||lock&&lockMode(sheet)!=="stock");
-  const source=localRoof(row)?"仅本柜":related?"联动":linked?"混合":explicit?"选配":custom?(row.source==="改量"&&!lock?"改量":row.source==="替换"?"已更换":"手动"):
-    row.standard?"标配":row.source;
-  const name=aeMountedPartName(row,rod);
-  return {id:row.id,name,source,qty:String(row.perUnit),row,parts,related,lock,custom,
-    risk:p.issue(row.id),target:parts[0]?.id??"row/"+row.id};
-}
-
 export function AssemblyList(p:Props){
   const [reviewId,openRule]=useState("");
   const {editor,sheet,records,mounts,active,group,select,hover,mode,modeTo,locate,foam,adjust,linked,disabled,panels}=p;
@@ -213,15 +181,13 @@ export function AssemblyList(p:Props){
     const timer=window.setTimeout(()=>notify(""),6500);
     return ()=>window.clearTimeout(timer);
   },[sheet]);
-  const d=editor.draft,roots=rootsOf(sheet);
+  const d=editor.draft;
+  const {entries,roots,loops,rowLock,chosenLock,showLock,diagram,vents,bottom,seal,usage,meeting,control,positions,removedStays}=
+    assemblyEntries({...p,draft:d});
   const removed=d?removals(sheet,d):[];
-  const loops=sheet.spec.model==="AE-202"?2:1;
-  const rowLock=roots.find(doorLock),chosenLock=lockMode(sheet);
   const mayEdit=!!d&&!!sheet.structurePlan;
   const scope=d?.model==="AE-101"?d.model+":"+d.doorHinge:d?.model==="AE-202"?d.model:"";
   const options=useReplacementChoices(records,scope);
-  const showLock=!!sheet.structurePlan&&!rowLock;
-  const diagram=showLock&&chosenLock!=="none"&&chosenLock!=="stock";
   const summary=editor.notice;
   const firstIssue=sheet.warnings?.[0]||sheet.hingePlan?.issue;
   const panelConfig=sheet.structurePlan?.panels?.config;
@@ -229,81 +195,8 @@ export function AssemblyList(p:Props){
   const braceWarning=missingBrace&&braceFitError(panelConfig.braceVariant,sheet.spec.height,panelConfig.brace.end);
   const missingLock=!rowLock&&(chosenLock!=="stock"||sheet.assemblyChanges?.some(e=>e.slot==="group:门锁"));
 
-  const entries=roots.map(r=>describeEntry(r,p));
   const rods=entries.filter(v=>!v.lock&&(v.parts[0]?.direction||v.row?.lockFollower));
-  if(diagram)entries.unshift({id:"diagram",target:"diagram",name:lockLabel(sheet),source:"试装",qty:"1",lock:true,
-    risk:sheet.structurePlan?.panels?.pending.length?"图纸孔组待核对":undefined,parts:[]});
-  const vents=sheet.structurePlan?.panels?.config.vents??[];
-  vents.forEach((vent,i)=>{
-    const id="panel/v"+i,model=drawings.vents[vent.model];
-    const marked=isCabinetFilter(vent);
-    const label=marked?model.name+" 滤网 + "+model.fan+" 风机":
-      vent.kit==="fan"?model.fan+" 风机":model.name+(vent.kit==="pair"?" 风机滤网":" 滤网");
-    const suffix=marked?" · "+(physical(p.spec,vent.face)==="left"?"左":"右")+(vent.filterRow==="top"?"上":"下"):
-      vents.length>1?" · "+(i+1):"";
-    const {risk}=ventStatus(sheet,i,vent);
-    entries.push({id,target:id,name:label+suffix,source:marked?"示意":"试装",qty:"1 组",risk,
-      parts:[],vent,ventIndex:i});
-  });
-  const bottom=sheet.structurePlan?.entry;
-  if(bottom?.standard)entries.push({id:"entry",target:"entry",name:bottom.rule?.direction==="outside"?bottom.rule.name:"凸台底盖板 "+bottom.standard.no+" 号",
-    source:"自选",qty:bottom.plates.length+" 块",risk:bottom.issues[0],parts:[]});
-  const seal=sheet.linkage?.settings.foamRule,usage=sheet.linkage?.foam;
-  const meeting=loops===2&&usage?.strip!=null?seal?.meeting:undefined;
-  if(foam)entries.push({id:"foam",target:"foam",name:seal?.name??"发泡条 R"+sheet.linkage?.settings.radius,
-    source:sheet.linkage?.foam?.manual?"自选":"随门",
-    qty:meeting?.leftOpen?"2 条":meeting?.rightOpen?"1 圈 + 1 条":loops+" 圈",risk:foam.issue,parts:[]});
-  if(foam&&meeting)entries.push({id:"foam-lap",target:"foam-lap",name:"左门搭边纵条",source:"联动",qty:"1 条",parts:[]});
   const fit=p.fit;
-  const control=sheet.structurePlan?.controls?.config;
-  const controls=new Set<string>();
-  const positions=stayPositions(loops===2);
-  const selectedStays=stayIds(control?.leaves);
-  const stayLeaves=control?.leaves??d?.fixingSettings?.structure?.controls?.leaves??sheet.structurePlan?.config.controls?.leaves;
-  const removedStays=stayLeaves?.some(l=>l.stopTop!=null||l.stopBottom!=null)?
-    positions.filter(pos=>!selectedStays.includes(pos.id)):[];
-  control?.leaves.forEach((leaf,i)=>{
-    if(leaf.stopR1)for(const pos of positions)if(pos.index===i&&selectedStays.includes(pos.id))controls.add(pos.id);
-    if(leaf.stop&&!leaf.stopR1)controls.add("control/stop/"+i);
-    for(const kind of ["sensor","lift"] as const)if(leaf[kind])controls.add("control/"+kind+"/"+i);
-  });
-  if(control?.light.enabled)controls.add("control/light/0");
-  for(const id of controls){
-    const [,device,index]=id.split("/");
-    const lifter=device==="lift"&&control?.leaves[+index]?.liftR1?sheet.liftRule:undefined;
-    const stay=device==="stop"&&control?.leaves[+index]?.stopR1?sheet.stayRule:undefined;
-    const guide=stay&&sheet.structurePlan?.controls?.innerGuide;
-    const position=stay&&positions.find(pos=>pos.id===id);
-    const label=lifter?.name??guide?.link??stay?.name??({sensor:"行程开关",stop:"门限位器",lift:"门提升器",light:"照明灯"} as Record<string,string>)[device];
-    const role=device==="stop"?"stay":device==="light"?"lamp":device;
-    const item=sheet.rows.find(r=>!r.depth&&r.assemblyRole===role);
-    const source=item?(item.standard?"标配":"选配"):lifter||stay?"手动":"试装";
-    if(label)entries.push({id,target:id,name:position?position.label+" · "+label:label+(control?.leaves.length===2&&device!=="light"?index==="0"?" · 右":" · 左":""),source,qty:item?"1 "+item.unit:lifter?"1 件":stay?"1 套":"1",parts:[]});
-    const bracket=device==="sensor"&&(control?.leaves[+index]?.fit??"jp")==="jp";
-    const holder=device==="light"&&!sheet.structurePlan?.controls?.support?.reuse?control?.light.mount:undefined;
-    const support=bracket?"行程开关支架":holder==="strip"?"灯具安装条":holder==="weld"?"灯支架":"";
-    if(support)entries.push({id:"support/"+id,target:id,name:support,source:"联动",qty:"1 件",parts:[],related:true});
-    if(lifter?.hardware){
-      const kit=lifter.hardware;
-      for(const k of ["stud","sleeve","nut"] as const){
-        const target="lift-kit/"+index+"/"+k;
-        entries.push({id:target,target,name:kit[k].replace(/^门提升器\s*/,""),source:"联动",qty:kit.count+" 件",parts:[],related:true});
-      }
-    }
-    if(guide&&position){
-      const key=position.end==="bottom"?"stay-guide/bottom":"stay-guide";
-      entries.push({id:key,target:key,name:position.label+" · "+guide.name,source:"联动",qty:"1 件",parts:[],related:true,risk:"试装定位待核"});
-    }
-  }
-  for(const structure of p.structure){
-    const {id,name,source,count,unit}=structure;
-    entries.push({id,name,source,qty:count+" "+unit,target:id,parts:[],structure});
-  }
-  for(const m of mounts)if(m.guide){
-    const guide=m.guide;
-    entries.push({id:guide.id,target:guide.id,guide,name:(m.direction===1?"上":"下")+"锁杆导向块",
-      source:"联动",qty:"1 件",parts:[],related:true});
-  }
   for(const item of entries)Object.assign(item,assemblyCaption(item.id,item.name,item.qty,sheet));
   const tree=assemblyTree(entries,sheet.fixingPlan);
   const {parents}=tree;
@@ -356,7 +249,7 @@ export function AssemblyList(p:Props){
     sections.add(header);
     group.forEach((child,i)=>{outline.set(child,header);append(child,[i<group.length-1]);});
   }
-  const entry=entries.find(e=>e.target===active||e.id==="foam"&&(active==="foam-left"||active==="foam-right")||e.structure?.id===structureGroup(active)||e.parts.some(m=>m.id===active));
+  const entry=entries.find(e=>entryMatches(e,active));
   const {openBranches,setOpenBranches,lastReveal,pickRequest,locateRequest}=p.branches;
   const hits=new Map<Entry,typeof fit.pending[number]>();
   const conflicts=new Map<Entry,typeof fit.pending[number]>();
@@ -396,11 +289,11 @@ export function AssemblyList(p:Props){
   // manual collapse or a camera change must not immediately undo itself.
   const revealKey=JSON.stringify([active,entry?.id,pickRequest,locateRequest,path]);
   useLayoutEffect(()=>{
-    if(lastReveal.current===revealKey)return;
+    if(p.detailsOnly||lastReveal.current===revealKey)return;
     lastReveal.current=revealKey;
     if(entry&&query&&!matched.has(entry))setSearch("");
     if(path.some(id=>!openBranches.has(id)))setOpenBranches(new Set([...openBranches,...path]));
-  },[revealKey,lastReveal]);
+  },[revealKey,lastReveal,p.detailsOnly]);
   const liftLeaf=entry?.target.startsWith("control/lift/")?control?.leaves[+entry.target.split("/")[2]]:undefined;
   const lift=liftLeaf?.liftR1?sheet.liftRule:undefined;
   const detail=entry?.structure;
@@ -456,6 +349,7 @@ export function AssemblyList(p:Props){
       if(mayEdit)add("删除",()=>ask({type:"lifter",index:+e.target.split("/")[2],name:e.name}),true);
     }else if(e.target.startsWith("control/stop/")&&control?.leaves[+e.target.split("/")[2]]?.stopR1){
       const pos=positions.find(p=>p.id===e.id);
+      if(mayEdit&&pos)add("修改安装位置",()=>ask({type:"placement"}));
       if(mayEdit&&pos)add("删除",()=>ask({type:"stay",index:pos.index,end:pos.end,name:e.name}),true);
     }else if(e.target.startsWith("control/"))add(mayEdit?"调整位置":"查看设置",()=>fit.edit(e.target));
     if(e.lock&&mayEdit)add("更换锁型",()=>ask({type:"lock"}));
@@ -496,7 +390,50 @@ export function AssemblyList(p:Props){
     return result;
   }
 
+  // A row selected during verification must first acquire this project's draft.
+  // Resolve by physical ID on the live sheet again, never re-use the archived row.
+  const queued=editor.pending;
+  useEffect(()=>{
+    if(!queued||!mayEdit||disabled||p.positioning)return;
+    const found=entries.find(v=>v.id===queued.id);
+    editor.consume?.();
+    if(!found)return;
+    const opts=editActions(found);
+    const next=opts.find(v=>v.label===queued.label)??(queued.label==="修改配置"?opts.find(v=>["更换","修改数量","调整参数","调整位置","更换与定位","调整安装条","调整管长","调整门扇","调整扩展轨"].includes(v.label)):undefined);
+    next?.run();
+  },[queued,mayEdit,disabled,p.positioning,sheet]);
+
+  function leftActions(line:MaterialLine):Action[]{
+    if(p.positioning||fit.active||editor.comparison?.original)return [];
+    const head=line.id===stayHead;
+    const item=entries.find(v=>v.id===(head?line.meshId:line.id));
+    if(!item)return [];
+    const stay=!!stopPosition(item.id,loops===2)&&control?.leaves[+item.id.split("/")[2]]?.stopR1;
+    const choose=()=>select(item.target,item.parts.length>1);
+    const options:Action[]=[];
+    if(mayEdit){
+      for(const action of editActions(item)){
+        if(head&&action.danger)continue;
+        options.push({...action,run:()=>{choose();action.run();}});
+      }
+    }else if(editor.startEdit){
+      const direct=(label:string,danger=false)=>options.push({label,danger,run:()=>{
+        choose();editor.schedule?.(item.id,label);
+      }});
+      if(stay){
+        direct("修改安装位置");
+        if(!head)direct("删除",true);
+      }else if(item.lock)direct("更换锁型");
+      else if(!item.related)direct("修改配置");
+    }
+    const owner=parents.get(item);
+    if(owner)options.push({label:"定位主件",run:()=>select(owner.target,owner.parts.length>1)});
+    const hit=conflicts.get(item)??hits.get(item);
+    if(hit)options.push({label:"定位干涉",run:()=>fit.show(hit)});
+    return options;
+  }
   const edits=entry?editActions(entry).filter(a=>a.label!=="更换锁型"):[];
+  if(p.detailsOnly&&row)edits.push({label:"核对装配规则",run:()=>openRule(row.id)});
   const variants=mayEdit&&(entry?.lock||action?.type==="lock")?lockOptions(sheet,options):[];
   const parent=entry&&parents.get(entry);
   const remove=!p.positioning&&edits.find(e=>e.danger);
@@ -523,13 +460,28 @@ export function AssemblyList(p:Props){
     (current.direction===1?"上杆":"下杆")+" · "+(current.rod.length==null?"待核对":current.rod.length+" mm"):
     multi?(current.hardware==="hinge"&&loops===2?"每扇 "+entry.parts.length/2+" 个":
     "共 "+entry.parts.length+" 处"):current?assemblySide(current):entry?.id==="diagram"?"图纸试装":row?.specification;
+  const restoreMenu=mayEdit&&(removed.length>0||removedStays.length>0||!foam||missingLock||missingBrace)&&<details className="asm-restore">
+    <summary>已删除或停用</summary>
+    {removedStays.map(({id,index,end,label})=>{
+      const name=label+" · 门限位器";
+      return <div key={id}><span>{name}</span><button type="button" aria-label={"恢复"+name}
+        onClick={()=>ask({type:"stay",index,end,name,restore:true})}>恢复</button></div>;
+    })}
+    {removed.map(a=><div key={a.id}><span>{records.find(r=>r.id===a.id)?.name??a.label}</span>
+      <button type="button" onClick={()=>ask({type:"restore",entry:a})}>恢复</button></div>)}
+    {missingBrace&&<div><span>弯角件{braceWarning&&" · "+braceWarning}</span>
+      {braceWarning?<button type="button" onClick={()=>editor.replace(braceId,true)}>恢复标配</button>:
+        <button type="button" onClick={()=>ask({type:"brace"})}>恢复</button>}</div>}
+    {!foam&&<div><span>发泡条</span><button type="button" onClick={()=>ask({type:"foam"})}>恢复</button></div>}
+    {missingLock&&<div><span>标配门锁</span><button type="button" onClick={()=>ask({type:"stock"})}>恢复</button></div>}
+  </details>;
   const list=<>
     {reviewId&&<MountReviewLibrary open start={{id:reviewId,scope:sheet.spec.model==="AE-101"?"AE-101:"+sheet.spec.hinge:sheet.spec.model,
       dims:{width:sheet.spec.width,height:sheet.spec.height,depth:sheet.spec.depth}}}
       close={()=>{openRule("");editor.refreshMounts?.();}}/>}
-    <div className="asm-title"><strong>装配清单</strong>
+    <div className="asm-title"><strong>{p.detailsOnly?"装配详情":"装配清单"}</strong>
       <div className="asm-count"><div className="asm-totals" role="status">{p.total}{vents.length>0&&<span>通风 {vents.length} 组</span>}</div>
-        {branchIds.length>0&&<div className="asm-branch-actions">
+        {!p.detailsOnly&&branchIds.length>0&&<div className="asm-branch-actions">
           <button type="button" title="搜索装配清单" aria-label="搜索装配清单" aria-expanded={search!==null}
             onClick={()=>setSearch(search===null?"":null)}><Search size={14}/></button>
           <button type="button" disabled={!!query||!canExpand||disabled} onClick={()=>setOpenBranches(new Set(branchIds))}>全部展开</button>
@@ -545,7 +497,7 @@ export function AssemblyList(p:Props){
       value={search} onChange={event=>setSearch(event.target.value)}
       onKeyDown={event=>{if(event.key==="Escape"&&!event.nativeEvent.isComposing){event.stopPropagation();setSearch(null);}}}/>}
     {fit.top}
-    <div className="asm-columns" onClick={()=>select("")}><span>名称</span><span>来源</span><span>数量</span><span>操作</span></div>
+    {!p.detailsOnly&&<div className="asm-columns" onClick={()=>select("")}><span>名称</span><span>来源</span><span>数量</span><span>操作</span></div>}
     <div className="asm-scroll" ref={table} inert={disabled} onClick={e=>{if(e.target===e.currentTarget)select("");}}>
       <MountUpdates sheet={sheet} editor={editor} records={records}/>
       {summary&&<div className="asm-summary" role="status">
@@ -559,7 +511,8 @@ export function AssemblyList(p:Props){
       {query&&!visible.length&&<div role="status" className="asm-summary">没有匹配的物料</div>}
       {showLock&&!diagram&&<div className="asm-no-lock"><span>本柜未装锁</span>
         {mayEdit&&<button type="button" onClick={()=>ask({type:"lock"})}>选择门锁</button>}</div>}
-      {visible.map(({entry:e,branches})=>{
+      {p.detailsOnly&&!entry&&!fit.active&&entries.length>0&&<p>选择物料或三维零件查看属性</p>}
+      {!p.detailsOnly&&visible.map(({entry:e,branches})=>{
         if(sections.has(e)){
           const count=children.get(e)?.filter(child=>!query||matched.has(child)).length;
           return <button type="button" className="asm-section" key={e.id} disabled={!!query}
@@ -604,22 +557,8 @@ export function AssemblyList(p:Props){
       })}
       {!entries.length&&<p>当前柜体没有装配件</p>}
       {p.retry}
-      {mayEdit&&(removed.length>0||removedStays.length>0||!foam||missingLock||missingBrace)&&<details className="asm-removed">
-        <summary>已删除或停用</summary>
-        {removedStays.map(({id,index,end,label})=>{
-          const name=label+" · 门限位器 2519.000";
-          return <div key={id}><span>{name}</span><button type="button" aria-label={"恢复"+name}
-            onClick={()=>ask({type:"stay",index,end,name,restore:true})}>恢复</button></div>;
-        })}
-        {removed.map(a=><div key={a.id}><span>{records.find(r=>r.id===a.id)?.name??a.label}</span>
-          <button type="button" onClick={()=>ask({type:"restore",entry:a})}>恢复</button></div>)}
-        {missingBrace&&<div><span>弯角件{braceWarning&&" · "+braceWarning}</span>
-          {braceWarning?<button type="button" onClick={()=>editor.replace(braceId,true)}>恢复标配</button>:
-            <button type="button" onClick={()=>ask({type:"brace"})}>恢复</button>}</div>}
-        {!foam&&<div><span>发泡条</span><button type="button" onClick={()=>ask({type:"foam"})}>恢复</button></div>}
-        {missingLock&&<div><span>标配门锁</span><button type="button" onClick={()=>ask({type:"stock"})}>恢复</button></div>}
-      </details>}
-      {(mayEdit||editor.startEdit)&&<div className="asm-bottom">
+      {!p.detailsOnly&&restoreMenu}
+      {!p.detailsOnly&&(mayEdit||editor.startEdit)&&<div className="asm-bottom">
         {mayEdit&&<button type="button" onClick={()=>ask({type:"reset"})}>恢复整柜标配</button>}
         {editor.startEdit&&<button type="button" onClick={editor.startEdit}>编辑本柜装配</button>}
         {linked&&<small>仅更新本柜</small>}
@@ -772,8 +711,15 @@ export function AssemblyList(p:Props){
   </div>;
   const actions=!p.positioning&&edits.length>0&&<div className="asm-actions" inert={disabled}>{edits.map(a=>
     <button type="button" key={a.label} data-danger={a.danger} onClick={a.run}>{a.label}</button>)}</div>;
-  return <div className="asm-list" aria-label="本柜装配清单">
-    <InspectorSplit list={p.positioning?<div inert className="ae-paused">{list}</div>:list} name={fit.active?fit.activeName:entry?.name} views={views} fields={fit.active?<>{fit.fields}{p.positioning&&p.settings}</>:fields} actions={fit.active?fit.actions:actions}
+  return <div className="asm-list" aria-label={p.detailsOnly?undefined:"本柜装配清单"}>
+    {editor.listHost&&createPortal(<CabinetMaterialList sheet={sheet} rows={materialRows(p)} active={active} select={select}
+      disabled={disabled||!!p.positioning} fit={fit} branches={p.branches} compare={editor.comparison} onQuestion={editor.onQuestion}
+      hover={hover} actions={leftActions} bottom={<>
+        {!disabled&&!p.positioning&&restoreMenu}
+        {deleted&&<div role="status" className="asm-restore"><div><span>已删除 {deleted}</span>
+          {editor.undo&&<button type="button" disabled={disabled} onClick={()=>{notify("");editor.undo?.()}}>撤销删除</button>}</div></div>}
+      </>}/>,editor.listHost)}
+    <InspectorSplit detailsOnly={p.detailsOnly} list={p.positioning?<div inert className="ae-paused">{list}</div>:list} name={fit.active?fit.activeName:entry?.name} views={views} fields={fit.active?<>{fit.fields}{p.positioning&&p.settings}</>:fields} actions={fit.active?fit.actions:actions}
       minimized={p.minimized} toggle={p.toggle} clear={()=>select("")}/>
     {action&&d&&<AssemblyActions editor={editor} action={action} sheet={sheet} records={records} variants={variants} select={select}
       restoreLockFocus={()=>{

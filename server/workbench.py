@@ -4021,7 +4021,13 @@ class Handler(BaseHTTPRequestHandler):
                         "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(name, safe='')}",
                         "Content-Security-Policy": "sandbox; default-src 'none'",
                     })
-                if args.get("technicalReport") == ["1"]:
+                if "engineeringCost" in args:
+                    db.cad_drawing_root = engineering_drawings.legacy_root(
+                        getattr(self.server, "cad_exchange", None), getattr(self.server, "cad_drawing_root", None))
+                    db.sales_assets = self.catalog_assets
+                    db.estimate_path = self.server.db_path
+                    result = order_work.engineering_cost(db, COMPANY, self.principal, args)
+                elif args.get("technicalReport") == ["1"]:
                     result = order_work.technical_report(db, COMPANY, self.principal)
                 elif args.get("verification") == ["1"]:
                     result = fulfillment.verification_inbox(db, COMPANY, self.principal)
@@ -4034,7 +4040,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 result = order_work.act(db, COMPANY, self.principal, data)
             recipients = getattr(db, "order_message_members", ())
-        if self.command == "POST" and data.get("action") == "take" and hasattr(self.server, "order_models"):
+        if self.command == "POST" and data.get("action") in {"take", "decideEngineering"} and hasattr(self.server, "order_models"):
             self.server.order_models()
         # Wake current conversations only after both the order event and its message commit.
         hub = getattr(self.server, "message_changes", None)
@@ -4389,6 +4395,7 @@ class Handler(BaseHTTPRequestHandler):
                 ("hole-imports", "apply"): 4 * 1024 * 1024,
                 ("hole-imports", "datum"): 4096,
                 ("hole-imports", "roles"): 4096,
+                ("order",): 14_300_000,
                 ("draft",): 4 * 1024 * 1024,
             }.get(tuple(path), 1024 * 1024)
             need(0 < length <= limit, "工程资料过大。", 413)
@@ -4400,6 +4407,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN IMMEDIATE")
                 engineering_orders.act(db, reference, self.principal, data)
                 info = engineering_orders.owner_info(db, reference, self.principal)
+            if (recipients := getattr(db, "order_message_members", ())) and (hub := getattr(self.server, "message_changes", None)):
+                hub.publish(recipients)
             if data.get("action") in {"priority", "retry"} and hasattr(self.server, "order_models"):
                 self.server.order_models()
             return self.reply(200, encoded(info).encode())
@@ -4440,8 +4449,9 @@ class Handler(BaseHTTPRequestHandler):
                     if path == ["draft"]:
                         saved = engineering_projects.save_draft(db, row, task, data)
                         if managed:
-                            saved["requiresChange"] = engineering_orders.change_needed(
+                            saved["changeSummary"] = engineering_orders.draft_summary(
                                 db, engineering_orders.project(db, reference))
+                            saved["requiresChange"] = bool(saved["changeSummary"])
                     elif path == ["plate-review"]:
                         engineering_projects.start_plate_review(db, row, task, data.get("version"), exchange)
                     else:

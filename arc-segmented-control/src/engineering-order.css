@@ -45,6 +45,26 @@
 .eng-order-steps [data-done] { color: var(--eng-operation); background: var(--eng-operation-fill); }
 .eng-order-change { background: var(--well); border-radius: 10px; padding: 10px 12px; overflow-wrap: anywhere; }
 .eng-order-change p { margin: 4px 0 0; }
+.eng-change-form { display: grid; gap: 14px; min-width: 0; }
+.eng-change-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.eng-change-tools img {
+  object-fit: contain;
+  width: 114px;
+  height: 68px;
+  background: var(--well);
+  border-radius: 8px;
+}
+.eng-change-form fieldset { min-width: 0; margin: 0; padding: 6px 0 0; border: 0; }
+.eng-change-form legend { padding: 0; color: var(--secondary); font-size: 13px; }
+.eng-change-form fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: 16px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.eng-change-form input { width: 16px; height: 16px; margin: 0; accent-color: var(--eng-operation); }
 .eng-order-facts {
   display: grid;
   gap: 10px;

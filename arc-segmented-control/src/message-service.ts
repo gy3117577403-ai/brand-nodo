@@ -6,7 +6,7 @@ export type Topic = { kind:"order"|"quote"|"handoff"|"exception"; ref:string; ta
 export type Product = { task:string; line:number };
 export type Region = { fileId:string; page:number; rotation:number; x:number; y:number; w:number; h:number };
 export type OrderTarget = { host?:HTMLElement|null; ref:string; task?:string; line?:number; question?:string;
-  ask?:boolean; region?:Region; preview?:string; current?:string };
+  ask?:boolean; region?:Region; preview?:string; current?:string; prefill?:string; change?:string };
 export type ProductLine = Product & {name:string;specification:string;fileId?:string;ask:boolean;lock?:string};
 export type Question = Product & {
   id:string; note:string; by:string; at:string; status:"sales"|"review"|"resolved"; kind:"config"|"drawing"|"info";
@@ -15,7 +15,14 @@ export type Question = Product & {
   history?:{event:"question"|"answerQuestion"|"resolveQuestion"|"reopenQuestion";by:string;at:string;note:string}[];
 };
 type BusinessCard = Topic & { number:string; label:string; title:string; status:string; eligible:string[]; href:string; autoOrder?:boolean };
-export type OrderCard = BusinessCard & {orderRoom:true;version:string;lines:ProductLine[];questions:Question[];salesName:string};
+export type Impact = "price"|"due"|"agreement";
+export type EngineeringRequest = Product & {
+  id:string;projectId:string;version:number;revision:number;stage:"sales"|"supervisor";
+  state:"pending"|"approved"|"returned"|"applied";withdrawn?:boolean;failed?:boolean;appliedRevision?:number;
+  author:string;summary:string;reason:string;impacts:Impact[];files?:Upload[];seq?:number;question?:string;
+  canDecide:boolean;canModel:boolean;note?:string;reviewer?:string;salesName?:string;salesNote?:string;
+};
+export type OrderCard = BusinessCard & {orderRoom:true;version:string;lines:ProductLine[];questions:Question[];salesName:string;changes?:EngineeringRequest[]};
 export type Card = BusinessCard & ({orderRoom?:false}|OrderCard);
 export const matchesLine = (a:Product,b?:Product)=>a.task===b?.task&&a.line===b.line;
 export type Room = {
@@ -28,7 +35,7 @@ export type Share = "order"|"quote"|"product"|"drawing";
 export type Post = {
   share?: Share;
   seq:number; author:string; name:string; room:string; sent:number; text:string; files:Upload[];
-  context?: Product & {question?:string;event?:string};
+  context?: Product & {question?:string;event?:string;change?:string};
   mentions:{id:string;name:string}[]; reply:{seq:number; name:string; text:string}|null;
 };
 export type QuestionForm = {

@@ -233,7 +233,7 @@ def option_conflicts(rows, *, inner_rule=None, lifting_rule=None, rectangles=Non
 class Assembly:
     """One request, one database snapshot, no persisted technical document."""
 
-    def __init__(self, db, company, fields, *, frozen=None):
+    def __init__(self, db, company, fields, *, frozen=None, stay_position=None, retained=None):
         self.db, self.company = db, company
         self.fields = fields
         # This is supplied only by callers rechecking a stored confirmation, never from posted fields.
@@ -251,6 +251,12 @@ class Assembly:
             self.material_choice = "安装板选用" + sales_mount.label(fields)
         self.sheet_stock = fields.get("sheetStock") if "mountMaterial" in fields or "cabinetMaterial" in fields else None
         self.book = ae_sales.catalogue(db, company)
+        if self.book:
+            # Retain the original placement independently of the commercial revision.
+            # Switching another fitting or the lock still uses the current rulebook.
+            position = stay_position or ae_sales.saved_stay(fields if retained is None else retained, self.scope)
+            if position:
+                self.book = dict(self.book, stayPosition=position)
         self.base = self.compose([])
         self.configuration = self.base.get("configuration")
         self.standard = {r["id"]: r for r in self.base["rows"]}
@@ -368,6 +374,8 @@ class Assembly:
     def snapshot(self, sheet, selected, at, *, previous_lock=None):
         source = self.scope + " · " + material_standards.AE["version"]
         snapshot = configuration_snapshot(sheet)
+        if position := ae_sales.stay_position(sheet.get("structurePlan", {}).get("config")):
+            snapshot["stayPosition"] = position
         snapshot.update(inner_snapshot(self.db, self.company, sheet, priced=True))
         if config := snapshot.get("configuration"):
             label = "V" + str(config["revision"]) if config["revision"] else "默认"
@@ -601,10 +609,10 @@ def guard_independent(db, company, qid, line, fields, picks):
         if bound(prior):
             mounted = attached + prior["salesAssembly"]["standard"]
         else:
-            mounted = Assembly(db, company, fields).check(attached)["rows"]
+            mounted = Assembly(db, company, fields, retained=prior).check(attached)["rows"]
         check_distinct({p["id"] for p in mounted}, separate)
         return
-    assembly = Assembly(db, company, fields)
+    assembly = Assembly(db, company, fields, retained=_retained_stay(prior, attached))
     check_independent(assembly, _retained_for_fit(assembly, attached, prior.get("catalogParts", {})), separate)
     for part in separate:
         assembly.require_sale(part)
@@ -720,7 +728,12 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     assembly = original_assembly if unchanged else Assembly(db, company, fields)
     existing = {p["id"]: p for p in quote_bom.selected(previous)}
     requested = {p["id"]: p["perUnit"] for p in loose}
-    controlled = ae_sales.engineering_roles(prior, fixing, assembly.options)
+    if order_model:
+        position = ae_sales.stay_position((fixing or {}).get("structure"))
+        if position and position != ae_sales.stay_position(prior.get("structurePlan", {}).get("config")):
+            assembly = Assembly(db, company, fields, frozen=previous["salesAssembly"] if unchanged else None,
+                                stay_position=position)
+    controlled = ae_sales.engineering_roles(prior, fixing, assembly.options, order_model=order_model)
     need(not requested.keys() & controlled.keys(), "门板结构件不能重复添加。")
     requested.update(controlled)
     versions = {p["id"]: p["version"] for p in loose}
@@ -786,19 +799,28 @@ def engineering_revision(db, company, configuration, previous, prior, loose, *, 
     if same:
         need(_identity(current["standard"]) == _identity(previous["salesAssembly"]["standard"]),
              "技术装配与已确认标配不一致，请重新核对。", 409)
-        current = previous["salesAssembly"]
+        previous_snapshot = previous["salesAssembly"]
+        current = (dict(previous_snapshot, stayPosition=current["stayPosition"])
+                   if order_model and current.get("stayPosition") else previous_snapshot)
     fields["salesAssembly"] = current
     return sheet, fields
 
 
-def resolve(db, company, fields, raw, saved):
+def _retained_stay(prior, requested):
+    """A posted ID can retain a server-owned seat, never define a seat or its quantity."""
+    ids = {row["id"] for row in requested if isinstance(row, dict) and isinstance(row.get("id"), str)}
+    return prior if any(row.get("code") == ae_sales.controls.STAY["code"] and row["id"] in ids
+                        for row in parts(prior.get("catalogParts", {}))) else {}
+
+
+def resolve(db, company, fields, raw, saved, *, prior):
     """Only the technical catalogue can offer a dedicated assembly part outside the generic picker."""
     assembly = None
 
     def assembly_option(key, version):
         nonlocal assembly
         if assembly is None:
-            assembly = Assembly(db, company, fields)
+            assembly = Assembly(db, company, fields, retained=_retained_stay(prior, parts(raw)))
         return assembly.approved(key, version)
 
     if raw is not None:
@@ -817,7 +839,7 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
         for extra in fields["extras"]:
             need(extra in previous, "请从已适配的随柜附件中选配，不能手填新增。")
             previous.remove(extra)
-    picks, assembly = resolve(db, company, fields, raw, saved)
+    picks, assembly = resolve(db, company, fields, raw, saved, prior=prior)
     selected = parts(picks)
     if "innerEquipment" in fields:
         need(any(p.get("code") == ae_inner_door.CODES["leaf"] for p in selected),
@@ -846,7 +868,7 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     if not selected and not manual_lock and (not freeze_at or fields.get("model") not in ("AE_SINGLE", "AE_DOUBLE")):
         return picks
     try:
-        assembly = assembly or Assembly(db, company, fields)
+        assembly = assembly or Assembly(db, company, fields, retained=_retained_stay(prior, selected))
         sheet = assembly.check(selected if copying else _retained_for_fit(assembly, selected, saved))
         for pick in selected:
             assembly.require_sale(pick, None if copying else prior)
@@ -858,7 +880,17 @@ def quote_picks(db, company, fields, raw, prior, *, confirm=False, copying=False
     if freeze_at:
         previous_lock = prior.get("salesAssembly", {}).get("doorLock") if unchanged else None
         fields["salesAssembly"] = assembly.snapshot(sheet, selected, freeze_at, previous_lock=previous_lock)
-    return {k: [dict(p, assemblyScope=assembly.scope) for p in group] for k, group in picks.items()}
+    # A working draft has no confirmed salesAssembly yet. Record its server-resolved
+    # endpoints on the pick as well, including an explicit bottom-only placement.
+    position = ae_sales.stay_position(sheet.get("structurePlan", {}).get("config"))
+
+    def scoped(pick):
+        row = dict(pick, assemblyScope=assembly.scope)
+        if position and assembly.options[pick["id"]].get("assemblyRole") == "stay":
+            row["stayPosition"] = position
+        return row
+
+    return {k: [scoped(p) for p in group] for k, group in picks.items()}
 
 
 def recover_selection(selected, sheet, installation, following):
@@ -886,7 +918,7 @@ def preview(db, company, fields, raw, prior, *, independent=(), option_cache=Non
     need(all(isinstance(p, dict) and isinstance(p.get("id"), str) for p in entries)
          and len({p["id"] for p in entries}) == len(entries), "选料标识无效或重复。")
     try:
-        assembly = Assembly(db, company, fields)
+        assembly = Assembly(db, company, fields, retained=_retained_stay(prior, entries))
         sheet = assembly.check([])
     except Problem as error:
         return dict(ready=False, message=error.message, standard=[], options=[],

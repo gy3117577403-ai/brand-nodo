@@ -10,6 +10,7 @@ import "./message-capture.css";
 type Props={
   initial?:File;
   canAsk:boolean;
+  insertLabel?:string;
   onFinish:(file:File,ask:boolean)=>void;
   onCancel:()=>void;
 };
@@ -43,7 +44,7 @@ function point(e:Pointer,canvas?:HTMLCanvasElement):Point {
   };
 }
 
-export function MessageCapture({initial,canAsk,onFinish,onCancel}:Props) {
+export function MessageCapture({initial,canAsk,onFinish,onCancel,insertLabel="插入消息"}:Props) {
   const [base,setBase]=useState<HTMLCanvasElement>();
   const [selecting,setSelecting]=useState(!initial);
   const [rect,setRect]=useState<Rect>();
@@ -272,7 +273,7 @@ export function MessageCapture({initial,canAsk,onFinish,onCancel}:Props) {
               {status || <span>{tool==="text"?"点按图片输入文字，回车完成":"拖动鼠标标注"}</span>}
               <button type="button" onClick={cancel}>取消</button>
               {canAsk && <button type="button" disabled={!!busy} onClick={()=>void output("ask")}>转为疑问</button>}
-              <button type="button" title="插入消息 (Ctrl+Enter)" className="mc-cap-primary" disabled={!!busy} onClick={()=>void output("insert")}>插入消息</button>
+              <button type="button" title="插入消息 (Ctrl+Enter)" className="mc-cap-primary" disabled={!!busy} onClick={()=>void output("insert")}>{insertLabel}</button>
             </footer>
           </div>}
         </dialog>

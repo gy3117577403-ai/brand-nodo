@@ -1,6 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {CheckCircle2, ChevronRight, CircleHelp, Clock3, Scan, X} from "lucide-react";
 import {Attachment,Icon} from "./message-panels";
+import {EngineeringCard,EngineeringReview,changeStatus,useApplying} from "./message-engineering";
 import {Composer, Thread, type ComposerProps, type ThreadProps} from "./message-thread";
 import {isPicture,PendingFiles,useScreenshot} from "./message-tools";
 import {draft,encode,preview,type Draft,type Post,type QuestionForm,matchesLine, type OrderCard, type OrderTarget, type Product, type ProductLine,
@@ -20,7 +21,7 @@ const status={sales:"待销售确认",review:"待技术复核",resolved:"已解�
 const actions={question:"提交疑问",answerQuestion:"提交回复",resolveQuestion:"确认解决",reopenQuestion:"再次提问"};
 type Action=keyof typeof actions;
 type Proposal={post?:Post; unsent?:Draft; key:string};
-type View={pick?:Proposal;ask?:boolean;question?:string;list?:boolean;crop?:OrderTarget};
+type View={pick?:Proposal;ask?:boolean;question?:string;list?:boolean;crop?:OrderTarget;change?:string};
 type Props={
   card:OrderCard; entry?:OrderTarget; thread:ThreadProps; composer:ComposerProps;
   questionDraft:(p:Product)=>Draft|undefined;
@@ -77,7 +78,7 @@ function newQuestion(line:ProductLine,proposal?:Proposal,entry?:OrderTarget):Dra
   const origin=unsent?.nonce&&proposal?{key:proposal.key,nonce:unsent.nonce}:undefined;
   return {...draft(),text,files:unsent?.files.filter(isPicture)||[],form:{
     kind:entry?.region?"drawing":"config",region:entry?.region,source,origin,pause:false,
-    current:relevant?lock:"",expected:relevant&&codes.length===1?codes[0]:""
+    current:entry?.prefill?.slice(0,200)||(relevant?lock:""),expected:relevant&&codes.length===1?codes[0]:""
   }};
 }
 
@@ -197,14 +198,18 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
   const inline=!!entry?.host;
   const issue=card.questions.find(q=>q.id===view.question);
   const todo=card.questions.filter(q=>q.status!=="resolved");
+  const review=card.changes?.find(change=>change.id===view.change);
+  useApplying(thread.me,thread.room.id,card,composer.offline||!thread.visible);
+  const changes=card.changes?.filter(change=>change.state==="pending")||[];
   const line=card.lines.find(row=>context&&matchesLine(row,context));
-  const chosen=issue?card.lines.find(row=>matchesLine(row,issue)):line;
+  const chosen=review||issue?card.lines.find(row=>matchesLine(row,review||issue)):line;
   const canAsk=!!line?.ask||(!context&&card.lines.some(row=>row.ask));
   const regions=view.crop?.line===line?.line&&view.crop?.task===line?.task?view.crop:undefined;
   const editing=issue||view.ask&&chosen?.ask;
   const slot=(row:Product)=>card.lines.findIndex(p=>matchesLine(p,row));
   useEffect(()=>{
-    if(entry?.question)setView({question:entry.question});
+    if(entry?.change)setView({change:entry.change});
+    else if(entry?.question)setView({question:entry.question});
     else if(entry?.ask)setView({ask:true,crop:entry});
     else setView({});
   },[entry,thread.focus]);
@@ -252,7 +257,7 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
     if(options.length>1)setView({pick:proposal});
     else begin(options[0],proposal);
   }
-  const canTransfer=(p:Post)=>!p.context?.question&&!card.questions.some(q=>q.sourcePost===p.seq)
+  const canTransfer=(p:Post)=>!p.context?.question&&!p.context?.change&&!card.questions.some(q=>q.sourcePost===p.seq)
     &&card.lines.some(row=>row.ask&&(!p.context||matchesLine(row,p.context)));
   function jump(product:Product,region?:Region,question?:string){
     if(!region)return;
@@ -261,7 +266,7 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
       ref:card.ref,task:product.task,line:product.line,region,question
     }}));
   }
-  const changing=!!view.list||!!editing||!!view.pick;
+  const changing=!!view.list||!!editing||!!view.pick||!!review;
   useEffect(()=>{
     if(!changing)return;
     const back=(e:KeyboardEvent)=>{
@@ -279,8 +284,8 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
         <option value={-1}>全部产品</option>
         {card.lines.map((row,i)=><option value={i} key={i}>{row.line+1} · {row.name}</option>)}
       </select>
-      {todo.length>0&&<button type="button" className="mc-open-questions" disabled={submitting} aria-pressed={!!view.list}
-        onClick={()=>setView(view.list?{}:{list:true})}><Clock3/>待处理 {todo.length} 项</button>}
+      {todo.length+changes.length>0&&<button type="button" className="mc-open-questions" disabled={submitting} aria-pressed={!!view.list}
+        onClick={()=>setView(view.list?{}:{list:true})}><Clock3/>待处理 {todo.length+changes.length} 项</button>}
       {canAsk&&<button type="button" className="mc-link" title="发起疑问 (Alt+Q)" disabled={submitting||composer.busy} aria-pressed={!!view.ask}
         onClick={()=>ask(composer.value)}><CircleHelp/>{line&&questionDraft(line)&&!editing?"继续疑问":"发起疑问"}</button>}
     </div>
@@ -298,6 +303,10 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
       })}
       {warning&&line&&questionDraft(line)&&<button type="button" onClick={()=>{setWarning("");setView({ask:true})}}>继续原草稿<ChevronRight/></button>}
     </div>:view.list?<div className="mc-scroll mc-question-list">
+      {changes.map(item=><button type="button" key={item.id} onClick={()=>setView({change:item.id})}>
+        <span><b>{card.lines[slot(item)]?.name} · 工程变更</b><small>{item.summary}</small></span>
+        <span>{changeStatus(item)}</span><ChevronRight/>
+      </button>)}
       {todo.map(q=>{
         const row=card.lines[slot(q)];
         return <button type="button" key={q.id} onClick={()=>setView({question:q.id})}>
@@ -305,8 +314,12 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
           <span data-state={q.status}>{status[q.status]}</span><ChevronRight/>
         </button>;
       })}
-      {!todo.length&&<p className="mc-quiet">暂无待处理疑问</p>}
-    </div>:editing&&chosen?<Editor key={issue?.id||("new"+slot(chosen))} card={card} line={chosen} item={issue}
+      {!todo.length&&!changes.length&&<p className="mc-quiet">暂无待处理事项</p>}
+    </div>:review&&chosen?<EngineeringReview key={review.id} card={card} item={review} line={chosen}
+      me={thread.me} busyChange={setSubmitting} offline={composer.offline} timer={<Timer text="提交中"/>}
+      showQuestion={question=>setView({question})} close={()=>setView({})}
+      drawing={()=>jump(chosen,{fileId:chosen.fileId!,page:1,rotation:0,x:0,y:0,w:1,h:1})}/>
+    :editing&&chosen?<Editor key={issue?.id||("new"+slot(chosen))} card={card} line={chosen} item={issue}
       me={thread.me} busyChange={setSubmitting} stored={issue?undefined:questionDraft(chosen)}
       save={(d,sent)=>saveQuestion(chosen,d,sent)}
       inline={inline&&entry?.task===chosen.task} offline={composer.offline} entry={regions} close={()=>setView({})}
@@ -320,6 +333,9 @@ export function OrderThread({card,entry,thread,composer,context,select,dismiss,q
         if(!post.context)return null;
         const row=card.lines[slot(post.context)];
         if(!row)return null;
+        const change=card.changes?.find(item=>item.id===post.context?.change);
+        if(change)return <EngineeringCard item={change} line={row} first={post.seq===change.seq}
+          open={()=>setView({change:change.id})}/>;
         const q=card.questions.find(it=>it.id===post.context?.question);
         if(!q)return !context&&!post.share&&<button type="button" className="mc-product-tag" onClick={()=>filter(row)}>{row.name}<ChevronRight/></button>;
         const first=post.context.event==="question"||post.seq===q.seq;

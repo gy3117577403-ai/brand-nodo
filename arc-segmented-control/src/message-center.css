@@ -373,6 +373,11 @@
 .mc-order-card>.mc-link {justify-content:flex-end;padding:6px 0;white-space:nowrap;max-width:100%}
 .mc-order-card>.mc-link small {overflow:hidden;text-overflow:ellipsis;flex:1}
 .mc-order-card .mc-facts+.mc-link {border-top:1px solid var(--line)}
+.mc-facts .mc-change-summary {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mc-change-lines {display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.mc-change-lines>div+div {border-top:1px solid var(--line);padding-top:6px}
+.mc-change-links,.mc-change-impacts {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mc-change-links .mc-link {padding:4px 0;text-decoration:none}
 .mc-message:has(.mc-order-card) {width:min(355px,76%)}
 .mc-bubble:has(.mc-order-card) {width:100%}
 .mc-facts {display:grid;grid-template-columns:minmax(0,1fr);gap:4px;overflow-wrap:anywhere;font-size:13px;text-align:left}
