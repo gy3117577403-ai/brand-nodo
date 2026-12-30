@@ -3,7 +3,7 @@ import { initialView, type Options, type createStage } from "./sales-model-stage
 
 export type Viewer=ReturnType<typeof createStage>;
 const seconds=[4,3,4,5,6,4];
-const captions=["整柜外观","外形尺寸","开启柜门","内部结构","装配分层","整柜复原"];
+export const captions=["整柜外观","外形尺寸","开启柜门","内部结构","装配分层","整柜复原"];
 type Step={ index:number; playing:boolean };
 type Update=Dispatch<SetStateAction<Options>>;
 

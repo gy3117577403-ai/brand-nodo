@@ -1,0 +1,88 @@
+.ss-window.so-panel { width:min(946px,calc(100vw - 26px)); max-height:calc(100dvh - 24px); }
+.so-panel .ss-bar { padding-block:11px; border:0; }
+.so-panel small { color:#55717e; font-size:11.5px; line-height:1.55; font-weight:400; }
+.so-tabs {
+  display:flex; gap:6px; align-items:center; padding:0 18px 11px;
+  border-bottom:1px solid var(--sp-edge); overflow:auto; flex:none; scrollbar-width:thin;
+}
+#sales-record .so-panel .so-tabs button { font-size:13px; padding:7px 13px; border-radius:18px; }
+#sales-record .so-panel .so-tabs button[aria-pressed=true] {
+  background:linear-gradient(#f0fbfc,#e0f1f4); color:#005c68; font-weight:600;
+  border-color:#c2dfe5; box-shadow:inset 0 1px white,0 2px 6px #073b490b;
+}
+.so-content { display:grid; grid-template-columns:minmax(0,1fr) 280px; grid-template-rows:minmax(0,1fr); height:clamp(370px,61dvh,565px); min-height:0; }
+.so-demo { display:flex; flex-direction:column; padding:18px; min-width:0; overflow:auto; animation:ss-in .22s ease-out; }
+.so-proof {
+  min-height:160px; position:relative; display:grid; place-items:center; flex:1; overflow:hidden;
+  grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr);
+  border:1px solid var(--sp-edge); background:radial-gradient(ellipse at top,#fbfefe,#e5f0f3); border-radius:14px;
+}
+.so-proof :is(canvas,video,img) { display:block; width:100%; height:100%; min-height:0; min-width:0; object-fit:contain; animation:sp-fade .23s ease-out; }
+.so-proof canvas[hidden] { display:none; }
+.so-proof[data-book=true] { padding:12px; background:#e8f0f3; }
+.so-proof[data-book=true] :is(canvas,img) { filter:drop-shadow(0 3px 5px #0b39451f); }
+#sales-record .so-panel .so-play {
+  position:absolute; bottom:16px; padding:8px 16px; background:#ffffffed; color:#0a5c64; border-radius:22px;
+  box-shadow:0 5px 22px #1b4e5b26; border:1px solid #d8eaed; backdrop-filter:blur(9px);
+}
+#sales-record .so-panel .so-play:hover { background:#086973; color:white; }
+.so-running,.so-paging,.so-detail,.so-wechat,.so-file,.so-send-head { display:flex; align-items:center; gap:8px; }
+.so-running { color:var(--sp-accent); font-size:13px; }
+.so-detail { margin:14px 1px 0; justify-content:space-between; font:12px var(--sp-numbers); color:var(--sp-muted); }
+.so-detail b { font-weight:550; color:var(--sp-text); }
+#sales-record .so-detail b button { vertical-align:middle; min-height:19px; padding:1px 4px; }
+#sales-record .so-detail b button svg { width:13px; height:13px; }
+.so-paging { margin-top:10px; justify-content:center; gap:2px; flex-wrap:wrap; }
+#sales-record .so-paging button { font-size:12px; padding:5px 8px; }
+.so-settings.ss-options { padding:18px; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; gap:17px; }
+.so-settings h4 { margin:0 0 7px; display:flex; align-items:center; justify-content:space-between; }
+.so-settings section>strong,.so-send strong { font-size:13px; color:#173848; font-weight:600; }
+.so-settings section>small,.so-file small { display:block; margin-top:3px; font-family:var(--sp-numbers); }
+.so-aspect { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:6px; }
+.so-chips { display:flex; flex-wrap:wrap; gap:5px; }
+#sales-record .so-settings .so-chips button { border:1px solid #d5e6eb; background:white; padding:4px 8px; font-size:12px; min-height:27px; gap:3px; }
+#sales-record .so-settings .so-chips button[aria-pressed=true] { background:#e2f2f4; color:#075f6b; border-color:#bddde3; }
+#sales-record .so-chips button svg { width:12px; }
+.so-panel .so-settings .sp-switches { grid-template-columns:minmax(0,1fr); }
+.so-inputs { padding:0 5px 8px; animation:ss-in .19s ease; }
+.so-inputs label { display:flex; align-items:center; gap:6px; margin-top:9px; font-size:12px; }
+#sales-record .so-settings .so-inputs input[type=checkbox] { width:14px; min-height:0; height:14px; padding:0; margin:0; accent-color:var(--sp-accent); }
+.so-send { margin:auto 4px; display:flex; flex-direction:column; gap:8px; flex:1; }
+.so-send-head { justify-content:space-between; margin:0 0 4px; }
+.so-send-head h3 { margin:1px 0; font-size:19px; font-weight:600; }
+.so-file { border:1px solid #d6e7eb; border-radius:13px; background:linear-gradient(108deg,#f0f7f9,#fcfdfd); padding:10px 13px; gap:13px; }
+.so-file i { display:grid; place-items:center; width:36px; height:39px; color:#10717a; background:white; border-radius:9px; box-shadow:0 2px 5px #10374410; }
+.so-file i svg { width:19px; stroke-width:1.5; }
+#sales-record .so-send button { color:#086474; font-size:12px; padding:5px 8px; min-height:30px; }
+#sales-record .so-send .so-file button { margin-left:auto; background:white; border-color:#cfe3e9; }
+#sales-record .so-send .so-file button:enabled:hover { color:white; background:#0a6f79; }
+.so-wechat { justify-content:space-between; }
+.so-wechat strong { margin-right:auto; }
+#sales-record .so-send textarea {
+  flex:1; width:100%; min-height:115px; border:1px solid #c6dee5; border-radius:12px; resize:none;
+  background:#fbfdfd; padding:12px 14px; color:#243e4d; font-size:13px; line-height:1.8; transition:box-shadow .16s;
+}
+#sales-record .so-send textarea:focus,#sales-record .so-inputs input:focus { outline:none; border-color:#438d95; box-shadow:0 0 0 3px #0b737d13; }
+.so-meter { height:3px; flex:none; background:#e8f2f4; }
+.so-meter>div { height:100%; background:linear-gradient(90deg,#087682,#45b6b3); transition:width .2s ease-out; }
+.so-panel .ss-foot { flex-wrap:wrap; gap:8px; padding-block:12px; }
+.so-panel .ss-foot p { min-width:118px; }
+@media(max-width:790px) {
+  .so-content { display:block; overflow:auto; overscroll-behavior:contain; }
+  .so-demo { padding:11px; }
+  .so-proof { flex:none; height:clamp(210px,40dvh,360px); }
+  .so-settings.ss-options { overflow:visible; }
+  .so-send { margin:0; }
+  .so-tabs { padding-inline:8px; gap:1px; }
+  #sales-record .so-panel .so-tabs button { padding:6px; font-size:12px; gap:3px; }
+  .so-panel .ss-foot p { flex-basis:100%; }
+  #sales-record .so-panel .ss-foot button { padding:6px 9px; font-size:12px; }
+}
+@media(max-width:480px) {
+  #sales-record .so-panel .so-tabs svg,.so-file i { display:none; }
+  #sales-record .so-paging button { padding:4px 3px; font-size:11px; }
+  .so-panel .ss-foot { padding:8px; gap:3px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .so-demo,.so-proof :is(canvas,img,video),.so-inputs,.so-meter>div { animation:none; transition:none; }
+}

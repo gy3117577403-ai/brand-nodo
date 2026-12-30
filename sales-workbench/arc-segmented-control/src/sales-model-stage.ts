@@ -5,6 +5,7 @@ import { advance, closed, goalPose, samePose, type Pose } from "./lock-motion";
 import { inspect, type Part, type Surface } from "./sales-inspection";
 import type { SalesModel } from "./sales-scene";
 import type { Snapshot } from "./sales-images";
+import { createShowcase } from "./sales-showcase";
 
 export type Direction = "home" | "front" | "side" | "top";
 export type Options = {
@@ -360,6 +361,12 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scale
       draw();
     },
     details, capture,
+    showcase() {
+      if(disposed || !active) throw new Error("请重新打开三维预览。");
+      parts.style(Infinity,0);
+      try { return createShowcase(model); }
+      finally { parts.style(Infinity,see,hover,focus);draw(); }
+    },
     unfocus() { isolate(); },
     dispose() {
       disposed = true;

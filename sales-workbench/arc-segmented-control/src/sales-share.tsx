@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Clipboard, Download, Image as ImageIcon, LoaderCircle, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Clipboard, Download, Image as ImageIcon, LoaderCircle } from "lucide-react";
 import { backgrounds, bundle, deliver, rasterize, resolutions, shots, type Settings, type Shot, type Snapshot } from "./sales-images";
 import type { SalesModel } from "./sales-scene";
 import "./sales-share.css";
 
-type Props = { model: SalesModel; capture: Snapshot; close: () => void };
+type Props = { model: SalesModel; capture: Snapshot; packageButton: import("react").ReactNode };
 const views=Object.keys(shots) as Shot[];
 const backdrop=Object.keys(backgrounds) as Settings["paper"][];
 const defaults:Settings={size:2560,paper:"glacier",title:true,brand:true,dimensions:false,contact:""};
@@ -13,8 +13,7 @@ type Result = { options:Settings; view:Shot; blob:Blob; url:string };
 
 // The panel lives inside the model's fullscreen tree. Only user-selected PNGs leave
 // memory, and only through a clipboard action or a local download.
-export function SalesShare({model,capture,close}:Props) {
-  const dialog=useRef<HTMLDialogElement>(null);
+export function ImagePane({model,capture,packageButton}:Props) {
   const photo=useRef<HTMLImageElement>(null);
   const alive=useRef(true);
   const [opts,set]=useState(defaults);
@@ -26,12 +25,7 @@ export function SalesShare({model,capture,close}:Props) {
   const [phone,toggle]=useState(false);
   const [attempt,retry]=useState(0);
   const entry=image?.options===opts && image.view===view ? image : undefined;
-  useLayoutEffect(()=>{
-    const modal=dialog.current!;
-    alive.current=true;
-    modal.showModal();
-    return ()=>{alive.current=false;modal.close();};
-  },[]);
+  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
   useEffect(()=>{
     let ended=false, url="";
     say("");
@@ -105,20 +99,9 @@ export function SalesShare({model,capture,close}:Props) {
     } catch(e) {if(alive.current)say(e instanceof Error?e.message:"导出失败，请降低清晰度后重试。");}
     finally {if(alive.current)wait(false);}
   }
-  const titleId="sales-share-title";
   const hint=message || (model.missing.length ? "有 "+model.missing.length+" 项未完整展示，图片已注明，请核对后再转发。" :
     "仅生成产品图片，不含报价、客户资料或图纸批注。");
-  return <dialog ref={dialog} className="ss-window sp-ui" aria-labelledby={titleId}
-    onCancel={e=>{e.preventDefault();close();}} onClick={e=>{
-      if(e.target===dialog.current) {
-        const r=dialog.current!.getBoundingClientRect();
-        if(e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) close();
-      }
-    }}>
-    <div className="ss-bar">
-      <strong id={titleId}>分享给客户</strong><small>{model.spec.model} · PNG</small>
-      <button aria-label="关闭图片分享" onClick={close}><X/></button>
-    </div>
+  return <>
     <div className="ss-main">
       <div className="ss-gallery">
         <div className="ss-frame" data-bg={opts.paper}>
@@ -165,6 +148,7 @@ export function SalesShare({model,capture,close}:Props) {
       <p role="status" data-notice={!!message || !!model.missing.length}><ImageIcon/>{hint}</p>
       <button onClick={copy} disabled={busy || !entry} title="复制当前预览的单张图片"><Clipboard/>复制图片</button>
       <button onClick={download} data-primary disabled={!selected.length || busy || !entry}><Download/>下载所选{selected.length?" · "+selected.length:""}</button>
+      {packageButton}
     </div>
-  </dialog>;
+  </>;
 }

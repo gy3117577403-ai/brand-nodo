@@ -12,11 +12,11 @@ import type { Surface } from "./sales-inspection";
 import { createStage, initialView, type Direction, type Options } from "./sales-model-stage";
 import { useTour, type Viewer } from "./sales-tour";
 import "./sales-preview.css";
-import { SalesShare } from "./sales-share";
+import { SalesShare, ExportStatus } from "./sales-output";
 
 type Layout = "inline" | "compare" | "show";
 type Props = {
-  quote: string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
+  quote: string; customer:string; seller:string; actor:string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
   drawing: boolean; configure: () => void; children: ReactNode;
 };
 const sizes = (f: Specs) => [f.width, f.height, f.depth].join(" × ") + " mm";
@@ -112,7 +112,7 @@ function useController(props: Props, pool: ScenePool) {
     set(old => ({...old, spin:false, still:false, detail:undefined,...next}));
   }
   const configure = () => { setLayout("inline"); props.configure(); };
-  return { line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
+  return { quote, customer:props.customer, seller:props.seller, actor:props.actor, line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
     options, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
     sharing, openShare, closeShare:()=>share(undefined), retry: () => retry(n => n + 1) };
 }
@@ -211,7 +211,7 @@ function DisplaySettings({compact = false}: {compact?: boolean}) {
 }
 
 export function SalesPreviewPanel() {
-  const { fields, line, model, drawing, viewer, openShare } = usePreview();
+  const { fields, line, model, drawing, viewer, openShare, actor, quote } = usePreview();
   if (!model) return <div className="sp-ui"><PreviewNotice/></div>;
   const hand = model.spec.model === "AE-202" ? "双开门" : model.spec.hinge === "left" ? "左单门" : "右单门";
   const material = cabinetCategory(fields) === "stainless" ? fields.cabinetGrade || fields.material || "不锈钢板" :
@@ -225,7 +225,7 @@ export function SalesPreviewPanel() {
     <div className="sp-actions-block">
       <ShowActions/>
       <button className="sp-share-button" onClick={openShare} disabled={!viewer} aria-haspopup="dialog">
-        <Share2/>分享给客户
+        <Share2/><ExportStatus actor={actor} quote={quote} line={line.key}/>
       </button>
     </div>
     {!drawing && <p className="sp-tip">上传图纸后可并排核对原图。</p>}
@@ -365,7 +365,7 @@ function Divider({ ratio, resize }: { ratio: number; resize: (v: number) => void
 }
 
 export function SalesCanvas({ children }: {children: ReactNode}) {
-  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare } = usePreview();
+  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller } = usePreview();
   const [host] = useState(() => document.createElement("div"));
   const pane = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -430,7 +430,8 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
               {presenting && <button ref={close} onClick={back} aria-label="退出客户演示"><X/>退出</button>}
             </div>
             <ModelTools/>
-            {sharing && sharing===viewer && <SalesShare model={model!} capture={viewer.capture} close={closeShare}/>}
+            {sharing && sharing===viewer && <SalesShare model={model!} capture={viewer.capture} close={closeShare}
+              source={{quote,line:line.key,actor,customer,seller,fields,studio:viewer.showcase}}/>}
             {presenting && <p className="sp-caption">{model!.missing.length ? "部分附件未展示 · 以确认图纸为准" : "效果示意 · 以确认图纸为准"}</p>}
             {!wide && <button className="sp-back" onClick={configure}><ChevronLeft/>返回选型</button>}
           </>}

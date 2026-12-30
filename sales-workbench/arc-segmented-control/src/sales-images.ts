@@ -13,7 +13,7 @@ export type Settings = {
 };
 export type Snapshot = (shot:Shot, size:number, options:Settings) => HTMLCanvasElement;
 let mark:Promise<HTMLImageElement> | undefined;
-function loadLogo() {
+export function loadLogo() {
   if (!mark) {
     const image=new Image();
     image.src=companyMark;

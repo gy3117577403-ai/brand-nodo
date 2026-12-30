@@ -94,7 +94,7 @@ function layout(spec: ReturnType<typeof planAssembly>["spec"], roots: Map<T.Obje
 
 // Geometry, hinge axes, machining and fixtures come from the engineering assembly.
 // Only the transforms used to present the finished groups belong to this viewer.
-function assemble(packet: Assembly) {
+function assemble(packet: Assembly & {signature:string}) {
   const { sheet, cabinet, keys, meshes } = packet;
   const assets = Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, meshes[key]]));
   const records = sheet.rows.filter(row => !row.depth).map(row => ({
@@ -187,7 +187,10 @@ function assemble(packet: Assembly) {
   if (sheet.hingePlan) isolateJoint(base, doors, joints, undefined, undefined, linked, false);
   base.updateMatrixWorld(true);
   const spreadGroups = layout(spec, roots);
+  let position = closed, expansion = 0;
   function apply(pose: Pose, spread: number) {
+    position = pose;
+    expansion = spread;
     if (doors.left) doors.left.parent!.rotation.z = -T.MathUtils.degToRad(pose.left);
     if (doors.right) doors.right.parent!.rotation.z = T.MathUtils.degToRad(pose.right);
     for (const { node, mount } of pieces) drive(node, mount, spec, pose.release, defaultMotion);
@@ -198,7 +201,28 @@ function assemble(packet: Assembly) {
   }
   apply(closed, 0);
   const bounds = new T.Box3().setFromObject(base);
-  return { base, spec, roots, bounds, apply, revision: packet.revision, missing: [...missing], dispose: () => disposeTree(base) };
+  // An export can outlive its tab. Lease the installed geometry, including the door
+  // rig, and put every transform back synchronously before yielding to the UI.
+  let readers = 0, retired = false;
+  function retain() {
+    if (retired) throw new Error("选型已切换，请重新打开分享。");
+    readers++;
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      if (!--readers && retired) disposeTree(base);
+    };
+  }
+  function sample<T>(pose:Pose, level:number, render:()=>T) {
+    const saved=position, spread=expansion;
+    try { apply(pose, level); base.updateMatrixWorld(true); return render(); }
+    finally { apply(saved,spread); base.updateMatrixWorld(true); }
+  }
+  return {base,spec,roots,bounds,apply,sample,retain,signature:packet.signature,
+    held:()=>readers>0, revision:packet.revision,missing:[...missing],
+    dispose() { if (!retired && !readers) disposeTree(base); retired=true; }};
+
 }
 
 // Scoped to one mounted quotation. Keep live geometry, never write engineering files to browser storage.
@@ -234,7 +258,7 @@ export class ScenePool {
       if (!model) {
         if (!packet.sheet || !packet.keys || !packet.meshes || !packet.signature)
           throw new Error("未收到完整三维资料，请重试。");
-        model = assemble(packet as Assembly);
+        model = assemble(packet as Assembly & {signature:string});
       }
       this.models.delete(packet.signature);
       this.models.set(packet.signature, model);
@@ -242,7 +266,7 @@ export class ScenePool {
       if (this.bindings.size > 64) this.bindings.delete(this.bindings.keys().next().value!);
       for (const [id, previous] of this.models) {
         if (this.models.size <= 12) break;
-        if (previous === this.visible || previous === model) continue;
+        if (previous === this.visible || previous === model || previous.held()) continue;
         for (const [key, value] of this.bindings) if (id === value) this.bindings.delete(key);
         previous.dispose();
         this.models.delete(id);
