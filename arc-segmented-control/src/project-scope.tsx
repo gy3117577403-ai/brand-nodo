@@ -8,6 +8,7 @@ import "./arc/foundation.css";
 import "./arc/option-list.css";
 import "./arc/workbench-segments.css";
 import "./project-scope.css";
+import "./drawing-threads.css";
 import { mountNativeWorkbenchTables } from "./native-workbench-tables";
 
 mountNativeWorkbenchTables();
@@ -30,6 +31,7 @@ export {
   appendQuoteProduct, openSelection, saveQuoteOutput, checkQuoteDraftDeletion, deletedQuoteDrafts, deleteQuoteDraft,
   draftDrawingHistory, draftQuoteDrawings, replaceDraftDrawing, selectionQuotes, selectionFileUrl, uploadDraftQuoteDrawing,
 } from "./selection-api";
+export { mountDrawingThreads } from "./drawing-threads";
 export { attachDraftImageNavigation } from "./drawing-navigation";
 export { mountDraftDrawingPreview } from "./draft-drawing-preview";
 export { mountQuoteDetailTabs } from "./quote-detail-tabs";

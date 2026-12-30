@@ -9,6 +9,7 @@ import type { WorkspaceToolsOptions } from "./workspace-header";
 import "./arc/foundation.css";
 import "./arc/option-list.css";
 import "./project-scope.css";
+import "./drawing-threads.css";
 import { mountNativeWorkbenchTables } from "./native-workbench-tables";
 
 mountNativeWorkbenchTables();
@@ -36,6 +37,7 @@ export { quoteCostRows } from "./quote-project-cost";
 export { mountQuoteSelection } from "./quote-selection";
 export { attachDraftImageNavigation } from "./drawing-navigation";
 export { mountDraftDrawingPreview } from "./selection-drawing";
+export { mountDrawingThreads } from "./drawing-threads";
 export { mountQuoteFlow, restoreQuoteSimulation } from "./quote-flow";
 export { cabinetSpecification, discountLabel } from "./quote-presentation";
 export { mountQuoteDetailTabs } from "./quote-detail-tabs";

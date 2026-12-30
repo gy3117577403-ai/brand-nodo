@@ -2680,13 +2680,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         {checkingData ? right : compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
           <div className="sel-product-workspace" data-fixed-drawing>
             <ResizablePanels label="调整产品、图纸与选型栏宽度">
-              <ResizablePanel id="products" label="产品" defaultSize={16} minSize={200} maxSize={320}>
+              <ResizablePanel id="products" label="产品" defaultSize={13} minSize={192} maxSize={248}
+                collapsible defaultCollapsed={!!line.files.length && window.innerWidth < 1530}>
                 {productRail}
               </ResizablePanel>
-              <ResizablePanel id="original" label="核对原图" defaultSize={54} minSize={330}>
+              <ResizablePanel id="original" label="核对原图" defaultSize={64} minSize={330}>
                 {viewer}
               </ResizablePanel>
-              <ResizablePanel id="specification" label="逐项选型" defaultSize={30} minSize={350}>
+              <ResizablePanel id="specification" label="逐项选型" defaultSize={21} minSize={276} collapsible>
                 {right}
               </ResizablePanel>
             </ResizablePanels>

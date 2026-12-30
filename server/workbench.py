@@ -49,6 +49,7 @@ import staff_business
 import messages
 import releases
 import order_work
+import drawing_threads
 import engineering_orders
 import fulfillment
 import engineering_projects
@@ -4104,9 +4105,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_order_work(self, route, origin):
         need(self.principal and self.role in {"sales", "admin", "engineering"}, "请登录订单工作区。", 403)
+        args = parse_qs(route.query)
+        notes = "drawingNotes" in args
         with closing(self.connect_workspace()) as db, db:
             if self.command != "GET":
-                data = self.workspace_post(origin, limit=16 * 1024 * 1024)
+                data = self.workspace_post(origin, limit=16_384 if notes else 16 * 1024 * 1024)
                 db.execute("BEGIN IMMEDIATE")
             else:
                 db.execute("BEGIN")
@@ -4114,8 +4117,9 @@ class Handler(BaseHTTPRequestHandler):
             need(employee == getattr(self, "bound_employee", None), "身份已变化，请刷新。", 403)
             if employee is not None:
                 db.staff_policy = staff_business.read_policy(self.server.db_path, db, self.principal, employee, COMPANY)
-            if self.command == "GET":
-                args = parse_qs(route.query)
+            if notes:
+                result = drawing_threads.serve(db, COMPANY, self.principal, args, data if self.command == "POST" else None)
+            elif self.command == "GET":
                 if "file" in args or "engineeringProject" in args:
                     if "engineeringProject" in args:
                         name, content, mime = engineering_orders.artifact(db, COMPANY, self.principal, args)
@@ -4146,7 +4150,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 result = order_work.act(db, COMPANY, self.principal, data)
             recipients = getattr(db, "order_message_members", ())
-        if self.command == "POST" and data.get("action") in {"take", "decideEngineering"} and hasattr(self.server, "order_models"):
+        if not notes and self.command == "POST" and data.get("action") in {"take", "decideEngineering"} and hasattr(self.server, "order_models"):
             self.server.order_models()
         # Wake current conversations only after both the order event and its message commit.
         hub = getattr(self.server, "message_changes", None)

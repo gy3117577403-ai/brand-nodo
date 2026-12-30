@@ -330,6 +330,81 @@ class OrderWorkTest(unittest.TestCase):
         row, = work.inbox(self.db, wb.COMPANY, self.tech_lead)["items"]
         return row["task"]["id"], row["lines"][0]["fileId"]
 
+    def test_drawing_threads_follow_only_the_approved_file_and_survive_close(self):
+        import drawing_threads
+
+        original = json.loads(self.case().approved)["lines"][0]["fileId"]
+        content, = self.db.execute("SELECT content FROM files WHERE id=?", (original,)).fetchone()
+
+        def notes(actor, file, payload=None):
+            args = dict(drawingNotes=[file], scope=["quote" if file == original else "order"])
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                return drawing_threads.serve(self.db, wb.COMPANY, actor, args, payload)
+
+        first = notes(self.seller, original)
+        body = dict(document=first["document"], nonce=str(uuid.uuid4()), op="create", text="请核对门锁。",
+                    color="#256ece", box=[.03, .4, .5, .81], page=1, name="伪造姓名")
+        for wrong in (dict(page=-1), dict(box=[0, .5, 2, 1]), dict(color="invalid"), dict(text=" ")):
+            with self.assertRaises(wb.Problem):
+                notes(self.seller, original, {**body, **wrong})
+        with self.assertRaises(wb.Problem):
+            notes(self.outside, original)
+        created = notes(self.seller, original, body)
+        self.assertEqual(created, notes(self.seller, original, body))
+        item, = created["items"]
+        self.assertEqual(item["name"], self.seller.name)
+        task, attached = self.drawing_handoff()
+        self.assertNotEqual(attached, original)
+        self.assertEqual(notes(self.tech_lead, attached)["items"], [item])
+        with self.assertRaises(wb.Problem):
+            notes(self.engineer, attached)
+        self.dispatch_technical(task)
+        pinned = notes(self.engineer, attached)
+        reply = dict(op="reply", document=pinned["document"], id=item["id"], text="按原图核对。", nonce=str(uuid.uuid4()))
+        with self.assertRaises(wb.Problem):
+            notes(self.engineer, attached, {**reply, "op": "remove", "version": 1})
+        notes(self.engineer, attached, reply)
+        notes(self.engineer, attached, reply)
+        seen, = notes(self.seller, original)["items"]
+        self.assertEqual([r["name"] for r in seen["replies"]], [self.engineer.name])
+        with self.assertRaises(wb.Problem):
+            notes(self.seller, attached, {**reply, "op": "remove", "version": 1})
+        with self.db:
+            self.db.execute("UPDATE quote_sales_orders SET snapshot=json_set(snapshot,'$.stage','closed') WHERE id=?", (self.number,))
+            self.db.execute("UPDATE order_work SET document=json_set(document,'$.tasks[0].state','done') WHERE number=?", (self.number,))
+        archive = work.inbox(self.db, wb.COMPANY, self.engineer)["supervising"][0]
+        self.assertTrue(archive["superviseOnly"])
+        self.assertTrue(archive["archived"])
+        for actor in (self.engineer, self.tech_lead, self.seller):
+            self.assertFalse(notes(actor, attached)["writable"])
+            self.assertEqual(notes(actor, attached)["items"], [seen])
+            self.assertEqual(work.download(self.db, wb.COMPANY, actor, attached)[1], content)
+        with self.assertRaises(wb.Problem):
+            notes(self.outside, attached)
+        with self.assertRaises(wb.Problem):
+            notes(self.engineer, attached, {**reply, "nonce": str(uuid.uuid4())})
+        self.assertEqual(self.db.execute("SELECT content FROM files WHERE id=?", (original,)).fetchone()[0], content)
+
+    def test_drawing_thread_keys_do_not_mix_orders_or_uploads_on_redispatch(self):
+        import drawing_threads
+        from types import SimpleNamespace
+
+        original = json.loads(self.case().approved)["lines"][0]["fileId"]
+        _, attached = self.drawing_handoff()
+        c = self.case()
+        other = SimpleNamespace(db=self.db, company=c.company, id=c.id + "-2")
+        again, upload, separate = [str(uuid.uuid4()) for _ in range(3)]
+        with self.db:
+            drawing_threads.handoff(c, original, again)
+            drawing_threads.handoff(c, str(uuid.uuid4()), upload)
+            drawing_threads.handoff(other, original, separate)
+        self.assertEqual(drawing_threads.pinned_copy(c, again), attached)
+        self.assertEqual(drawing_threads.pinned_copy(c, upload), upload)
+        self.assertEqual(drawing_threads.pinned_copy(other, separate), separate)
+        self.assertEqual(drawing_threads.scope(self.db, c.company, self.seller, "quote", original),
+                         ("q:" + original, False))
+
     def test_order_question_reply_review_and_history(self):
         from io import BytesIO
         from PIL import Image

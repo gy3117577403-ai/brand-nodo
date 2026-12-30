@@ -80,12 +80,29 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const compact = useSyncExternalStore(subscribeToWidth, () => window.matchMedia(narrowQuery).matches);
   const explicitChild = views[current]?.find(link => link.href === currentChildHref)?.href;
   const [desktopCollapsed, setDesktopCollapsed] = useState(readCollapsed);
+  const [reading, setReading] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
+  useEffect(() => {
+    const media=window.matchMedia("(max-width: 1640px)");
+    const measure=()=>{
+      const active=media.matches && !!document.querySelector("#sales-record .sel-viewer[data-has-drawing]");
+      setReading(active);
+      if (!active) setReaderOpen(false);
+    };
+    measure();
+    media.addEventListener("change",measure);
+    window.addEventListener("nodo:reading-drawing",measure);
+    return ()=>{
+      media.removeEventListener("change",measure);
+      window.removeEventListener("nodo:reading-drawing",measure);
+    };
+  },[]);
   const [narrowOpen, setNarrowOpen] = useState(false);
   const [expanded, setExpanded] = useState<string[]>(() => explicitChild ? [current] : []);
   const [searchOpen, setSearchOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const requestedFocus = useRef<string | null>(null);
-  const collapsed = compact ? !narrowOpen : desktopCollapsed;
+  const collapsed = compact ? !narrowOpen : reading ? !readerOpen : desktopCollapsed;
   const compactSheet = compact && narrowOpen;
   const previousLink = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -115,6 +132,8 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   function setCollapsed(next: boolean) {
     if (compact) {
       setNarrowOpen(!next);
+    } else if (reading) {
+      setReaderOpen(!next);
     } else {
       setDesktopCollapsed(next);
       try { localStorage.setItem(storageKey, String(next)); } catch {

@@ -300,13 +300,13 @@
       };
     }
     form.addEventListener("input", event => {
-      if (!formState || readOnly || event.target.closest("[data-order-chat-host]")) return;
+      if (!formState || readOnly || event.target.closest("[data-order-chat-host], .ow-sheet-threads")) return;
       formState.dirty = true;
       form.querySelector(".ow-unsaved").textContent = "尚未保存";
     });
     form.addEventListener("submit", e => {
       e.preventDefault();
-      if (!readOnly && !document.activeElement?.closest("[data-order-chat-host]")) sendForm(undefined,e.submitter);
+      if (!readOnly && !document.activeElement?.closest("[data-order-chat-host], .ow-sheet-threads")) sendForm(undefined,e.submitter);
     });
     const reviewDocs = form.querySelector("[data-review-documents]");
     if (reviewDocs) void api.reviewDocuments(order, reviewDocs);
@@ -1532,7 +1532,9 @@
           const order = {...item,work:{...item.work,designers:result.designers || []}};
           if (task.type==="handoff") handoffs.set(task.id,order);
           const question=task.questions?.find(q=>q.canReview && q.status==="review");
-          const tracking=!!item.superviseOnly;
+          // An archived drawing stays read-only in the viewer, but belongs to
+          // 办理记录 and must never raise the active 协同跟进 badge.
+          const tracking=!!item.superviseOnly && !item.archived;
           return {id:task.id, tracking,reviewQuestion:!!question,name:task.commitmentDue ? task.title : item.name, customer:item.customer, reference:item.id,
             searchText:item.lines.flatMap(line=>[line.name,line.specification,line.drawingVersion]).join(" "),
             status:categories[task.state], phase:question ? "销售已回复 · 待复核" : projectSummary(task), due:task.drawingDeadline || task.deadline || "",
@@ -1816,6 +1818,20 @@
     const cache = new Map(), button = key=>host.querySelector('[data-sheet="'+key+'"]');
     const controller = new AbortController();
     let view, render, timer, revision = 0, closed = false, drag, frame, selecting=false, startPoint;
+    const threadsHost=document.createElement("div");
+    threadsHost.className="ow-sheet-threads";
+    host.append(threadsHost);
+    const threads=window.WorkbenchArcScope?.mountDrawingThreads?.(threadsHost);
+    function showThreads() {
+      const v=view;
+      if (!v?.file.sourceLine || !v.sheet) {threadsHost.hidden=true;return;}
+      threadsHost.hidden=false;
+      threads?.render({scope:"order",file:v.file.id,page:v.page,angle:v.relativeAngle,sheet:v.sheet,viewport:area,
+        disabled:selecting,go(n){
+          if (v!==view || n<1 || n>v.count) return;
+          v.mark=null;v.page=n;v.zoom=1;resetPosition(v);void paint();
+        }});
+    }
     const marker=document.createElement("div");
     marker.className="ow-region";marker.setAttribute("aria-hidden","true");
     function highlight(region){
@@ -1830,6 +1846,7 @@
       if(!onCrop || (enabled && button("crop").hidden)) return;
       selecting=enabled;startPoint=null;drag=null;
       area.classList.toggle("ow-selecting",enabled);
+      showThreads();
       button("crop").setAttribute("aria-pressed",String(enabled));
       button("crop").title=enabled ? "拖动框选，Esc 取消" : "框选图纸";
       if(enabled) {highlight(null);area.focus({preventScroll:true});}
@@ -1905,6 +1922,9 @@
         status.hidden = true;
         stage.replaceChildren(canvas);
         v.rotation=rotation;
+        v.relativeAngle=(rotation-(page?.rotate || 0)+360)%360;
+        v.sheet=canvas;
+        showThreads();
         highlight(v.mark);
         if(v.center && v.mark){
           v.left=canvas.offsetLeft+(v.mark.x+v.mark.w/2)*w-area.clientWidth/2;
@@ -1922,6 +1942,7 @@
         cache.delete(v.file.id);
         void v.loading?.destroy(); v.image?.close();
         view=null;stage.replaceChildren(); bar.hidden=true;
+        threadsHost.hidden=true;
         status.hidden=false;status.textContent="图纸读取失败，可下载原图或";
         const retry=document.createElement("button");retry.type="button";retry.className="ow-link";
         retry.textContent="重试";retry.onclick=()=>show(v.file.id);status.append(retry);
@@ -1932,6 +1953,7 @@
     function show(id) {
       if (closed || (id && id===view?.file.id)) return;
       crop(false);remember();stop();view=null;stage.replaceChildren();bar.hidden=true;
+      threadsHost.hidden=true;
       const file = files.get(id);
       head.querySelector("b").textContent=file?.name || "客户图纸";
       head.querySelector("small").textContent=file ? file.revision || "V"+file.version : "";
@@ -2033,6 +2055,7 @@
       if (onCrop) button("crop").hidden=!enabled || !view;
     },destroy(){
       closed=true;stop();observer.disconnect();controller.abort();
+      threads?.dispose();
       for (const v of cache.values()) {void v.loading?.destroy();v.image?.close();}
       cache.clear();
     }};

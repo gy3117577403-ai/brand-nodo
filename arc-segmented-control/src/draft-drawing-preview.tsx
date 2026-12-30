@@ -73,6 +73,7 @@ export type DrawingEvidence = {
 );
 
 type PdfPreviewProps = {
+  sharedNotes?: typeof import("./drawing-threads").DrawingThreads;
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
   loadingIndicator?: React.ReactNode;
   views?: Map<string, PdfViewState>;
@@ -85,7 +86,7 @@ export function PdfDrawingPreview(props: PdfPreviewProps) {
   return <PdfSession {...props} key={props.file?.id + ":" + attempt} retry={() => setAttempt(n => n + 1)} />;
 }
 
-function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigger, retry, loadingIndicator }: PdfPreviewProps & { retry: () => void }) {
+function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigger, retry, loadingIndicator, sharedNotes: DrawingThreads }: PdfPreviewProps & { retry: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const pagesElement = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState<Loaded>();
@@ -307,6 +308,10 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
     <div ref={host} tabIndex={-1} className="sales-workspace-drawing-view draft-pdf-frame"
       data-placed={!!ready && placed===page} role={focus.focused ? "dialog" : undefined}
       aria-modal={focus.focused || undefined} aria-label={focus.focused ? "全屏阅图" : undefined}>
+      {DrawingThreads && scope && ready && file && activeView && frame.current && !error &&
+        <DrawingThreads scope="quote" file={file.id} sheet={activeView} viewport={frame.current}
+          page={page} angle={rotation} go={ready.views.go} disabled={takingRegion || !!evidence?.marking || !!notes.tool || !!openPanel}
+          navigation={{views:ready.views,percent,focus:focus.toggle,expanded:focus.focused}}/>}
       {ready && file && !error && !takingRegion && <DrawingTools host={host} file={file} page={page} count={ready.pdf.numPages}
         percent={percent} views={ready.views} notes={notes} focus={focus} busy={saving} marking={!!evidence?.marking}
         panelOpen={!!openPanel} panel={togglePanel} onSave={downloadCopy} onPrint={print} onReplace={onReplace} />}

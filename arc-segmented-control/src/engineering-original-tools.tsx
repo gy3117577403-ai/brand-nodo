@@ -5,6 +5,7 @@ import { ButtonGroup } from "./arc/button-group/button-group";
 import { FloatingDock, useFocusView } from "./drawing-tools";
 import { workspaceLogin } from "./preview-account-switch";
 import { canPreviewDrawing } from "./selection-drawing";
+import { DrawingThreads } from "./drawing-threads";
 import { capturePng, pageSize, readOriginal, renderRegion, wholePage, type DrawingRegion,
   type OriginalPage, type OriginalSource, type Rotation } from "./engineering-original-source";
 import "./engineering-original-tools.css";
@@ -328,6 +329,9 @@ function OriginalReview({ fileId, name, revision, url, active, split, onSplit, o
         {box && <div className="eng-original-box" style={{ left: offsetX + box.x * width, top: offsetY + box.y * height,
           width: box.width * width, height: box.height * height }}/>}
       </div>
+      {active && sheet && paper.current && stage.current && !error &&
+        <DrawingThreads scope="order" file={fileId} sheet={paper.current} viewport={stage.current}
+          page={page} angle={rotation} go={switchPage} disabled={!ready || capturing || mode!=="pan"}/>}
       {error || !preview ? <div className="eng-original-error" role="alert">
         <span>{error || "此格式请下载原件核对。"}</span>
         {preview && <button type="button" onClick={() => retry(attempt + 1)}>重新读取</button>}

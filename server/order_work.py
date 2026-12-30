@@ -15,6 +15,7 @@ import accounts
 import engineering_orders
 import engineering_inbox
 import customer_complaints
+import drawing_threads
 from customers import normalized
 import fulfillment
 from staff_access import Policy, Resource
@@ -23,7 +24,7 @@ import staff_business
 from quote_flow import ORDER_HEADER, ORDER_JOINS, ORDER_OWNER, ORDER_TEAM, current_time, required_text
 from workspace_common import Problem, encoded, need, string, uid
 
-SCHEMA = customer_complaints.SCHEMA + engineering_orders.SCHEMA + """
+SCHEMA = customer_complaints.SCHEMA + engineering_orders.SCHEMA + drawing_threads.SCHEMA + """
 CREATE TABLE IF NOT EXISTS order_work(
     company TEXT NOT NULL, number TEXT NOT NULL, document TEXT NOT NULL,
     PRIMARY KEY(company,number), FOREIGN KEY(company,number) REFERENCES quote_sales_orders(company,id)
@@ -954,6 +955,7 @@ def attach_original(c, task, source):
         mime = "application/octet-stream"
     file_id = str(uuid.uuid4())
     c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)", (c.company, c.id, file_id, name, mime, content))
+    drawing_threads.handoff(c, source["fileId"], file_id)
     c.data.setdefault("files", []).append({
         "id": file_id, "name": name, "category": "技术资料", "at": c.now, "by": "系统",
         "sourceLine": source["lineId"], "size": len(content), "version": 1,
@@ -1761,6 +1763,15 @@ def inbox(db, company, actor):
         review = c.local and c.phase == "technicalReview" and "approveDrawings" in fulfillment.actions(c)
         allowed_files = {f["id"] for f in fulfillment.production_files(c)} if review else set()
         for task in sales_tasks(c):
+            if (not c.active and c.source.get("stage") == "closed" and not c.source["cancelled"]
+                    and task["type"] == "handoff" and task["state"] == "done" and task.get("person")
+                    and (visible_task(c, task) or task.get("supervisor") == actor.id and technical_supervisor(c))):
+                originals = original_drawing_ids(c, task)
+                if originals:
+                    archive = dict(task, superviseOnly=True, files=originals, projects=[])
+                    supervising.append(dict(task_record(c, archive, include_customer=True),
+                                            superviseOnly=True, archived=True))
+                continue
             if factory_issue(task) or (not c.active and task["type"] != "issue"):
                 continue
             if review and task["type"] == "handoff" and task["state"] == "done":
@@ -1845,8 +1856,7 @@ def download(db, company, actor, file_id):
                     for record in c.data.get("cases", []))
     # A linked salesperson needs the handoff drawing to verify a question.
     # Do not open the rest of the order file store to a task-only login.
-    assigned_original = any(t["type"] == "handoff" and file_id in original_drawing_ids(c, t)
-                            and (can_answer_questions(c) or supervises_task(c, t)) for t in c.data.get("tasks", []))
+    assigned_original = drawing_threads.order_access(c, file_id)
     need(not c.source["cancelled"] and
          (verifying or c.sales and not getattr(db, "staff_policy", None) or
           assigned_original or

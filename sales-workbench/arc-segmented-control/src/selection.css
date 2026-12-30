@@ -86,14 +86,27 @@
 .sel-product-workspace[data-fixed-drawing] {
   block-size: clamp(490px, calc(100dvh - 224px), 1100px);
 }
+#sales-record .sel-workspace-with-products:has(.sel-viewer[data-has-drawing]) { padding-inline:10px; }
+.sel-product-workspace[data-fixed-drawing]:has(.sel-viewer[data-has-drawing]) {
+  block-size:max(390px,calc(100dvh - 105px));
+}
+.sel-viewer[data-has-drawing] {
+  border:1px solid #e2e6ea; border-radius:14px; overflow:hidden;
+  background:white; box-shadow:0 2px 8px #23445308;
+}
+.sel-viewer[data-has-drawing] .sel-filebar {
+  min-height:42px; padding:4px 9px; border-bottom:1px solid #e2e6e9;
+  font:550 12.5px var(--quote-serif,"Noto Serif SC",SimSun,serif);
+}
+.sel-viewer[data-has-drawing] .sel-filebar .sel-filename strong { font:500 12px "Segoe UI","Microsoft YaHei UI",sans-serif; }
 @media (max-width: 1000px) {
   .sel-viewer[data-has-drawing] {
-    block-size: calc(min(55dvh, 520px) + 50px);
+    block-size: max(385px,calc(100dvh - 204px));
   }
 }
 @media (max-width: 520px) {
   .sel-viewer[data-has-drawing] {
-    block-size: clamp(300px, 49dvh, 470px);
+    block-size: max(360px,calc(100dvh - 216px));
   }
 }
 .sel-form-pane {
@@ -207,7 +220,7 @@
   height: max-content;
   min-width: 100%;
   min-height: 100%;
-  padding: 20px;
+  padding: 8px;
   align-items: center;
   justify-content: center;
 }

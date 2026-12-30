@@ -184,6 +184,7 @@ export function managePageViews(pdf: PDFDocumentProxy, viewer: PDFViewer, bus: E
       void load(startPage);
     },
     remember, go, rotate, fitMode, reset, setDefault, zoomArea, doubleClick,
+    panTo(x:number, y:number) { position([x,y]); queueSave(); },
     preservePosition() {
       if (!initialized || !active) return;
       const last = snapshot();

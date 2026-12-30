@@ -26,6 +26,8 @@ import { TimedLoad } from "./quote-cost-progress";
 import { QuoteFolderImport, type FolderImportProps } from "./quote-folder-import";
 import { DimensionBox, type DimensionAction } from "./selection-dimension-box";
 import { showQuoteToast } from "./quote-toast";
+import { DrawingThreads } from "./drawing-threads";
+import { drawingKey } from "./drawing-notes";
 
 const loadingPdf = <TimedLoad compact label="正在载入图纸" />;
 export function mountDraftDrawingPreview(host: HTMLElement, file?: Original, emptyMessage?: string) {
@@ -71,7 +73,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
   const [size, setSize] = useState({ w: 0, h: 0 });
   const w = (rotation % 2 ? source?.height : source?.width) ?? 1;
   const h = (rotation % 2 ? source?.width : source?.height) ?? 1;
-  const scale = Math.max(0.02, Math.min((size.w - 48) / w, (size.h - 52) / h)) * zoom;
+  const scale = Math.max(0.02, Math.min((size.w - 16) / w, (size.h - 16) / h)) * zoom;
   const cssW = Math.max(1, Math.round(w * scale)), cssH = Math.max(1, Math.round(h * scale));
   const frame = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
@@ -80,6 +82,11 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
   const previousNewest = useRef(newest);
   const imageFocus = useFocusView(frame);
   const container = useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const update=()=>window.dispatchEvent(new Event("nodo:reading-drawing"));
+    update();
+    return ()=>{queueMicrotask(update);};
+  },[!!file]);
   const picking = dimensions?.active && !unassigned && (isPdf || preview) ? dimensions : undefined;
   useEffect(() => {
     if (!dimensions) return;
@@ -253,13 +260,16 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
         </div>
       </div>
       {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus}
-        loadingIndicator={loadingPdf}
+        loadingIndicator={loadingPdf} sharedNotes={unassigned ? undefined : DrawingThreads}
         onReplace={replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
         evidence={{ locate,
           region: picking ? (pdf,n,angle,host) => <DimensionBox key={file.id+":"+n+":"+angle} picker={picking}
             file={file.id} page={n} angle={angle} source={{pdf}} host={host}/> : undefined }} /> :
         <div className="sel-canvas-frame" ref={frame} tabIndex={-1}
           onKeyDown={e=>{ if(e.key==="Escape" && imageFocus.focused && !picking) imageFocus.toggle(); }}>
+          {!unassigned && file && drawingKey(file) && ready && preview && sheet.current && frame.current &&
+            <div className="dw-image-layer"><DrawingThreads scope="quote" file={file.id} sheet={sheet.current}
+              viewport={frame.current} page={page} angle={rotation*90} go={setPage} disabled={!!picking}/></div>}
           {imageFocus.focused && <button type="button" className="drawing-exit drawing-glass" aria-label="退出全屏" onClick={imageFocus.toggle}><Minimize2 size={16}/></button>}
           {file && ready && preview && !picking && <FloatingDock host={frame} pinned={false}>
             <ButtonGroup label="原图工具" size="sm" items={[

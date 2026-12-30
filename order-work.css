@@ -168,6 +168,9 @@
 }
 :is(.ow-sheet-head,.ow-sheet-bar) :is(button,a):is(:hover,:focus-visible) { background:var(--operation-surface); }
 .ow-sheet-bar button:disabled { opacity:.36; cursor:default; }
+[data-tech-viewer]:not(.ow-sheet-wide) { position:relative; }
+.ow-sheet-threads { position:absolute; inset:0; pointer-events:none; }
+.ow-sheet-threads .dw-threads .n-tools { top:52px; }
 .ow-sheet-area { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; background:var(--well); }
 .ow-sheet-area:focus-visible { outline:2px solid var(--selected-line); outline-offset:-2px; }
 .ow-sheet-area > div { position:relative; width:max-content; height:max-content; min-height:100%; min-width:100%; display:grid;
