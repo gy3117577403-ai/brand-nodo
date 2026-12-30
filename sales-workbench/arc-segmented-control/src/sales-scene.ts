@@ -25,7 +25,72 @@ interface Assembly {
 }
 export type ScenePacket = { signature: string } & Partial<Assembly>;
 export type SalesModel = ReturnType<typeof assemble>;
-type Offset = { node: T.Object3D; at: T.Vector3; delta: T.Vector3; delay: number };
+export type Layer = "left" | "right" | "mount" | "inner" | "body" | "roof" | "base";
+export type Component = { layer: Layer; name: string; major: boolean };
+const names: Record<Layer, string> = { left: "左门板", right: "右门板", mount: "安装板", inner: "内门组件",
+  body: "箱体", roof: "顶部组件", base: "底座组件" };
+
+// One transform per physical root. A child already travels with its parent (lock, linkage, etc).
+// Use the installed plate position, not a percentage of the smallest cabinet dimension.
+function layout(spec: ReturnType<typeof planAssembly>["spec"], roots: Map<T.Object3D, Component>) {
+  const bounds = new Map<Layer, T.Box3>();
+  const movers: { node: T.Object3D; at: T.Vector3; layer: Layer }[] = [];
+  for (const [node, {layer}] of roots) {
+    if (layer === "body") continue;
+    let parent = node.parent;
+    while (parent && (!roots.has(parent) || roots.get(parent)?.layer === "body")) parent = parent.parent;
+    if (parent) continue;
+    const box = bounds.get(layer) ?? new T.Box3();
+    box.expandByObject(node);
+    bounds.set(layer, box);
+    movers.push({node, at: node.position.clone(), layer});
+  }
+  const w = spec.width, d = spec.depth, h = spec.height, pair = spec.model === "AE-202";
+  const plate = Number(bounds.has("mount")), inner = Number(bounds.has("inner"));
+  const gap = Math.max(.21 * w, .26 * d);
+  const first = .07 * w + .10 * d;
+  const front = Math.max(.43 * w + .45 * d, first + (plate + inner) * gap);
+  const lift = T.MathUtils.clamp(.27 * h, w * .16, w * .42);
+  const offsets = new Map<Layer, {delta: T.Vector3; delay: number}>();
+  for (const [layer, box] of bounds) {
+    const c = box.getCenter(new T.Vector3());
+    const delta = new T.Vector3();
+    let delay = 0;
+    if (layer === "roof" || layer === "base") {
+      delta.z = layer === "roof" ? lift : -lift;
+      delay = .12;
+    } else {
+      // A shallow fan leaves each projected face readable from the sales three-quarter view.
+      // With two doors the leaves flank the inner assembly on opposite sides.
+      let lane: number, y: number;
+      if (layer === "mount") {
+        lane = -1; y = -first; delay = inner ? .31 : .21;
+      } else if (layer === "inner") {
+        lane = pair && plate ? 1 : -1 - plate;
+        y = plate ? -(front + first) / 2 : -first;
+        delay = .15;
+      } else {
+        lane = !pair ? -1 - plate - inner : layer === "left" ? -.82 - Number(!!(plate || inner)) : .82 + plate * inner;
+        y = -front;
+      }
+      const sideGap = lane > 0 ? d * .46 : 0;
+      const dx = w * .5 + lane * w * 1.16 + sideGap - y * .46 - c.x;
+      delta.set(dx, y - c.y, 0);
+    }
+    offsets.set(layer, {delta, delay});
+  }
+  return (value: number) => {
+    for (const {node, at, layer} of movers) {
+      const {delta, delay} = offsets.get(layer)!;
+      const raw = T.MathUtils.smoothstep(value, delay, 1);
+      // A delayed layer catches up by the 75% presentation stop, without a snap at 100%.
+      const progress = raw + (.34 + 1.45 * delay) * raw * (1 - raw);
+      // Bring the recessed plate clear of the opening before moving it across the housing.
+      const advance = layer === "mount" ? .9 * T.MathUtils.smoothstep(value, delay, .72) + .1 * progress : progress;
+      node.position.set(at.x + delta.x * progress, at.y + delta.y * advance, at.z + delta.z * progress);
+    }
+  };
+}
 
 // Geometry, hinge axes, machining and fixtures come from the engineering assembly.
 // Only the transforms used to present the finished groups belong to this viewer.
@@ -50,31 +115,31 @@ function assemble(packet: Assembly) {
   const { base, doors } = enclosure(spec, cabinet, true, !!config, !!sheet.hingePlan);
   const missing = new Set(checks.map(check => check.row.name));
   const pieces: { node: T.Group; mount: Mount }[] = [];
-  const offsets: Offset[] = [];
-  const scale = Math.min(spec.width * .20, spec.height * .14, spec.depth * .38);
-  const move = (node: T.Object3D, x: number, y: number, z: number, delay = 0) =>
-    offsets.push({ node, at: node.position.clone(), delta: new T.Vector3(x, y, z).multiplyScalar(scale), delay });
-  const skins = new Map<T.Material, { opacity: number; transparent: boolean; depthWrite: boolean }>();
-  const skin = (node: T.Object3D) => node.traverse(part => {
-    if (!(part instanceof T.Mesh)) return;
-    const m = part.material;
-    if (m instanceof T.MeshStandardMaterial && !skins.has(m))
-      skins.set(m, { opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite });
-  });
+  const roots = new Map<T.Object3D, Component>();
+  const assemblies = new Map<Layer, Component>();
+  function tag(node: T.Object3D, layer: Layer, name = names[layer]) {
+    // A folded plate, its lips and the several roots of an inner-door kit make one focus target.
+    const major = name === names[layer];
+    const entry = (major && assemblies.get(layer)) || {layer, name, major};
+    if (major) assemblies.set(layer, entry);
+    roots.set(node, entry);
+  }
+  tag(base, "body");
   for (const node of base.children) {
-    const { surface, assembly, frame } = node.userData;
-    if (surface === "mount" || assembly === "structure/mount") {
-      move(node, 0, -.66, 0, .20);
-    } else if (surface === "stud" || surface === "earth") {
-      continue;
-    } else if (node === doors.left?.parent || node === doors.right?.parent) {
-      move(node, node === doors.left?.parent ? -.32 : .32, -1.12, 0);
-      skin(node);
-    } else if (surface || frame || assembly?.startsWith("structure/")) skin(node);
+    const {surface, assembly} = node.userData;
+    if (surface === "mount" || assembly === "structure/mount") tag(node, "mount");
+    else if (node === doors.left?.parent) tag(node, "left");
+    else if (node === doors.right?.parent) tag(node, "right");
+    else if (surface === "stud" || surface === "earth") tag(node, "body", surface === "stud" ? "安装螺柱" : "接地螺柱");
   }
   const linked = mounts.filter(isJoint);
   const joints = sheet.hingePlan ? jointGeometry(base, doors, spec, linked.filter(m => m.hardware === "hinge"), !!cabinet) : [];
-  if (config) sealPaths(spec, doors, config, false);
+  for (const joint of joints) {
+    const hinge = linked.find(item => item.id === joint.userData.item);
+    if (hinge) tag(joint, hinge.hand, "铰链");
+  }
+  if (config) for (const foam of sealPaths(spec, doors, config, false))
+    tag(foam, foam.parent === doors.right ? "right" : "left", "发泡密封条");
   const controls = sheet.structurePlan?.controls;
   const library: Library = {};
   for (const key of Object.keys(refs) as (keyof typeof refs)[]) {
@@ -90,7 +155,7 @@ function assemble(packet: Assembly) {
     base.add(rig.root);
     for (const node of rig.root.children) {
       const hand = node.children.find(child => child.name === "left-door" || child.name === "right-door");
-      if (hand) move(node, hand.name === "left-door" ? -.32 : .32, -1.12, 0);
+      if (hand) tag(node, hand.name === "left-door" ? "left" : "right", "门控组件");
     }
   }
   for (const mount of mounts) {
@@ -104,39 +169,36 @@ function assemble(packet: Assembly) {
     parent.add(node);
     locate(node, mount, spec, false);
     pieces.push({ node, mount });
-    // A roof, plinth or inner door moves as a kit. Never fan out its fixings.
-    if (parent !== base) continue;
     let owner = mount;
     for (let depth = 0; owner.carrier && depth < mounts.length; depth++) owner = owner.carrier;
-    if (owner.inner) move(node, 0, -.88, 0, .1);
-    else if (owner.outfit?.face === "top" || owner.material.fitting?.canopy ||
-      owner.hardware === "ring" || owner.hardware === "plate") move(node, 0, 0, .58, .18);
-    else if (owner.outfit?.kind === "base" || owner.outfit?.kind === "cover") move(node, 0, 0, -.54, .18);
-    else if (owner.pose?.surface === "mount") move(node, 0, -.66, 0, .2);
+    const kind = owner.hardware;
+    if (owner.inner || owner.siteInner || kind === "innerDoor") tag(node, "inner");
+    else if (parent !== base || kind === "seal" || isJoint(owner)) {
+      const name = isJoint(owner) ? "铰链" : mount.rod || mount.siteRod ? "配套锁杆" :
+        kind === "seal" ? "密封条" : mount.material.name || "门板附件";
+      tag(node, owner.hand, name);
+    } else if (owner.outfit?.face === "top" || owner.material.fitting?.canopy ||
+      kind === "ring" || kind === "plate") tag(node, "roof", owner.material.name || names.roof);
+    else if (owner.outfit?.kind === "base" || owner.outfit?.kind === "cover") tag(node, "base");
+    else if (owner.pose?.surface === "mount") tag(node, "mount", owner.material.name || names.mount);
+    else tag(node, "body", owner.material.name || "箱体附件");
   }
   lockDoors(base, doors, spec, mounts, undefined);
   if (sheet.hingePlan) isolateJoint(base, doors, joints, undefined, undefined, linked, false);
-  for (const door of Object.values(doors)) if (door?.userData.sketch) skin(door.userData.sketch);
-  function apply(pose: Pose, spread: number, see: number) {
+  base.updateMatrixWorld(true);
+  const spreadGroups = layout(spec, roots);
+  function apply(pose: Pose, spread: number) {
     if (doors.left) doors.left.parent!.rotation.z = -T.MathUtils.degToRad(pose.left);
     if (doors.right) doors.right.parent!.rotation.z = T.MathUtils.degToRad(pose.right);
     for (const { node, mount } of pieces) drive(node, mount, spec, pose.release, defaultMotion);
     if (spec.structure?.panels?.config.lock.drive)
       base.getObjectByName("ms830-drive")?.userData.slide(pose.release);
     rig?.pose(pose);
-    for (const { node, at, delta, delay } of offsets) {
-      node.position.copy(at).addScaledVector(delta, T.MathUtils.smoothstep(spread, delay, 1));
-    }
-    for (const [m, original] of skins) {
-      const transparent = see > 0 || original.transparent;
-      if (transparent !== m.transparent) { m.transparent = transparent; m.needsUpdate = true; }
-      m.opacity = original.opacity * (1 - .84 * see);
-      m.depthWrite = !see && original.depthWrite;
-    }
+    spreadGroups(spread);
   }
-  apply(closed, 0, 0);
+  apply(closed, 0);
   const bounds = new T.Box3().setFromObject(base);
-  return { base, spec, bounds, apply, revision: packet.revision, missing: [...missing], dispose: () => disposeTree(base) };
+  return { base, spec, roots, bounds, apply, revision: packet.revision, missing: [...missing], dispose: () => disposeTree(base) };
 }
 
 // Scoped to one mounted quotation. Keep live geometry, never write engineering files to browser storage.

@@ -1,13 +1,14 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, Columns2, DoorClosed, DoorOpen, Eye, FileText, Layers,
-  MonitorPlay, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+  MonitorPlay, RotateCcw, Orbit, Route, Tags, X } from "lucide-react";
 import { TimedLoad } from "./quote-cost-progress";
 import { cabinetCategory, cabinetLabel, isSalesAE } from "./selection-mount-material";
 import type { SelectionLine, Specs } from "./selection-api";
 import { onSnapshotClear } from "./workspace-snapshot";
 import { materialsChanged } from "./material-management";
 import { ScenePool, type SalesModel } from "./sales-scene";
+import type { Surface } from "./sales-inspection";
 import { createStage, initialView, type Direction, type Options } from "./sales-model-stage";
 import "./sales-preview.css";
 
@@ -45,7 +46,11 @@ function useController(props: Props, pool: ScenePool) {
   const { quote, line, fields, active } = props;
   const [layout, setLayout] = useState<Layout>("inline");
   const [options, set] = useState<Options>(initialView);
-  const [free, orbit] = useState(false);
+  const [free, setFree] = useState(false);
+  const orbit = useCallback(() => {
+    setFree(true);
+    set(old => old.spin ? {...old,spin:false} : old);
+  }, []);
   const [attempt, retry] = useState(0);
   const [result, receive] = useState<{key: string; pool: ScenePool; model?: SalesModel; error?: string}>();
   const prompt = guidance(fields);
@@ -73,7 +78,7 @@ function useController(props: Props, pool: ScenePool) {
     pool.pin(model);
     setLayout("inline");
     set(initialView);
-    orbit(false);
+    setFree(false);
     return () => pool.pin();
   }, [model, pool]);
   useLayoutEffect(() => { if (!active) setLayout("inline"); }, [active]);
@@ -85,10 +90,13 @@ function useController(props: Props, pool: ScenePool) {
     return () => document.removeEventListener("visibilitychange", resume);
   }, [active, key, layout, line.engineering]);
   function view(direction: Direction, reset = false) {
-    orbit(false);
-    set(old => ({ ...(reset ? initialView : old), direction, frame: old.frame + 1 }));
+    setFree(false);
+    set(old => ({ ...(reset ? initialView : old), direction, spin: false, frame: old.frame + 1 }));
   }
-  function change(next: Partial<Options>) { set(old => ({...old, ...next})); }
+  function change(next: Partial<Options>) {
+    if (next.spin) setFree(true);
+    set(old => ({...old, spin:false, ...next}));
+  }
   const configure = () => { setLayout("inline"); props.configure(); };
   return { line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
     options, change, view, free, orbit, retry: () => retry(n => n + 1) };
@@ -142,71 +150,126 @@ function ShowActions() {
   </div>;
 }
 
+function surfaceFor(fields: Specs): Surface {
+  if (/橘纹|桔纹/.test(fields.finish)) return "texture";
+  if (/平光|高光|哑光/.test(fields.finish)) return "smooth";
+  const material = cabinetCategory(fields);
+  return material === "stainless" || material === "galvanized" ? material : "steel";
+}
+
+function Spread({ compact = false }: {compact?: boolean}) {
+  const { options, change, view, free } = usePreview();
+  const level = Math.round(100 * options.spread);
+  function adjust(n: number) {
+    if (n && !level && !free && options.direction === "front") view("home");
+    change({spread:n/100, scrub:true, open:false});
+  }
+  return <section className={"sp-spread" + (compact ? " sp-mini" : "")}>
+    <div className="sp-level"><h4>结构展开</h4><output>{level}%</output></div>
+    <input type="range" min={0} max={100} value={level} aria-label="结构展开程度" aria-valuetext={level+"%"}
+      style={{backgroundSize:level+"% 3px, 100% 3px"}} onChange={e => adjust(Number(e.target.value))}/>
+    {!compact && <div className="sp-ticks">
+      {([[0,"合拢"],[50,"分层"],[100,"展开"]] as const).map(([n,title]) =>
+        <button key={n} onClick={() => {
+          if (n && !level && !free && options.direction === "front") view("home");
+          change({spread:n/100, scrub:false, open:false});
+        }}>{title}</button>)}
+    </div>}
+  </section>;
+}
+
+const switches = [
+  ["names","部件名称",Tags],["guides","装配引导线",Route],["spin","自动旋转",Orbit],
+] as const;
+function DisplaySettings({compact = false}: {compact?: boolean}) {
+  const {options, change} = usePreview();
+  return <div className={compact ? "sp-quick" : "sp-switches"} role="group" aria-label="展示设置">
+    {switches.map(([key, text, Icon]) => {
+      const on = options[key];
+      return <button role="switch" aria-checked={on} aria-label={text} key={key}
+        title={key === "guides" && !options.spread ? "结构展开时显示装配引导线" : text}
+        onClick={() => change({[key]:!on})}>
+        <Icon aria-hidden="true"/>{!compact && <><span>{text}</span><i aria-hidden="true"/></>}
+      </button>;
+    })}
+  </div>;
+}
+
 export function SalesPreviewPanel() {
-  const { fields, line, draft, model, options, change, configure, drawing } = usePreview();
+  const { fields, line, model, drawing } = usePreview();
   if (!model) return <div className="sp-ui"><PreviewNotice/></div>;
   const hand = model.spec.model === "AE-202" ? "双开门" : model.spec.hinge === "left" ? "左单门" : "右单门";
-  const version = model.revision ? "技术归档 V" + String(model.revision).padStart(2, "0") : draft ? "当前选型 · 未保存" : "当前选型";
+  const material = cabinetCategory(fields) === "stainless" ? fields.cabinetGrade || fields.material || "不锈钢板" :
+    cabinetLabel(cabinetCategory(fields)) || fields.material;
   return <div className="sp-ui sp-panel">
-    <header><strong title={line.name}>{line.name}</strong><small>{version}</small></header>
-    <dl>
-      <div><dt>柜型</dt><dd>AE 箱 · {hand}</dd></div>
-      <div><dt>宽 × 高 × 深</dt><dd>{sizes(fields)}</dd></div>
-      <div><dt>材质</dt><dd>{fields.cabinetGrade || cabinetLabel(cabinetCategory(fields)) || fields.material}</dd></div>
-    </dl>
+    <header>
+      <strong title={line.name}>{line.name}</strong>
+      <div className="sp-spec"><span>AE 箱 · {hand}</span><span>{material}</span></div>
+      <small>{sizes(fields)}</small>
+    </header>
     <ShowActions/>
     {!drawing && <p className="sp-tip">上传图纸后可并排核对原图。</p>}
-    <section><h4>观察视角</h4><ViewButtons/></section>
-    <section>
-      <div className="sp-level"><h4>爆炸程度</h4><output>{Math.round(100 * options.spread)}%</output></div>
-      <input type="range" min="0" max="100" value={Math.round(100 * options.spread)}
-        aria-label="紧凑式爆炸程度" onChange={e => change({spread: Number(e.target.value)/100, open: false})}/>
-      <div className="sp-level"><small>合拢</small><small>分组展开</small></div>
-    </section>
+    <section className="sp-views"><h4>观察视角</h4><ViewButtons/></section>
+    <Spread/>
+    <section className="sp-settings"><h4>展示设置</h4><DisplaySettings/></section>
     {model.missing.length > 0 && <details><summary>有 {model.missing.length} 项需核对</summary>
       <p>{model.missing.join("、")}</p></details>}
-    <button className="sp-edit" onClick={configure}><SlidersHorizontal/>返回选型配置</button>
   </div>;
 }
 
 function ModelTools() {
-  const { options, view, change } = usePreview();
-  return <div className="sp-tools" role="group" aria-label="展示工具">
-    <button aria-pressed={options.open} onClick={() => change({open: !options.open, spread: 0})}>
-      {options.open ? <DoorClosed/> : <DoorOpen/>}{options.open ? "关门" : "开门"}
-    </button>
-    <button aria-pressed={options.spread > 0} onClick={() => {
-      if (!options.spread && options.direction === "front") view("home");
-      change({spread: options.spread ? 0 : 1, open: false});
-    }}>
-      <Layers/>{options.spread ? "合拢" : "爆炸图"}
-    </button>
-    <button aria-pressed={options.clear} onClick={() => change({clear: !options.clear})}><Eye/>透视</button>
-    <button title="恢复初始展示" aria-label="复位" onClick={() => view("home", true)}><RotateCcw/><span>复位</span></button>
+  const { options, view, change, free } = usePreview();
+  return <div className="sp-dock">
+    <div className="sp-mini-tools"><Spread compact/><DisplaySettings compact/></div>
+    <div className="sp-tools" role="group" aria-label="展示工具">
+      <button aria-pressed={options.open} title={options.open ? "关门" : "开门"}
+        onClick={() => change({open:!options.open,spread:0,scrub:false})}>
+        {options.open ? <DoorOpen/> : <DoorClosed/>}<span>开门</span>
+      </button>
+      <button aria-pressed={options.spread > 0} title={options.spread ? "合拢" : "分组展开至 75%"} onClick={() => {
+        if (!options.spread && !free && options.direction === "front") view("home");
+        change({spread:options.spread ? 0 : .75,open:false,scrub:false});
+      }}><Layers/><span>爆炸图</span></button>
+      <button aria-pressed={options.clear} title="透明透视" onClick={() => change({clear:!options.clear})}>
+        <Eye/><span>透视</span>
+      </button>
+      <button title="恢复初始展示" onClick={() => view("home",true)}><RotateCcw/><span>复位</span></button>
+    </div>
   </div>;
 }
 
-function ModelCanvas({ model }: { model: SalesModel }) {
-  const { options, orbit } = usePreview();
+function ModelCanvas({model,visible}: {model: SalesModel; visible:boolean}) {
+  const { options, fields, orbit } = usePreview();
   const canvas = useRef<HTMLCanvasElement>(null);
+  const marks = useRef<SVGSVGElement>(null);
   const renderer = useRef<ReturnType<typeof createStage> | undefined>(undefined);
   const [lost, fail] = useState(false);
+  const [focus, focusOn] = useState("");
   const [attempt, retry] = useState(0);
+  const surface = surfaceFor(fields);
   useLayoutEffect(() => {
     const element = canvas.current!;
     const lostContext = (e: Event) => { e.preventDefault(); fail(true); };
     element.addEventListener("webglcontextlost", lostContext);
-    try { renderer.current = createStage(element, model, options, () => orbit(true)); }
-    catch { fail(true); }
+    focusOn("");
+    try {
+      renderer.current = createStage(element,marks.current!,model,options,surface,orbit,focusOn);
+    } catch { fail(true); }
     return () => {
-      element.removeEventListener("webglcontextlost", lostContext);
+      element.removeEventListener("webglcontextlost",lostContext);
       renderer.current?.dispose();
       renderer.current = undefined;
     };
-  }, [model, attempt, orbit]);
-  useLayoutEffect(() => renderer.current?.change(options), [options]);
+  }, [model,attempt,orbit]);
+  useLayoutEffect(() => renderer.current?.change(options,surface,visible && !lost),
+    [options,surface,visible,lost,model,attempt]);
   return <>
-    <canvas key={attempt} ref={canvas} aria-label="AE 箱三维模型，可拖动旋转，滚轮缩放"/>
+    <div className="sp-field">
+      <canvas key={attempt} ref={canvas} aria-label="AE 箱三维模型，可拖动旋转，滚轮缩放，双击聚焦部件"/>
+      <svg ref={marks} className="sp-marks" aria-hidden="true"/>
+      {focus && <button className="sp-unfocus" onClick={() => renderer.current?.unfocus()} title="退出聚焦">
+        <span>{focus}</span><X aria-hidden="true"/></button>}
+    </div>
     {lost && <div className="sp-notice" role="alert"><strong>三维显示暂不可用</strong><p>请检查浏览器的硬件加速。</p>
       <button onClick={() => { fail(false); retry(n => n + 1); }}>重新显示</button></div>}
   </>;
@@ -287,17 +350,16 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
         <div className="sp-paper" inert={show && !compare} aria-hidden={show && !compare}>{children}</div>
         {compare && <Divider ratio={ratio} resize={resize}/>}
         <div ref={stage} className="sp-stage sp-ui" aria-hidden={!show} inert={!show}>
-          {model && (show || model === started) && <ModelCanvas model={model}/>}
+          {model && (show || model === started) && <ModelCanvas model={model} visible={show}/>}
           {show && <>
             <div className="sp-stage-head">
               <div><strong>{presenting ? line.name : model!.spec.model + (model!.spec.model === "AE-202" ? " · 双门" : " · 单门")}</strong>
-                <small>{sizes(fields)}</small></div>
+                {wide && <small>{sizes(fields)}</small>}</div>
               {wide ? <ViewButtons/> : <ShowActions/>}
               {presenting && <button ref={close} onClick={back} aria-label="退出客户演示"><X/>退出</button>}
             </div>
             <ModelTools/>
-            <p className="sp-caption">{presenting ? (model!.missing.length ? "部分附件未展示 · 以确认图纸为准" : "效果示意 · 以确认图纸为准")
-              : "拖动旋转　滚轮缩放　右键平移"}</p>
+            {presenting && <p className="sp-caption">{model!.missing.length ? "部分附件未展示 · 以确认图纸为准" : "效果示意 · 以确认图纸为准"}</p>}
             {!wide && <button className="sp-back" onClick={configure}><ChevronLeft/>返回选型</button>}
           </>}
         </div>
