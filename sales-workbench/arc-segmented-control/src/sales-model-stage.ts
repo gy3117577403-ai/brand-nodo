@@ -4,15 +4,17 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { advance, closed, goalPose, samePose, type Pose } from "./lock-motion";
 import { inspect, type Part, type Surface } from "./sales-inspection";
 import type { SalesModel } from "./sales-scene";
+import type { Snapshot } from "./sales-images";
 
 export type Direction = "home" | "front" | "side" | "top";
 export type Options = {
   open: boolean; spread: number; clear: boolean; direction: Direction; frame: number;
   names: boolean; guides: boolean; spin: boolean; scrub: boolean;
+  dimensions: boolean; still: boolean; detail?: string;
 };
 export const initialView: Options = {
   open: false, spread: 0, clear: false, direction: "home", frame: 0,
-  names: false, guides: false, spin: false, scrub: false,
+  names: false, guides: false, spin: false, scrub: false, dimensions:false, still:false,
 };
 const axis = {
   home: new T.Vector3(.64, -1.34, .42).normalize(),
@@ -23,7 +25,7 @@ const axis = {
 const tween = (a: number, b: number, speed: number) => Math.abs(a - b) <= speed ? b : a + Math.sign(b - a) * speed;
 
 // One scene and one set of controls for inline, comparison and full-screen views.
-export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model: SalesModel, initial: Options,
+export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scaleLayer:HTMLCanvasElement, model: SalesModel, initial: Options,
   surface: Surface, onOrbit: () => void, onFocus: (name: string) => void) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
@@ -41,6 +43,14 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
   // coordinates before recording the reference points for the assembly guides.
   model.apply(closed, 0);
   const parts = inspect(model, svg);
+  const ink=scaleLayer.getContext("2d")!;
+  const details=parts.list.flatMap((p,index)=>{
+    if (p.box.isEmpty() || p.major && p.layer==="body" || /螺柱|螺母|垫片|隔套/.test(p.name)) return [];
+    const side=spec.model==="AE-202" && !p.major && (p.layer==="left"||p.layer==="right")
+      ? (p.layer==="left"?"左门 · ":"右门 · ") : "";
+    const name=side+p.name;
+    return [{index,name,layer:p.layer}];
+  }).filter((part,i,all)=>all.findIndex(t=>t.name===part.name)===i);
   let finish = surface;
   parts.finish(surface);
   const center = bounds.getCenter(new T.Vector3());
@@ -78,7 +88,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
   let spreadRate = 1 / 1000;
   let focus: Part | undefined, hover: Part | undefined;
   let flight: { time: number; from: T.Vector3; to: T.Vector3; target: T.Vector3; half: number; duration: number } | undefined;
-  let manual = false, dirty = true, dragging = false;
+  let manual = false, dirty = true, dragging = false, annotated = false;
   const direction = axis[initial.direction].clone(), up = new T.Vector3(0,0,1);
   const target = center.clone();
   const right = new T.Vector3(), vertical = new T.Vector3(), midpoint = new T.Vector3(), span = new T.Vector3();
@@ -96,6 +106,23 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
     floor.position.z = box.min.z - 2;
     renderer.shadowMap.needsUpdate = true;
   }
+  function fit(view:T.Vector3,aspect:number,at:T.Vector3,only?:Part,inside=false) {
+    right.crossVectors(up,view).normalize();
+    vertical.crossVectors(view,right).normalize();
+    basis.makeBasis(right,vertical,view).transpose();
+    // Project each group independently. The outer doors lie outside the internal close-up.
+    projected.makeEmpty();
+    for (const part of parts.list) {
+      if (part.box.isEmpty() || (only && only!==part)) continue;
+      if (inside && part.layer!=="body" && part.layer!=="mount" && part.layer!=="inner") continue;
+      projected.union(local.copy(part.box).applyMatrix4(basis));
+    }
+    if (projected.isEmpty()) projected.copy(parts.box).applyMatrix4(basis);
+    projected.getCenter(midpoint);
+    at.copy(right).multiplyScalar(midpoint.x).addScaledVector(vertical,midpoint.y).addScaledVector(view,midpoint.z);
+    projected.getSize(span);
+    return Math.max(span.x/aspect,span.y,10);
+  }
   function position(step: number) {
     if (manual && !flight && !state.spin) return;
     let mix = 1;
@@ -111,20 +138,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
       direction.set(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
     } else if (state.spin) direction.applyAxisAngle(up, Math.min(step,50) * .00021);
     const aspect = width / height;
-    right.crossVectors(up,direction).normalize();
-    vertical.crossVectors(direction,right).normalize();
-    basis.makeBasis(right,vertical,direction).transpose();
-    // Fit the actual visible layers individually. A world-space box around a diagonal
-    // fan would include large empty corners, wasting the room needed for small details.
-    projected.makeEmpty();
-    for (const part of parts.list) {
-      if (part.box.isEmpty() || (focus && focus !== part)) continue;
-      projected.union(local.copy(part.box).applyMatrix4(basis));
-    }
-    projected.getCenter(midpoint);
-    target.copy(right).multiplyScalar(midpoint.x).addScaledVector(vertical,midpoint.y).addScaledVector(direction,midpoint.z);
-    projected.getSize(span);
-    let half = (focus ? .68 : .553) * Math.max(span.x / aspect, span.y, 10);
+    let half = (focus ? .68 : .553) * fit(direction,aspect,target,focus);
     if (state.spin) {
       const box = focus?.box ?? parts.box;
       box.getCenter(target);
@@ -132,6 +146,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
       const across = Math.hypot(span.x,span.y);
       half = .555 * Math.max(across / aspect, Math.abs(direction.z) * across + Math.hypot(direction.x,direction.y) * span.z);
     }
+    if (state.dimensions) half *= 1 + Math.min(.38,105 / Math.max(240,Math.min(width,height)));
     if (flight) {
       target.lerp(flight.target, 1-mix);
       half = T.MathUtils.lerp(flight.half,half,mix);
@@ -166,7 +181,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
   }
   let queued: PointerEvent | undefined;
   function move(e: PointerEvent) {
-    if (dragging || e.buttons || e.pointerType === "touch" || state.spin) return;
+    if (dragging || e.buttons || e.pointerType === "touch" || state.spin || state.still) return;
     queued = e;
     draw();
   }
@@ -179,14 +194,19 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
     leave();
     draw();
   }
-  function isolate(next?: Part) {
+  function isolate(next?: Part, preset=false) {
     focus = next;
     onFocus(next?.name ?? "");
-    orient(undefined,450);
+    orient(preset ? (next?.layer==="mount" || next?.layer==="inner" ? axis.front : axis.home) : undefined,450);
   }
+  let startX=0, startY=0;
+  function down(e:PointerEvent) { startX=e.clientX;startY=e.clientY; }
   function select(e: MouseEvent) {
+    if (Math.hypot(e.clientX-startX,e.clientY-startY)>4 || e.button!==0) return;
     const part = pick(e);
-    isolate(part === focus ? undefined : part);
+    // A single tap inspects hardware. Double-click is retained for the large sheet faces.
+    if (e.detail===1 && part && !part.major && part!==focus) isolate(part);
+    else if (e.detail===2 && (part?.major || !part)) isolate(part===focus ? undefined : part);
   }
   function userMove() {
     dragging = true;
@@ -203,14 +223,14 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
     frame = 0;
     if (disposed || !active || !width || !height) return;
     const ms = previous ? Math.min(50, now - previous) : 16;
-    const step = reduced.matches ? Infinity : ms;
+    const step = state.still ? 0 : reduced.matches ? Infinity : ms;
     previous = now;
     // Preserve the real latch sequence. A closing door must be seated before an
     // explosion starts, and no door may swing around a displaced hinge.
-    const next = state.scrub && !state.open ? closed :
+    const next = state.still ? pose : state.scrub && !state.open ? closed :
       spread && state.open ? pose : advance(pose, goal, step).at(-1) ?? pose;
     const requested = samePose(next, closed) ? state.spread : 0;
-    const level = state.scrub || reduced.matches ? requested : tween(spread,requested,step * spreadRate);
+    const level = state.still ? spread : state.scrub || reduced.matches ? requested : tween(spread,requested,step * spreadRate);
     const clear = tween(see, Number(state.clear), step / 300);
     const moving = dirty || !samePose(next,pose) || level !== spread;
     if (moving) {
@@ -229,7 +249,10 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
     renderer.render(scene,camera);
     parts.overlay(camera,width,height,state.names,state.guides && spread > .015,focus,
       hover && message && pointer ? {part:hover,...pointer} : undefined);
-    if (changing || state.spin || !samePose(pose, goal) || spread !== state.spread || see !== Number(state.clear) || flight) draw();
+    if (annotated) ink.clearRect(0,0,width,height);
+    annotated=state.dimensions;
+    if (state.dimensions) parts.dimensions(ink,camera,width,height,Math.max(pose.left,pose.right)>55,spread,focus);
+    if (!state.still && (changing || state.spin || !samePose(pose, goal) || spread !== state.spread || see !== Number(state.clear) || flight)) draw();
   }
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -237,6 +260,9 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
     width = w; height = h;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
+    const dpr=renderer.getPixelRatio();
+    scaleLayer.width=Math.round(width*dpr);scaleLayer.height=Math.round(height*dpr);
+    ink.setTransform(dpr,0,0,dpr,0,0);
     if (manual) {
       camera.right = camera.top * width / height;
       camera.left = -camera.right;
@@ -244,6 +270,58 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
     }
     draw();
   }
+  // Execute the pose change and restore synchronously, before the browser can present
+  // a frame. Use the active renderer, live geometry and a separate projection only.
+  const capture:Snapshot = (shot,size,options) => {
+    if (disposed || !active || !width || !height || renderer.getContext().isContextLost())
+      throw new Error("三维画面暂不可用，请重新打开预览。");
+    const current=shot==="current", inside=shot==="inside";
+    const aspect=current?width/height:1.6;
+    const w=Math.max(1,Math.round(size*Math.min(1,aspect))),h=Math.max(1,Math.round(size/Math.max(1,aspect)));
+    const result=document.createElement("canvas");
+    result.width=w;result.height=h;
+    const ctx=result.getContext("2d");
+    if (!ctx) throw new Error("无法创建画布，请降低清晰度。");
+    const lens=camera.clone(),at=new T.Vector3();
+    const level=current?spread:shot==="spread"?1:0;
+    const open=current?Math.max(pose.left,pose.right)>55:shot==="open" || inside;
+    const withSize=shot==="sizes" || options.dimensions;
+    const dpr=renderer.getPixelRatio();
+    const opacity=floor.material.opacity;
+    try {
+      if (!current) {
+        model.apply(goalPose(spec,open,false),level);
+        measure();
+        const dir=inside?axis.front:open?new T.Vector3(.18,-1,.14).normalize():axis.home;
+        const half=fit(dir,aspect,at,undefined,inside)*(withSize ? .77 : .69);
+        lens.zoom=1;
+        lens.position.copy(at).addScaledVector(dir,radius*5);
+        lens.lookAt(at);
+        Object.assign(lens,{left:-half*aspect,right:half*aspect,top:half,bottom:-half});
+      }
+      lens.updateProjectionMatrix();lens.updateMatrixWorld(true);
+      parts.style(Infinity,current?see:0,undefined,current?focus:undefined);
+      floor.material.opacity=options.paper==="clear" || inside?0:current?opacity:level ? .05 : .09;
+      renderer.setDrawingBufferSize(w,h,1);
+      if (renderer.getContext().drawingBufferWidth!==w || renderer.getContext().drawingBufferHeight!==h)
+        throw new Error("设备无法输出此尺寸，请降低清晰度。");
+      renderer.render(scene,lens);
+      ctx.drawImage(canvas,0,0,w,h);
+      const scale=Math.min(w/1000,h/625);
+      ctx.scale(scale,scale);
+      if (withSize) parts.dimensions(ctx,lens,w/scale,h/scale,open,level,current?focus:undefined);
+      ctx.resetTransform();
+      return result;
+    } finally {
+      if (!current) {model.apply(pose,spread);measure();}
+      floor.material.opacity=opacity;
+      parts.style(Infinity,see,hover,focus);
+      renderer.setDrawingBufferSize(width,height,dpr);
+      renderer.render(scene,camera);
+      previous=0;
+      draw();
+    }
+  };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   controls.addEventListener("start",userMove);
@@ -251,7 +329,8 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
   controls.addEventListener("change",draw);
   canvas.addEventListener("pointermove",move);
   canvas.addEventListener("pointerleave",leave);
-  canvas.addEventListener("dblclick",select);
+  canvas.addEventListener("pointerdown",down);
+  canvas.addEventListener("click",select);
   resize();
   return {
     change(next: Options, look: Surface, visible: boolean) {
@@ -259,7 +338,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
       if (!active) leave();
       if (finish !== look) { finish = look; parts.finish(look); }
       const transform = next.open !== state.open || next.spread !== state.spread;
-      if (next.spread !== state.spread || next.open !== state.open) {
+      if (transform) {
         const distance = Math.abs(next.spread - spread);
         // Full strokes take about a second. A reversed stroke only needs to cover the remaining gap.
         spreadRate = Math.max(.75, distance) / (next.spread > spread ? 990 : 790);
@@ -270,11 +349,17 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
       else if (next.spin !== state.spin && !dragging && (!manual || next.spin)) {
         orient(next.spin && Math.abs(direction.z) > .98 ? axis.home : undefined);
       } else if (transform && manual) orient(undefined,300);
-      if (turn || transform || next.clear !== state.clear || next.spin) leave();
+      if (next.dimensions!==state.dimensions && !turn && !manual && !flight) orient(undefined,280);
+      if (next.detail && (next.detail!==state.detail || turn)) {
+        const item=details.find(d=>d.name===next.detail);
+        if (item) isolate(parts.list[item.index],true);
+      }
+      if (turn || transform || next.clear !== state.clear || next.spin || next.still) leave();
       goal = goalPose(spec, next.open, false);
       state = next;
       draw();
     },
+    details, capture,
     unfocus() { isolate(); },
     dispose() {
       disposed = true;
@@ -283,7 +368,8 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, model
       observer.disconnect();
       canvas.removeEventListener("pointermove",move);
       canvas.removeEventListener("pointerleave",leave);
-      canvas.removeEventListener("dblclick",select);
+      canvas.removeEventListener("pointerdown",down);
+      canvas.removeEventListener("click",select);
       controls.removeEventListener("start",userMove);
       controls.removeEventListener("end",userEnd);
       controls.removeEventListener("change",draw);

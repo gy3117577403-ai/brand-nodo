@@ -43,7 +43,7 @@
   color:var(--sp-accent); border-color:#c8dee3; background:#ffffffdc;
 }
 .sp-panel {
-  display:grid; gap:13px; margin:0 0 16px; min-width:0; padding-top:2px; animation:sp-rise .24s ease-out;
+  display:grid; gap:10px; margin:0 0 16px; min-width:0; padding-top:2px; animation:sp-rise .24s ease-out;
   grid-template-columns:minmax(0,1fr);
 }
 .sp-panel header, .sp-stage-head > div:first-child { display:grid; gap:3px; min-width:0; }
@@ -59,7 +59,7 @@
 .sp-level { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .sp-ui h4 { margin:0; color:#395463; font:500 12px/1.5 var(--sp-serif); }
 .sp-panel section { display:grid; gap:7px; grid-template-columns:minmax(0,1fr); }
-.sp-views,.sp-settings { padding-top:13px; border-top:1px solid var(--sp-edge); }
+.sp-views,.sp-settings { padding-top:10px; border-top:1px solid var(--sp-edge); }
 .sp-ui .sp-tip { margin:-7px 0 0; font-size:11px; }
 .sp-panel summary { cursor:pointer; color:#86511c; }
 .sp-panel details p { overflow-wrap:anywhere; }
@@ -90,7 +90,7 @@
 #sales-record .sp-panel .sp-faces button[aria-pressed="true"] { background:#fff; border-color:#d6e7eb; box-shadow:0 1px 3px #173f4814; }
 .sp-switches { display:grid; gap:1px; margin-inline:-5px; }
 #sales-record .sp-switches button {
-  width:100%; justify-content:flex-start; min-height:33px; padding:5px; gap:7px; color:#324c5a; font-weight:400;
+  width:100%; justify-content:flex-start; min-height:30px; padding:5px; gap:7px; color:#324c5a; font-weight:400;
 }
 .sp-switches button svg { color:#73919f; }
 .sp-switches [aria-checked="true"] svg { color:var(--sp-accent); }
@@ -122,7 +122,13 @@
 .sp-field canvas,.sp-marks { position:absolute; inset:0; width:100%; height:100%; display:block; }
 .sp-field canvas { cursor:grab; touch-action:none; outline:none; }
 .sp-field canvas:active { cursor:grabbing; }
-.sp-marks { pointer-events:none; overflow:hidden; }
+.sp-marks,.sp-dim-layer { pointer-events:none; overflow:hidden; }
+.sp-actions-block { display:grid; gap:7px; }
+#sales-record .sp-panel .sp-share-button {
+  width:100%; min-height:34px; color:#105864; border-color:#bfdde1;
+  background:linear-gradient(110deg,#eef8f9,#e4f2f5 60%,#f5fafb); box-shadow:inset 0 1px #fff;
+}
+#sales-record .sp-panel .sp-share-button:hover { border-color:#93c5ce;background:#deeff2; }
 .sp-line,.sp-leader { fill:none; stroke:#286975aa; stroke-width:1; stroke-linecap:round; stroke-linejoin:round; }
 .sp-line { stroke-dasharray:4 5; stroke-width:1.3; }
 .sp-pin { fill:#147985; stroke:white; stroke-width:1.5; }
@@ -136,6 +142,7 @@
   background:var(--sp-glass); border:1px solid #c8e1e5; box-shadow:var(--sp-shade); border-radius:18px;
 }
 .sp-unfocus span { overflow:hidden; text-overflow:ellipsis; }
+.sp-field { transition:transform .22s ease-out; }
 .sp-stage .sp-notice { position:absolute; inset:0; background:#f3f8fb; z-index:1; }
 .sp-stage-head {
   position:absolute; inset:12px 16px auto; display:flex; align-items:center; gap:10px;
@@ -151,6 +158,35 @@
 .sp-tools,.sp-mini-tools { backdrop-filter:blur(14px) saturate(1.12); gap:2px; }
 .sp-tools { padding:4px; }
 #sales-record .sp-tools button { padding:6px 9px; gap:5px; min-height:30px; }
+.sp-detail { position:relative; }
+#sales-record .sp-tools .sp-caret { width:11px; margin-left:-4px; }
+#sales-record .sp-tools .sp-quick-share { display:none; }
+#sales-record .sp-viewport:is([data-mode="compare"],[data-mode="show"]) .sp-quick-share,
+#sales-record .sel-product-workspace:has(#specification[data-collapsed]) .sp-quick-share { display:inline-flex; }
+.sp-parts,.sp-timeline {
+  border:1px solid #c7dfe4; border-radius:14px; background:var(--sp-glass);
+  backdrop-filter:blur(14px); box-shadow:var(--sp-shade),0 9px 30px #22445317;
+  animation:sp-pop .2s ease-out;
+}
+.sp-parts {
+  position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%); z-index:3;
+  width:min(185px,73cqw); max-height:min(310px,44vh); overflow:auto; padding:6px; scrollbar-width:thin;
+}
+.sp-parts h4 { text-align:left; padding:6px 9px; color:var(--sp-muted); }
+#sales-record .sp-tools .sp-parts button {
+  width:100%; display:block; overflow:hidden; text-align:left; text-overflow:ellipsis; color:var(--sp-text);
+}
+.sp-timeline {
+  display:flex; justify-content:center; align-items:center; gap:7px; padding:3px 5px 3px 12px;
+  font-size:12px; white-space:nowrap;
+}
+.sp-timeline small { font:600 11px var(--sp-numbers); color:var(--sp-accent); }
+.sp-stops { display:flex; align-items:center; }
+#sales-record .sp-timeline button { min-height:24px; min-width:23px; padding:4px; border-radius:7px; }
+#sales-record .sp-stops button { min-width:15px; padding:1px; }
+.sp-stops button::after { content:""; background:#d8e7eb; width:100%; height:3px; border-radius:3px; transition:background .25s; }
+.sp-stops button[data-at="true"]::after { background:#16828f; }
+.sp-stage:has(.sp-timeline) .sp-field { transform:translateY(-12px); }
 .sp-mini-tools { display:none; padding:4px 6px 4px 12px; width:100%; gap:9px; }
 .sp-mini { display:flex; flex:auto; align-items:center; gap:7px; min-width:0; }
 .sp-mini .sp-level { flex:none; }
@@ -189,6 +225,7 @@
   transform:translateX(-50%); background:#9eb9c4; transition:background .16s,width .16s;
 }
 .sp-divider:is(:hover,:active)::after { background:#106f79; width:6px; }
+@keyframes sp-pop { from { opacity:0; translate:0 5px; } }
 @keyframes sp-fade { from { opacity:0; } }
 @keyframes sp-rise { from { opacity:.15; transform:translateY(3px); } }
 @container sp-model (width < 575px) {
@@ -196,8 +233,13 @@
   .sp-stage-head .sp-faces { display:none; }
   .sp-stage-head { inset:9px 10px auto; }
 }
+@container sp-model (width < 490px) {
+  #sales-record .sp-ui .sp-tools button > span { clip-path:inset(100%); position:absolute; }
+  #sales-record .sp-ui .sp-tools button { padding-inline:8px; }
+  #sales-record .sp-ui .sp-tools button .sp-caret { display:none; }
+}
 @container sp-model (width < 355px) {
-  #sales-record .sp-ui .sp-tools button svg { display:none; }
+  .sp-stops { display:none; }
   #sales-record .sp-ui .sp-tools button { padding-inline:5px; }
   .sp-stage-head .sp-actions { gap:2px; }
   #sales-record .sp-stage-head .sp-actions button svg { display:none; }
@@ -205,8 +247,7 @@
   .sp-stage-head small { font-size:10px; }
 }
 @container sp-model (width < 246px) {
-  #sales-record .sp-ui .sp-tools button svg { display:block; }
-  #sales-record .sp-ui .sp-tools button span { clip-path:inset(100%); position:absolute; }
+  #sales-record .sp-ui .sp-tools button { padding-inline:4px; }
   #sales-record .sp-quick button { width:24px; }
   .sp-mini output { display:none; }
   .sp-stage-head small { display:none; }
@@ -220,7 +261,7 @@
 }
 @media (max-width:1000px) {
   .sp-place { min-height:420px; height:max(420px,calc(100dvh - 272px)); }
-  .sp-stage-head .sp-actions,.sp-mini-tools { display:flex; }
+  .sp-stage-head .sp-actions,.sp-mini-tools,#sales-record .sp-tools .sp-quick-share { display:flex; }
   .sp-compact-notice { display:block; position:absolute; inset:0; background:#f6fbfd; }
   .sp-compact-notice .sp-notice { height:100%; justify-content:center; }
   #sales-record .sp-ui .sp-back { display:inline-flex; }
@@ -239,5 +280,7 @@
   #sales-record .sp-viewport[data-mode="show"] .sp-tools button { padding-inline:7px; font-size:12px; }
 }
 @media (prefers-reduced-motion:reduce) {
+  .sp-parts,.sp-timeline { animation:none; }
+  .sp-field { transition:none; }
   #sales-record .sp-ui button,.sp-switches i,.sp-switches i::after,.sp-spread input::-webkit-slider-thumb, #sales-record .sp-wide[open], .sp-viewport .sp-stage, .sp-panel { animation:none; transition:none; }
 }

@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Component, Layer, SalesModel } from "./sales-scene";
+import { dimensions } from "./sales-dimensions";
 
 export type Surface = "stainless" | "steel" | "smooth" | "texture" | "galvanized";
 const finishes: Record<Surface, [number, number, number]> = {
@@ -199,5 +200,5 @@ export function inspect(model: SalesModel, svg: SVGSVGElement) {
       m.transparent = init.transparent; m.opacity = init.alpha; m.depthWrite = init.depth;
     }
   }
-  return { finish, pick, measure, style, overlay, dispose, list, box };
+  return { finish, pick, measure, style, overlay, dispose, list, box, dimensions: dimensions(model,list,solid) };
 }

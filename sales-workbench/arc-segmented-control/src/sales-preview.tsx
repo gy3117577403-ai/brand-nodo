@@ -1,7 +1,7 @@
 import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Box, ChevronLeft, Columns2, DoorClosed, DoorOpen, Eye, FileText, Layers,
-  MonitorPlay, RotateCcw, Orbit, Route, Tags, X } from "lucide-react";
+  MonitorPlay, RotateCcw, Orbit, Route, Tags, X, Ruler, Share2, Play, Pause, ScanSearch, ChevronDown, Redo2 } from "lucide-react";
 import { TimedLoad } from "./quote-cost-progress";
 import { cabinetCategory, cabinetLabel, isSalesAE } from "./selection-mount-material";
 import type { SelectionLine, Specs } from "./selection-api";
@@ -10,7 +10,9 @@ import { materialsChanged } from "./material-management";
 import { ScenePool, type SalesModel } from "./sales-scene";
 import type { Surface } from "./sales-inspection";
 import { createStage, initialView, type Direction, type Options } from "./sales-model-stage";
+import { useTour, type Viewer } from "./sales-tour";
 import "./sales-preview.css";
+import { SalesShare } from "./sales-share";
 
 type Layout = "inline" | "compare" | "show";
 type Props = {
@@ -47,10 +49,19 @@ function useController(props: Props, pool: ScenePool) {
   const [layout, setLayout] = useState<Layout>("inline");
   const [options, set] = useState<Options>(initialView);
   const [free, setFree] = useState(false);
+  const [viewer,connect]=useState<Viewer>();
+  const [sharing,share]=useState<Viewer>();
+  const tour=useTour(set,viewer,active);
   const orbit = useCallback(() => {
     setFree(true);
-    set(old => old.spin ? {...old,spin:false} : old);
-  }, []);
+    tour.pause(true);
+  }, [tour.pause]);
+  function openShare() {
+    if (!viewer) return;
+    if (tour.step?.playing) tour.pause();
+    else set(old=>({...old,spin:false}));
+    share(viewer);
+  }
   const [attempt, retry] = useState(0);
   const [result, receive] = useState<{key: string; pool: ScenePool; model?: SalesModel; error?: string}>();
   const prompt = guidance(fields);
@@ -78,28 +89,32 @@ function useController(props: Props, pool: ScenePool) {
     pool.pin(model);
     setLayout("inline");
     set(initialView);
+    share(undefined);
     setFree(false);
     return () => pool.pin();
   }, [model, pool]);
-  useLayoutEffect(() => { if (!active) setLayout("inline"); }, [active]);
+  useLayoutEffect(() => { if (!active) {setLayout("inline");share(undefined);} }, [active]);
   useEffect(() => {
-    if (!active || !line.engineering || !key) return;
+    if (!active || !line.engineering || !key || sharing) return;
     // Recheck a linked task on return from the engineering workspace. A signature hit reuses the same object.
     const resume = () => { if (!document.hidden && layout === "inline") retry(n => n + 1); };
     document.addEventListener("visibilitychange", resume);
     return () => document.removeEventListener("visibilitychange", resume);
-  }, [active, key, layout, line.engineering]);
+  }, [active, key, layout, line.engineering, sharing]);
   function view(direction: Direction, reset = false) {
+    tour.cancel();
     setFree(false);
-    set(old => ({ ...(reset ? initialView : old), direction, spin: false, frame: old.frame + 1 }));
+    set(old => ({ ...(reset ? initialView : old), direction, detail:undefined, still:false, spin:false,frame:old.frame+1 }));
   }
   function change(next: Partial<Options>) {
-    if (next.spin) setFree(true);
-    set(old => ({...old, spin:false, ...next}));
+    tour.cancel();
+    if (next.spin || next.detail) setFree(true);
+    set(old => ({...old, spin:false, still:false, detail:undefined,...next}));
   }
   const configure = () => { setLayout("inline"); props.configure(); };
   return { line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
-    options, change, view, free, orbit, retry: () => retry(n => n + 1) };
+    options, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
+    sharing, openShare, closeShare:()=>share(undefined), retry: () => retry(n => n + 1) };
 }
 type Controller = ReturnType<typeof useController>;
 const Context = createContext<Controller | null>(null);
@@ -179,7 +194,7 @@ function Spread({ compact = false }: {compact?: boolean}) {
 }
 
 const switches = [
-  ["names","部件名称",Tags],["guides","装配引导线",Route],["spin","自动旋转",Orbit],
+  ["dimensions","智能尺寸",Ruler],["names","部件名称",Tags],["guides","装配引导线",Route],["spin","自动旋转",Orbit],
 ] as const;
 function DisplaySettings({compact = false}: {compact?: boolean}) {
   const {options, change} = usePreview();
@@ -196,7 +211,7 @@ function DisplaySettings({compact = false}: {compact?: boolean}) {
 }
 
 export function SalesPreviewPanel() {
-  const { fields, line, model, drawing } = usePreview();
+  const { fields, line, model, drawing, viewer, openShare } = usePreview();
   if (!model) return <div className="sp-ui"><PreviewNotice/></div>;
   const hand = model.spec.model === "AE-202" ? "双开门" : model.spec.hinge === "left" ? "左单门" : "右单门";
   const material = cabinetCategory(fields) === "stainless" ? fields.cabinetGrade || fields.material || "不锈钢板" :
@@ -207,7 +222,12 @@ export function SalesPreviewPanel() {
       <div className="sp-spec"><span>AE 箱 · {hand}</span><span>{material}</span></div>
       <small>{sizes(fields)}</small>
     </header>
-    <ShowActions/>
+    <div className="sp-actions-block">
+      <ShowActions/>
+      <button className="sp-share-button" onClick={openShare} disabled={!viewer} aria-haspopup="dialog">
+        <Share2/>分享给客户
+      </button>
+    </div>
     {!drawing && <p className="sp-tip">上传图纸后可并排核对原图。</p>}
     <section className="sp-views"><h4>观察视角</h4><ViewButtons/></section>
     <Spread/>
@@ -217,14 +237,54 @@ export function SalesPreviewPanel() {
   </div>;
 }
 
+function DetailMenu() {
+  const {viewer,options,change}=usePreview();
+  const [open,toggle]=useState(false);
+  const wrap=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!open)return;
+    const outside=(e:Event)=>{if(!wrap.current?.contains(e.target as Node)) toggle(false);};
+    const key=(e:KeyboardEvent)=>{
+      if(e.key==="Escape"){e.preventDefault();e.stopPropagation();toggle(false);wrap.current?.querySelector("button")?.focus();}
+    };
+    document.addEventListener("pointerdown",outside);
+    document.addEventListener("focusin",outside);
+    document.addEventListener("keydown",key,true);
+    return ()=>{
+      document.removeEventListener("pointerdown",outside);
+      document.removeEventListener("focusin",outside);
+      document.removeEventListener("keydown",key,true);
+    };
+  },[open]);
+  return <div ref={wrap} className="sp-detail">
+    <button aria-expanded={open} aria-label="局部特写" title="局部特写" disabled={!viewer?.details.length}
+      onClick={()=>toggle(v=>!v)}><ScanSearch/><span>特写</span><ChevronDown className="sp-caret"/></button>
+    {open && <div className="sp-parts" role="group" aria-label="按部件特写">
+      <h4>局部特写</h4>
+      {viewer?.details.map(item=><button key={item.index} onClick={()=>{
+        change({detail:item.name,frame:options.frame+1,clear:false});toggle(false);
+      }}>{item.name}</button>)}
+    </div>}
+  </div>;
+}
+
 function ModelTools() {
-  const { options, view, change, free } = usePreview();
+  const { options, view, change, free, viewer, tour, openShare } = usePreview();
+  const step=tour.step;
   return <div className="sp-dock">
+    {step && <div className="sp-timeline">
+      <small>{step.index+1} / {tour.total}</small>
+      <span aria-live="polite">{tour.caption}</span>
+      <div className="sp-stops">{Array.from({length:tour.total},(_,i)=>
+        <button key={i} aria-label={"第 "+(i+1)+" 段"} data-at={i<=step.index} onClick={()=>tour.play(i)}/>)}</div>
+      <button aria-label="从头播放" title="从头播放" onClick={()=>tour.play(0)}><Redo2/></button>
+      <button aria-label="结束演示" title="结束演示" onClick={()=>view("home",true)}><X/></button>
+    </div>}
     <div className="sp-mini-tools"><Spread compact/><DisplaySettings compact/></div>
     <div className="sp-tools" role="group" aria-label="展示工具">
-      <button aria-pressed={options.open} title={options.open ? "关门" : "开门"}
+      <button aria-pressed={options.open} aria-label={options.open ? "关门" : "开门"} title={options.open ? "关门" : "开门"}
         onClick={() => change({open:!options.open,spread:0,scrub:false})}>
-        {options.open ? <DoorOpen/> : <DoorClosed/>}<span>开门</span>
+        {options.open ? <DoorOpen/> : <DoorClosed/>}<span>{options.open?"关门":"开门"}</span>
       </button>
       <button aria-pressed={options.spread > 0} title={options.spread ? "合拢" : "分组展开至 75%"} onClick={() => {
         if (!options.spread && !free && options.direction === "front") view("home");
@@ -233,13 +293,21 @@ function ModelTools() {
       <button aria-pressed={options.clear} title="透明透视" onClick={() => change({clear:!options.clear})}>
         <Eye/><span>透视</span>
       </button>
+      <DetailMenu/>
+      <button title={step?.playing?"暂停演示":step?"继续演示":"一键自动演示"} data-primary={!step || undefined}
+        aria-label={step?.playing?"暂停演示":step?"继续演示":"自动演示"} disabled={!viewer}
+        onClick={()=>step?.playing?tour.pause():tour.play(step?.index??0,!!step)}>
+        {step?.playing?<Pause/>:<Play/>}<span>{step?.playing?"暂停":step?"继续":"自动演示"}</span>
+      </button>
+      <button className="sp-quick-share" onClick={openShare} disabled={!viewer} aria-label="分享给客户" title="分享给客户"><Share2/></button>
       <button title="恢复初始展示" onClick={() => view("home",true)}><RotateCcw/><span>复位</span></button>
     </div>
   </div>;
 }
 
 function ModelCanvas({model,visible}: {model: SalesModel; visible:boolean}) {
-  const { options, fields, orbit } = usePreview();
+  const { options, fields, orbit, connect, tour } = usePreview();
+  const dimensions=useRef<HTMLCanvasElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const marks = useRef<SVGSVGElement>(null);
   const renderer = useRef<ReturnType<typeof createStage> | undefined>(undefined);
@@ -249,25 +317,28 @@ function ModelCanvas({model,visible}: {model: SalesModel; visible:boolean}) {
   const surface = surfaceFor(fields);
   useLayoutEffect(() => {
     const element = canvas.current!;
-    const lostContext = (e: Event) => { e.preventDefault(); fail(true); };
+    const lostContext = (e: Event) => { e.preventDefault(); fail(true);connect(undefined); };
     element.addEventListener("webglcontextlost", lostContext);
     focusOn("");
     try {
-      renderer.current = createStage(element,marks.current!,model,options,surface,orbit,focusOn);
+      renderer.current = createStage(element,marks.current!,dimensions.current!,model,options,surface,orbit,focusOn);
+      connect(renderer.current);
     } catch { fail(true); }
     return () => {
       element.removeEventListener("webglcontextlost",lostContext);
+      connect(undefined);
       renderer.current?.dispose();
       renderer.current = undefined;
     };
-  }, [model,attempt,orbit]);
+  }, [model,attempt,orbit,connect]);
   useLayoutEffect(() => renderer.current?.change(options,surface,visible && !lost),
     [options,surface,visible,lost,model,attempt]);
   return <>
     <div className="sp-field">
-      <canvas key={attempt} ref={canvas} aria-label="AE 箱三维模型，可拖动旋转，滚轮缩放，双击聚焦部件"/>
+      <canvas key={attempt} ref={canvas} aria-label="AE 箱三维模型，可拖动旋转，滚轮缩放，单击聚焦附件，双击聚焦板件"/>
       <svg ref={marks} className="sp-marks" aria-hidden="true"/>
-      {focus && <button className="sp-unfocus" onClick={() => renderer.current?.unfocus()} title="退出聚焦">
+      <canvas className="sp-dim-layer" ref={dimensions} aria-hidden="true"/>
+      {focus && <button className="sp-unfocus" onClick={() => {tour.pause(true);renderer.current?.unfocus();}} title="退出聚焦">
         <span>{focus}</span><X aria-hidden="true"/></button>}
     </div>
     {lost && <div className="sp-notice" role="alert"><strong>三维显示暂不可用</strong><p>请检查浏览器的硬件加速。</p>
@@ -294,7 +365,7 @@ function Divider({ ratio, resize }: { ratio: number; resize: (v: number) => void
 }
 
 export function SalesCanvas({ children }: {children: ReactNode}) {
-  const { model, active, show, setLayout, layout, configure, fields, line } = usePreview();
+  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare } = usePreview();
   const [host] = useState(() => document.createElement("div"));
   const pane = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -359,6 +430,7 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
               {presenting && <button ref={close} onClick={back} aria-label="退出客户演示"><X/>退出</button>}
             </div>
             <ModelTools/>
+            {sharing && sharing===viewer && <SalesShare model={model!} capture={viewer.capture} close={closeShare}/>}
             {presenting && <p className="sp-caption">{model!.missing.length ? "部分附件未展示 · 以确认图纸为准" : "效果示意 · 以确认图纸为准"}</p>}
             {!wide && <button className="sp-back" onClick={configure}><ChevronLeft/>返回选型</button>}
           </>}
