@@ -94,6 +94,9 @@ def archive(db, qid, line, spec, *, source=None, include_mesh=False):
         # Keep the verified solid volumes separate from the blank-development parameters.
         if include_mesh:
             source["mesh"] = mesh
+            # Carry the placement overrides from this very same approved revision.
+            source["placement"] = {k: payload[k] for k in ("assembly", "hingeSettings", "lockRules")
+                                   if k in payload}
         # Only this verified, effective model can override the live assembly.
         # Never pass the BOM to the CAD worker or use prices from the archive.
         if payload.get("materialBom"):

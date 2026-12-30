@@ -286,6 +286,8 @@ export type AssemblyPreview = {
 };
 export const previewQuoteAssembly = (quote: string, line: string, revision: number, fields: Specs, signal: AbortSignal) =>
   request<AssemblyPreview>("/quotes/" + quote + "/lines/" + line + "/assembly-preview", "POST", { revision, fields }, signal);
+export const readSalesScene = (quote: string, line: string, revision: number, fields: Specs | undefined, known: string[], signal: AbortSignal) =>
+  request<import("./sales-scene").ScenePacket>("/quotes/" + quote + "/lines/" + line + "/assembly-scene", "POST", { revision, fields, known }, signal);
 export const readAssemblyVersion = (quote: string, line: string, revision: number, model: string, signal: AbortSignal) =>
   request<{ matchVersion: string }>("/quotes/" + quote + "/lines/" + line + "/assembly-version", "POST", { revision, model }, signal);
 export interface MaterialCostRow {

@@ -2838,6 +2838,72 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
     return result
 
 
+def preview_sales_scene(db, qid, lid, data, *, root):
+    """Read the exact AE assembly. No new project, CAD job, quote snapshot or price binding."""
+    need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能查看销售预览。", 403)
+    doc = documents(db, qid)
+    line = next((item for item in doc["lines"] if item["key"] == lid), None)
+    need(line, "未找到报价明细。", 404)
+    need(type(data.get("revision")) is int and line["revision"] == data["revision"],
+         "产品已更新，请刷新后打开三维预览。", 409)
+    fields = line["fields"]
+    draft = data.get("fields")
+    if draft is not None:
+        require_review_editable(doc.get("review"))
+        need(not doc["hasOfficialVersion"] and line["status"] != "submitted" and not line.get("receipt"),
+             "已交接或已批准的产品只能预览原选型。", 409)
+        need(isinstance(draft, dict) and sales_ae(draft), "请选择 AE 单门或双门箱。")
+        fields = selection_fields(db, qid, line, draft, bind=False)
+    need(sales_ae(fields), "该系列三维预览待开发。")
+    cabinet = sales_material.cabinet_context(db, COMPANY, qid, line, fields, include_mesh=True)
+    need(cabinet.sheet, "装配清单与技术版本不一致，请核对后再预览。", 409)
+    safe = quote_bom.for_technical(cabinet.sheet)
+    sheet = {k: safe[k] for k in ("spec", "rows", "linkage", "structurePlan", "hingePlan",
+                                 "lockPlan", "fixingPlan", "liftRule", "railRule", "lampStrip",
+                                 "lockBraceRule", "holeFindings") if k in safe}
+    # Only follow asset keys resolved by the verified installation, never a client URL or item id.
+    keys = {r["id"]: r["modelAsset"] for r in sheet["rows"] if not r.get("depth")
+            and r.get("modelAsset") and r.get("modelStatus") != "restricted"}
+    inner = (sheet.get("fixingPlan") or {}).get("innerDoor") or {}
+    keys.update({"@inner/" + k["kind"]: k["modelAsset"] for k in inner.get("kits", ()) if k.get("modelAsset")})
+    controls = (sheet.get("structurePlan") or {}).get("controls") or {}
+    if any(leaf.get("stopR1") for leaf in controls.get("config", {}).get("leaves", [])):
+        keys["@stay"] = "ae-dwg-stop-2519-v2"
+    files, stamps = {}, {}
+    for key in sorted(set(keys.values())):
+        path = price_library.asset_path(root, key, "mesh")
+        if path:
+            stat = path.stat()
+            files[key] = path
+            stamps[key] = [stat.st_size, stat.st_mtime_ns]
+    source = cabinet.source
+    revision = source.get("revision")
+    # A hit is honoured only after checking access, dimensions, the effective revision and asset versions.
+    signature = sales_estimate_cache.digest([COMPANY, sheet, keys, stamps, source.get("task"), revision,
+                                             source.get("placement"), (qid, lid) if revision else None])
+    known = data.get("known")
+    if isinstance(known, list) and signature in known[:12]:
+        return {"signature": signature}
+    meshes = {}
+    for key, path in files.items():
+        try:
+            mesh = json.loads(path.read_bytes())
+            if isinstance(mesh, dict) and isinstance(mesh.get("parts"), list):
+                meshes[key] = {"parts": mesh["parts"]}
+        except (OSError, ValueError):
+            continue  # Unavailable fittings are disclosed separately in the viewer.
+    cabinet_mesh = source.get("mesh")
+    if cabinet_mesh:
+        cabinet_mesh = {k: cabinet_mesh[k] for k in ("dimensions", "hinge", "doorHinge", "parts", "parameters")
+                        if k in cabinet_mesh}
+    placement = source.get("placement") or {}
+    items = [{k: item[k] for k in ("id", "version", "name", "perUnit", "fitOverrides", "placement", "frozenFitting")
+              if k in item} for item in placement.get("assembly") or []]
+    return dict(signature=signature, sheet=sheet, keys=keys, meshes=meshes, revision=revision,
+                cabinet=cabinet_mesh, items=items, hingeSettings=placement.get("hingeSettings"),
+                lockRules=placement.get("lockRules"))
+
+
 def preview_assembly(db, qid, lid, data, *, root=None, covers=None, version_only=False, cache_path=None):
     doc = documents(db, qid)
     require_review_editable(doc.get("review"))
@@ -5678,7 +5744,7 @@ class Handler(BaseHTTPRequestHandler):
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
                         bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
                         assembly_preview = (len(rest) == 4 and rest[1] == "lines"
-                                            and rest[3] in ("assembly-preview", "assembly-version") and self.command == "POST")
+                                            and rest[3] in ("assembly-preview", "assembly-version", "assembly-scene") and self.command == "POST")
                         material_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "material-preview" and self.command == "POST"
                         labor_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-preview" and self.command == "POST"
                         labor_setting = len(rest) == 4 and rest[1] == "lines" and rest[3] == "labor-setting" and self.command == "PUT"
@@ -5731,6 +5797,9 @@ class Handler(BaseHTTPRequestHandler):
                                 return self.reply(200, encoded(result).encode())
                         elif bom_preview:
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
+                        elif assembly_preview and rest[3] == "assembly-scene":
+                            result = preview_sales_scene(db, uid(rest[0]), uid(rest[2]), data, root=self.catalog_assets)
+                            return self.reply(200, encoded(result).encode())
                         elif assembly_preview:
                             result = preview_assembly(db, uid(rest[0]), uid(rest[2]), data,
                                                       version_only=rest[3] == "assembly-version", cache_path=self.server.db_path,

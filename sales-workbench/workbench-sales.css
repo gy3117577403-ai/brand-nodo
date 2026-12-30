@@ -46,8 +46,6 @@
 #sales-error-dialog h2 { margin: 0; font-size: 18px; color: var(--danger, #ad2340); }
 #sales-error-dialog p { margin: 12px 0 20px; overflow-wrap: anywhere; line-height: 1.6; white-space: pre-wrap; }
 #sales-error-dialog button { display: block; margin-inline-start: auto; }
-.sales-order-match p { line-height: 1.65; margin-block: 0 12px; }
-.sales-order-match dd { overflow-wrap: anywhere; }
 #sales-record-body {
   position: relative;
   grid-row: 3;
@@ -1832,16 +1830,26 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   font-weight: 650;
 }
 #sales-record .sales-workspace-tabs button[aria-selected="true"] { box-shadow: var(--queue-card-shadow); }
-#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tablist"] {
-  display:flex; justify-content:flex-start; align-items:stretch; gap:12px; padding:0 12px; margin:0;
-  min-height:46px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:#f4f9fa;
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tablist"],
+#sales-record .sales-workspace-details .sales-workspace-tabs:not([hidden]) {
+  display:flex; align-items:stretch; width:auto; gap:3px; padding:3px; margin:8px 10px 4px;
+  min-height:37px; border:1px solid #d9e6eb; border-radius:13px;
+  background:linear-gradient(128deg,#ebf3f6,#f4f9fa); box-shadow:inset 0 1px 3px #47607309;
 }
-#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"] {
-  padding:0 3px; border-radius:0; background:transparent; color:var(--muted); box-shadow:none;
-  transition:color .16s,box-shadow .16s;
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"],
+#sales-record .sales-workspace-details .sales-workspace-tabs [role="tab"] {
+  flex:1; padding:0 5px; border:0; border-radius:10px; color:#536e7c;
+  background:transparent; box-shadow:none; transition:color .16s;
+  font:600 13px/1.4 var(--quote-serif,"Noto Serif SC",SimSun,serif);
 }
-#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"][aria-selected="true"] {
-  color:var(--focus); box-shadow:inset 0 -2px #1d8893;
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"]:is([aria-selected=true],:hover),
+#sales-record .sales-workspace-details .sales-workspace-tabs [role="tab"]:is([aria-selected=true],:hover) {
+  color:#006873;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"] > span[aria-hidden],
+#sales-record .sales-workspace-details .sales-workspace-tabs [role="tab"][aria-selected=true] {
+  border:1px solid #d3e2e6; background:linear-gradient(165deg,#fff,#f8fdfd);
+  box-shadow:inset 0 1px #fff,0 2px 5px #24485910,0 1px 1px #2448590b;
 }
 #sales-record :is(.sel-product-head header, .sales-workspace-products-heading) h2 {
   font:700 17px/1.35 var(--quote-serif,serif); color:var(--text);

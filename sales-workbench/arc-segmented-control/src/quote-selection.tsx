@@ -98,9 +98,9 @@ import type { SalesDraft } from "./quote-intake-store";
 import { QuoteActivity } from "./quote-data-log";
 import type { ProjectAudit } from "./quote-project-cost";
 import { discountedCents, quoteComponentPricing, type QuotePriceAudit } from "./quote-price-audit";
-import { matchOrder, specificationKey } from "./quote-history-match";
+import { SalesCanvas, SalesPreview, SalesPreviewPanel } from "./sales-preview";
 import { reportSalesError, useSalesError } from "./sales-error";
-import { formatQuoteTime, quoteConfirmedForOrder, listSalesOrders, readQuoteVersion, type QuoteVersion } from "./quote-flow-api";
+import { formatQuoteTime, quoteConfirmedForOrder, type QuoteVersion } from "./quote-flow-api";
 import { isAssemblyOption, usePartDirectory } from "./quote-assembly";
 import "./selection.css";
 
@@ -194,62 +194,6 @@ function quoteProductSeries(fields: Specs) {
   const series = raw.trim().toUpperCase().replace(/_(SINGLE|DOUBLE)$/, "");
   if (fields.series || mergedSeries(series) === "AE") return series;
   return selectedSeries(fields)?.value ?? series;
-}
-
-function HistoryOrders({ target }: { target: Parameters<typeof matchOrder>[0] }) {
-  const [result, setResult] = useState<Awaited<ReturnType<typeof matchOrder>>>();
-  const [message, setMessage] = useState("正在匹配历史订单…");
-  const [retry, setRetry] = useState(0);
-  const [failed, setFailed] = useState(false);
-  const spec = specificationKey(target);
-  const { series, customer, customerId, quoteId } = target;
-  useEffect(() => {
-    setResult(undefined);
-    setFailed(false);
-    if (!series || !spec) {
-      setMessage("请先在选型配置中填写产品系列和完整规格。");
-      return;
-    }
-    if (!customerId && (!customer || customer === "客户待补录")) {
-      setMessage("请先选择客户。");
-      return;
-    }
-    const controller = new AbortController();
-    const { signal } = controller;
-    setMessage("正在匹配历史订单…");
-    void listSalesOrders().then(async ({ orders }) => {
-      if (signal.aborted) return;
-      if (!orders) {
-        setMessage("暂无可用的历史订单。");
-        return;
-      }
-      const found = await matchOrder({ series, customer, customerId, quoteId, model: spec },
-        orders, id => readQuoteVersion(id, signal), signal);
-      if (signal.aborted) return;
-      setResult(found);
-      setMessage(found ? "" : "该客户暂无同系列、同规格的历史订单。");
-    }).catch(() => {
-      if (signal.aborted) return;
-      const message = "历史订单读取失败，请重新匹配。";
-      setMessage(message);
-      setFailed(true);
-      reportSalesError(message);
-    });
-    return () => controller.abort();
-  }, [series, spec, customerId, customer, quoteId, retry]);
-  return <section className="sales-order-match" aria-label="历史订单匹配">
-    {series && spec && <p>{series} · {spec}</p>}
-    {message && <p role="status">{message.startsWith("正在") ? <TimedLoad label="匹配历史订单" /> : message}</p>}
-    {failed && <Button size="sm" type="button" onClick={() => setRetry(n => n + 1)}>重新匹配</Button>}
-    {result && <><h3>最近匹配订单</h3>
-      <dl className="sales-workspace-summary">
-        <div><dt>订单号</dt><dd>{result.order.id}</dd></div>
-        <div><dt>确认日期</dt><dd>{result.order.confirmedOn?.slice(0, 10)}</dd></div>
-        <div><dt>产品名称</dt><dd>{result.line.name}</dd></div>
-        <div><dt>订货数量</dt><dd>{result.line.quantity} {result.line.unit}</dd></div>
-      </dl>
-      <a href={"?project=" + encodeURIComponent(result.order.id)} target="_blank" rel="noopener">查看历史订单</a></>}
-  </section>;
 }
 
 function fixedPriceAccessory(fields: Specs) {
@@ -520,6 +464,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const [pastStep, setPastStep] = useState<3 | 4 | 5>();
   const [inspecting, setInspecting] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState("configuration");
+  const [revealSpec, setRevealSpec] = useState(false);
   const reprice = usePriceRevision(canRevise ? approved : undefined);
   const checkingData = workspaceTab === "pricing";
   const [marginLine, setMarginLine] = useState<string>();
@@ -1942,6 +1887,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }, () => setNotice("修改已保存。"));
   }
   function openWorkspaceTab(value: string) {
+    setRevealSpec(workspaceTab === "preview" && value === "configuration");
     setCaptureKey("");
     setOpenAccessory(false);
     setCostTarget(undefined);
@@ -2154,7 +2100,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }});
   }
   const viewer = (
-    <DrawingViewer
+    <SalesCanvas><DrawingViewer
       key={line.key}
       line={line}
       stagedDrawings={stagedDrawings}
@@ -2174,7 +2120,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       replaceDisabled={locked || busy}
       onReplace={openReplacement}
       onUpload={() => resetDialog("files")}
-    />
+    /></SalesCanvas>
   );
   const cabinetSurfaceFields = ["material", "finish", "color"] as const;
   const combinedDoor = f.kind === "cabinet" && hasCombinedDoorField(f);
@@ -2280,7 +2226,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       <Tabs className="sel-workspace-tabs" value={activeTab} onValueChange={openWorkspaceTab}>
         {!checkingData && <TabsList aria-label="报价单明细">
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
-          <TabsTrigger value="matches">历史订单匹配</TabsTrigger>
+          <TabsTrigger value="preview">三维预览</TabsTrigger>
         </TabsList>}
         <div className="sel-form-scroll" ref={section} inert={editableProducts && addProductOpen}>
           <TabsContent value="configuration" key={line.key}>
@@ -2473,12 +2419,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             </div>
             </>}
           </section>}
-          <TabsContent value="matches" className="sales-quote-side-panel">
-            {activeTab === "matches" && <HistoryOrders key={line.key} target={{
-              customerId: approved?.customerId ?? quote?.intake.customerId, customer: doc.customer, quoteId: id,
-              series: quoteProductSeries(f), width: f.width, height: f.height, depth: f.depth,
-              model: f.kind === "cabinet" ? "" : f.model,
-            }} />}
+          <TabsContent value="preview">
+            {activeTab === "preview" && <SalesPreviewPanel/>}
           </TabsContent>
         </div>
       </Tabs>
@@ -2670,19 +2612,24 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         )}
         {compact && !checkingData && (
           <div className="sel-mobile-nav">
-            <button aria-pressed={side === "drawing"} onClick={() => setSide("drawing")}>
+            <button aria-pressed={side === "drawing" && activeTab !== "preview"} onClick={() => { openWorkspaceTab("configuration"); setSide("drawing"); }}>
               核对原图
             </button>
-            <button aria-pressed={side === "spec"} onClick={cancelSize}>
-              逐项选型
+            <button aria-pressed={side === "spec" && activeTab !== "preview"} onClick={() => { openWorkspaceTab("configuration"); cancelSize(); }}>
+              选型配置
             </button>
+            <button aria-pressed={activeTab === "preview"} onClick={() => openWorkspaceTab("preview")}>三维预览</button>
           </div>
         )}
       </div>
+      <SalesPreview quote={id} line={line} fields={f} active={activeTab === "preview"} enabled={!checkingData}
+        draft={!!(buffer || migrated.has(line.key)) && !locked && !doc.hasOfficialVersion && !line.receipt}
+        drawing={!!(line.files.length || stagedDrawings.length)}
+        configure={() => { openWorkspaceTab("configuration"); if (compact) setSide("spec"); }}>
       <div className="sel-workspace sel-workspace-with-products" data-checking={checkingData || undefined}>
-        {checkingData ? right : compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
+        {checkingData ? right : compact ? <>{productRail}{side === "drawing" || activeTab === "preview" ? viewer : right}</> : (
           <div className="sel-product-workspace" data-fixed-drawing>
-            <ResizablePanels key={id} layoutKey={"quote." + id} reveal={editingName ? "products" : undefined} label="调整产品、图纸与选型栏宽度">
+            <ResizablePanels key={id} layoutKey={"quote." + id} reveal={editingName ? "products" : revealSpec ? "specification" : undefined} label="调整产品、图纸与选型栏宽度">
               <ResizablePanel id="products" label="产品" defaultSize={16} minSize={216} maxSize={278} collapsible>
                 {productRail}
               </ResizablePanel>
@@ -2696,6 +2643,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           </div>
         )}
       </div>
+      </SalesPreview>
       <ProductDeleteDialog items={deleteTargets} batch={deletingBatch} error={error} busy={productBusy}
         quantity={item => [selectionFields(item).quantity || item.quantity, selectionFields(item).unit || item.unit].join(" ")}
         onCancel={() => { setDeleting(undefined); setError(""); }}

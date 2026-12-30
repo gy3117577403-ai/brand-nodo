@@ -1,0 +1,308 @@
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Box, ChevronLeft, Columns2, DoorClosed, DoorOpen, Eye, FileText, Layers,
+  MonitorPlay, RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { TimedLoad } from "./quote-cost-progress";
+import { cabinetCategory, cabinetLabel, isSalesAE } from "./selection-mount-material";
+import type { SelectionLine, Specs } from "./selection-api";
+import { onSnapshotClear } from "./workspace-snapshot";
+import { materialsChanged } from "./material-management";
+import { ScenePool, type SalesModel } from "./sales-scene";
+import { createStage, initialView, type Direction, type Options } from "./sales-model-stage";
+import "./sales-preview.css";
+
+type Layout = "inline" | "compare" | "show";
+type Props = {
+  quote: string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
+  drawing: boolean; configure: () => void; children: ReactNode;
+};
+const sizes = (f: Specs) => [f.width, f.height, f.depth].join(" × ") + " mm";
+const faces = [["home", "立体"], ["front", "正面"], ["side", "侧面"], ["top", "俯视"]] as const;
+
+function guidance(f: Specs) {
+  if (!f.series && !f.model && f.kind !== "accessory") return ["选择产品系列", "选择 AE 箱后可查看单门或双门模型。"];
+  if (!isSalesAE(f)) return ["待开发", "目前支持 AE 单门箱和双门箱。"];
+  const needs: string[] = [];
+  if (!f.model || !f.frontDoor) needs.push("门型");
+  if (![f.width, f.height, f.depth].every(v => Number(v) > 0)) needs.push("宽、高、深");
+  if (!cabinetCategory(f)) needs.push("柜体材质");
+  if (f.cabinetMaterial === undefined && !f.mountMaterial) needs.push("安装板材质");
+  if (!Number(f.thickness)) needs.push("料厚");
+  return needs.length ? ["补全选型", "请先填写" + needs.join("、") + "。"] : null;
+}
+
+// Keep names, quote prices, notes and the current drawing out of the modelling dependencies.
+function geometryKey(line: SelectionLine, f: Specs) {
+  const items = Object.entries(f.catalogParts ?? {}).map(([group, rows]) =>
+    [group, rows?.map(row => [row.id, row.version, row.perUnit])]);
+  return JSON.stringify([line.key, line.revision, line.engineering?.version, line.engineering?.drawingRevision,
+    line.engineering?.change?.state, f.model, f.series, f.variantCode, f.width, f.height, f.depth, f.baseHeight,
+    f.frontDoor, f.doorHinge, f.doorLock, f.rearDoor, f.thickness, f.cabinetMaterial, f.cabinetGrade,
+    f.material, f.mountMaterial, f.innerEquipment, f.structure, f.sheetStock, items]);
+}
+
+function useController(props: Props, pool: ScenePool) {
+  const { quote, line, fields, active } = props;
+  const [layout, setLayout] = useState<Layout>("inline");
+  const [options, set] = useState<Options>(initialView);
+  const [free, orbit] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [result, receive] = useState<{key: string; pool: ScenePool; model?: SalesModel; error?: string}>();
+  const prompt = guidance(fields);
+  const key = !prompt ? JSON.stringify([quote, geometryKey(line, fields), attempt]) : "";
+  const resolved = result?.pool === pool && result.key === key;
+  const model = resolved ? result.model : undefined;
+  const error = resolved ? result.error : undefined;
+  const show = active && !!model;
+  const current = useRef(props);
+  current.current = props;
+  useEffect(() => {
+    if (!props.enabled || !key || resolved) return;
+    let stopped = false;
+    const timer = window.setTimeout(() => {
+      const input = current.current;
+      pool.load(key, quote, line.key, line.revision, input.draft ? input.fields : undefined)
+        .then(model => { if (!stopped) receive({key, pool, model}); })
+        .catch(reason => {
+          if (!stopped) receive({key, pool, error: reason instanceof Error ? reason.message : "三维资料暂不可用。"});
+        });
+    }, active ? 0 : 650);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [key, quote, line.key, line.revision, active, resolved, pool, props.enabled]);
+  useLayoutEffect(() => {
+    pool.pin(model);
+    setLayout("inline");
+    set(initialView);
+    orbit(false);
+    return () => pool.pin();
+  }, [model, pool]);
+  useLayoutEffect(() => { if (!active) setLayout("inline"); }, [active]);
+  useEffect(() => {
+    if (!active || !line.engineering || !key) return;
+    // Recheck a linked task on return from the engineering workspace. A signature hit reuses the same object.
+    const resume = () => { if (!document.hidden && layout === "inline") retry(n => n + 1); };
+    document.addEventListener("visibilitychange", resume);
+    return () => document.removeEventListener("visibilitychange", resume);
+  }, [active, key, layout, line.engineering]);
+  function view(direction: Direction, reset = false) {
+    orbit(false);
+    set(old => ({ ...(reset ? initialView : old), direction, frame: old.frame + 1 }));
+  }
+  function change(next: Partial<Options>) { set(old => ({...old, ...next})); }
+  const configure = () => { setLayout("inline"); props.configure(); };
+  return { line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
+    options, change, view, free, orbit, retry: () => retry(n => n + 1) };
+}
+type Controller = ReturnType<typeof useController>;
+const Context = createContext<Controller | null>(null);
+const usePreview = () => useContext(Context)!;
+
+export function SalesPreview(props: Props) {
+  const [epoch, invalidate] = useState(0);
+  const pool = useMemo(() => new ScenePool(), [props.quote, epoch]);
+  useEffect(() => {
+    const refresh = () => invalidate(n => n + 1);
+    const off = onSnapshotClear(refresh);
+    window.addEventListener(materialsChanged, refresh);
+    return () => {
+      window.removeEventListener(materialsChanged, refresh);
+      off();
+      pool.dispose();
+    };
+  }, [pool]);
+  const value = useController(props, pool);
+  return <Context.Provider value={value}>{props.children}</Context.Provider>;
+}
+
+function PreviewNotice() {
+  const { prompt, error, retry, configure } = usePreview();
+  return <div className="sp-notice" role="status">
+    <Box size={29} strokeWidth={1.45}/>
+    {prompt || error ? <>
+      <strong>{prompt?.[0] || "暂时无法预览"}</strong><p>{prompt?.[1] || error}</p>
+      <button onClick={error ? retry : configure}>{error ? "重新读取" : "返回选型"}</button>
+    </> : <TimedLoad label="读取三维装配" />}
+  </div>;
+}
+
+function ViewButtons() {
+  const { options, free, view } = usePreview();
+  return <div className="sp-faces" role="group" aria-label="模型视角">
+    {faces.map(([dir, name]) => <button key={dir} aria-pressed={!free && options.direction === dir}
+      onClick={() => view(dir)}>{name}</button>)}
+  </div>;
+}
+
+function ShowActions() {
+  const { setLayout, drawing } = usePreview();
+  return <div className="sp-actions">
+    <button disabled={!drawing} title={drawing ? "原图与模型并排查看" : "上传图纸后可对照"}
+      onClick={() => setLayout("compare")}><Columns2/>图模对照</button>
+    <button data-primary onClick={() => setLayout("show")}><MonitorPlay/>客户演示</button>
+  </div>;
+}
+
+export function SalesPreviewPanel() {
+  const { fields, line, draft, model, options, change, configure, drawing } = usePreview();
+  if (!model) return <div className="sp-ui"><PreviewNotice/></div>;
+  const hand = model.spec.model === "AE-202" ? "双开门" : model.spec.hinge === "left" ? "左单门" : "右单门";
+  const version = model.revision ? "技术归档 V" + String(model.revision).padStart(2, "0") : draft ? "当前选型 · 未保存" : "当前选型";
+  return <div className="sp-ui sp-panel">
+    <header><strong title={line.name}>{line.name}</strong><small>{version}</small></header>
+    <dl>
+      <div><dt>柜型</dt><dd>AE 箱 · {hand}</dd></div>
+      <div><dt>宽 × 高 × 深</dt><dd>{sizes(fields)}</dd></div>
+      <div><dt>材质</dt><dd>{fields.cabinetGrade || cabinetLabel(cabinetCategory(fields)) || fields.material}</dd></div>
+    </dl>
+    <ShowActions/>
+    {!drawing && <p className="sp-tip">上传图纸后可并排核对原图。</p>}
+    <section><h4>观察视角</h4><ViewButtons/></section>
+    <section>
+      <div className="sp-level"><h4>爆炸程度</h4><output>{Math.round(100 * options.spread)}%</output></div>
+      <input type="range" min="0" max="100" value={Math.round(100 * options.spread)}
+        aria-label="紧凑式爆炸程度" onChange={e => change({spread: Number(e.target.value)/100, open: false})}/>
+      <div className="sp-level"><small>合拢</small><small>分组展开</small></div>
+    </section>
+    {model.missing.length > 0 && <details><summary>有 {model.missing.length} 项需核对</summary>
+      <p>{model.missing.join("、")}</p></details>}
+    <button className="sp-edit" onClick={configure}><SlidersHorizontal/>返回选型配置</button>
+  </div>;
+}
+
+function ModelTools() {
+  const { options, view, change } = usePreview();
+  return <div className="sp-tools" role="group" aria-label="展示工具">
+    <button aria-pressed={options.open} onClick={() => change({open: !options.open, spread: 0})}>
+      {options.open ? <DoorClosed/> : <DoorOpen/>}{options.open ? "关门" : "开门"}
+    </button>
+    <button aria-pressed={options.spread > 0} onClick={() => {
+      if (!options.spread && options.direction === "front") view("home");
+      change({spread: options.spread ? 0 : 1, open: false});
+    }}>
+      <Layers/>{options.spread ? "合拢" : "爆炸图"}
+    </button>
+    <button aria-pressed={options.clear} onClick={() => change({clear: !options.clear})}><Eye/>透视</button>
+    <button title="恢复初始展示" aria-label="复位" onClick={() => view("home", true)}><RotateCcw/><span>复位</span></button>
+  </div>;
+}
+
+function ModelCanvas({ model }: { model: SalesModel }) {
+  const { options, orbit } = usePreview();
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const renderer = useRef<ReturnType<typeof createStage> | undefined>(undefined);
+  const [lost, fail] = useState(false);
+  const [attempt, retry] = useState(0);
+  useLayoutEffect(() => {
+    const element = canvas.current!;
+    const lostContext = (e: Event) => { e.preventDefault(); fail(true); };
+    element.addEventListener("webglcontextlost", lostContext);
+    try { renderer.current = createStage(element, model, options, () => orbit(true)); }
+    catch { fail(true); }
+    return () => {
+      element.removeEventListener("webglcontextlost", lostContext);
+      renderer.current?.dispose();
+      renderer.current = undefined;
+    };
+  }, [model, attempt, orbit]);
+  useLayoutEffect(() => renderer.current?.change(options), [options]);
+  return <>
+    <canvas key={attempt} ref={canvas} aria-label="AE 箱三维模型，可拖动旋转，滚轮缩放"/>
+    {lost && <div className="sp-notice" role="alert"><strong>三维显示暂不可用</strong><p>请检查浏览器的硬件加速。</p>
+      <button onClick={() => { fail(false); retry(n => n + 1); }}>重新显示</button></div>}
+  </>;
+}
+
+function Divider({ ratio, resize }: { ratio: number; resize: (v: number) => void }) {
+  const set = (n: number) => resize(Math.max(30, Math.min(70, Math.round(n))));
+  return <div className="sp-divider" role="separator" aria-label="调整原图和模型比例" aria-orientation="vertical"
+    tabIndex={0} aria-valuemin={30} aria-valuemax={70} aria-valuenow={ratio}
+    onPointerDown={e => e.currentTarget.setPointerCapture(e.pointerId)}
+    onPointerMove={e => {
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+      set(100 * (e.clientX - rect.left) / rect.width);
+    }} onDoubleClick={() => set(50)}
+    onKeyDown={e => {
+      if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
+        e.preventDefault();
+        set(e.key === "Home" ? 30 : e.key === "End" ? 70 : ratio + (e.key === "ArrowRight" ? 2 : -2));
+      }
+    }} />;
+}
+
+export function SalesCanvas({ children }: {children: ReactNode}) {
+  const { model, active, show, setLayout, layout, configure, fields, line } = usePreview();
+  const [host] = useState(() => document.createElement("div"));
+  const pane = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  const [ratio, resize] = useState(50);
+  const [onPaper, paper] = useState(false);
+  const [started, start] = useState<SalesModel>();
+  const wide = layout !== "inline" && show;
+  const compare = wide && layout === "compare";
+  const presenting = wide && layout === "show";
+  useLayoutEffect(() => { if (show) start(model); else if (model !== started) start(undefined); }, [show, model, started]);
+  useLayoutEffect(() => {
+    const modal = dialog.current!;
+    const container = pane.current!;
+    host.className = "sp-host";
+    if (!wide) { container.append(host); return () => host.remove(); }
+    // Move one persistent portal. Resizing the PDF and WebGL viewport must not remount either viewer.
+    modal.append(host);
+    const origin = document.activeElement as HTMLElement | null;
+    modal.showModal();
+    close.current?.focus({preventScroll: true});
+    const screen = stage.current!;
+    const exit = () => { if (!document.fullscreenElement) setLayout("inline"); };
+    if (presenting) {
+      document.addEventListener("fullscreenchange", exit);
+      if (!document.fullscreenElement && screen.requestFullscreen)
+        void screen.requestFullscreen({ navigationUI: "hide" }).catch(() => { /* modal already fills the page */ });
+    }
+    return () => {
+      document.removeEventListener("fullscreenchange", exit);
+      if (document.fullscreenElement === screen) void document.exitFullscreen().catch(() => {});
+      modal.close();
+      host.remove();
+      if (origin?.isConnected) origin.focus({preventScroll: true});
+    };
+  }, [host, wide, presenting, setLayout]);
+  const back = () => { setLayout("inline"); paper(false); };
+  return <>
+    <div className="sp-place" ref={pane}/>
+    <dialog ref={dialog} className="sp-wide" aria-label={presenting ? "客户演示" : "图模对照"}
+      onCancel={e => { e.preventDefault(); back(); }}/>
+    {createPortal(<div className="sp-viewport" data-mode={show ? layout : "drawing"} data-paper={compare && onPaper || undefined}>
+      {compare && <div className="sp-ui sp-top">
+        <strong><Columns2/>图模对照</strong><span>{line.name}</span>
+        <div className="sp-switch">
+          <button aria-pressed={onPaper} onClick={() => paper(true)}><FileText/>图纸</button>
+          <button aria-pressed={!onPaper} onClick={() => paper(false)}><Box/>模型</button>
+        </div>
+        <button ref={close} onClick={back}><X/>退出</button>
+      </div>}
+      <div className="sp-split" style={compare ? { gridTemplateColumns: "minmax(0, " + ratio + "fr) 12px minmax(0, " + (100-ratio) + "fr)" } : undefined}>
+        <div className="sp-paper" inert={show && !compare} aria-hidden={show && !compare}>{children}</div>
+        {compare && <Divider ratio={ratio} resize={resize}/>}
+        <div ref={stage} className="sp-stage sp-ui" aria-hidden={!show} inert={!show}>
+          {model && (show || model === started) && <ModelCanvas model={model}/>}
+          {show && <>
+            <div className="sp-stage-head">
+              <div><strong>{presenting ? line.name : model!.spec.model + (model!.spec.model === "AE-202" ? " · 双门" : " · 单门")}</strong>
+                <small>{sizes(fields)}</small></div>
+              {wide ? <ViewButtons/> : <ShowActions/>}
+              {presenting && <button ref={close} onClick={back} aria-label="退出客户演示"><X/>退出</button>}
+            </div>
+            <ModelTools/>
+            <p className="sp-caption">{presenting ? (model!.missing.length ? "部分附件未展示 · 以确认图纸为准" : "效果示意 · 以确认图纸为准")
+              : "拖动旋转　滚轮缩放　右键平移"}</p>
+            {!wide && <button className="sp-back" onClick={configure}><ChevronLeft/>返回选型</button>}
+          </>}
+        </div>
+        {active && !model && <div className="sp-ui sp-compact-notice"><PreviewNotice/></div>}
+      </div>
+    </div>, host)}
+  </>;
+}
