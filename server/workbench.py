@@ -73,6 +73,7 @@ import quote_temporary_prices
 import sales_assembly
 import sales_coating
 import sales_estimate_cache
+import exhibit_office
 import sales_measure_cache
 import sales_material
 import sales_door_lock
@@ -5740,6 +5741,22 @@ class Handler(BaseHTTPRequestHandler):
                         data = json.loads(body)
                         need(isinstance(data, dict), "请求格式无效。", 400)
                         calculating = len(rest) == 2 and rest[1] == "calculate" and self.command == "POST"
+                        if (self.command == "POST" and len(rest) == 4 and rest[1] == "lines"
+                                and rest[3] == "exhibit"):
+                            need(self.principal and self.role in ("sales", "admin") and not self.trial,
+                                 "请从正式销售工作台管理分享。", 403)
+                            qid, lid = uid(rest[0]), uid(rest[2])
+                            quote = record(db, qid)
+                            need(self.role == "admin" or quote["owner"] == self.owner, "仅经办销售可分享。", 403)
+                            item = db.execute("SELECT revision FROM lines WHERE quote_id=? AND id=?",
+                                              (qid, lid)).fetchone()
+                            need(item, "产品已移除，请刷新。", 404)
+                            try:
+                                result = exhibit_office.manage(self.server.db_path, self.owner, qid, lid,
+                                                               data, item["revision"])
+                            except exhibit_office.ShareProblem as exc:
+                                need(False, str(exc), 409)
+                            return self.reply(200, encoded(result).encode())
                         sales_pricing = len(rest) == 2 and rest[1] == "calculate-sales" and self.command == "POST"
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"
                         bom_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "bom-preview" and self.command == "POST"
@@ -5799,6 +5816,9 @@ class Handler(BaseHTTPRequestHandler):
                             return self.reply(200, encoded(preview_bom(db, uid(rest[0]), uid(rest[2]), data)).encode())
                         elif assembly_preview and rest[3] == "assembly-scene":
                             result = preview_sales_scene(db, uid(rest[0]), uid(rest[2]), data, root=self.catalog_assets)
+                            if self.principal and not self.trial:
+                                result["shareProof"] = exhibit_office.proof(self.owner, uid(rest[0]), uid(rest[2]),
+                                                                           data["revision"], result["signature"])
                             return self.reply(200, encoded(result).encode())
                         elif assembly_preview:
                             result = preview_assembly(db, uid(rest[0]), uid(rest[2]), data,

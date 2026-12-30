@@ -1,0 +1,67 @@
+.so-panel[data-page="4"] .ss-foot small { flex:1; }
+.so-panel .so-tabs button { flex:none; white-space:nowrap; }
+.sx-body {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(355px,43%); grid-template-rows:minmax(0,1fr);
+  height:clamp(390px,70dvh,634px); min-height:0; overflow:auto; overscroll-behavior:contain;
+}
+.sx-stage {
+  position:relative; display:grid; place-items:center; min-height:0; padding:13px;
+  background:radial-gradient(ellipse at 36% 24%,#fdfefe,#e7f2f5 63%,#dcecf0);
+  box-shadow:inset -1px 0 #d4e6ec; animation:ss-in .24s ease-out;
+}
+.sx-phone {
+  display:grid; place-items:center; overflow:hidden; height:100%; max-width:100%; min-height:0; aspect-ratio: .56;
+  border-radius:26px; padding:5px; border:1px solid #afc4ca; background:linear-gradient(125deg,#fff,#cddfe4,#fff);
+  box-shadow:0 22px 44px -21px #18516160,0 4px 10px #2f677212,inset 0 1px #fff;
+}
+.sx-phone iframe { display:block; border:0; border-radius:21px; width:100%; height:100%; min-height:0; min-width:0; background:#edf6f8; }
+.sx-phone span { padding:16px; color:#416571; font-size:13px; }
+.sx-controls { overflow:auto; padding:20px 23px; scrollbar-width:thin; font-size:13px; line-height:1.6; }
+.sx-row,.sx-row strong,.sx-row label,.sx-note strong,.sx-choice,.sx-actions,.sx-qr,.sx-qr a {
+  display:flex; align-items:center; gap:7px;
+}
+.sx-row { justify-content:space-between; min-height:38px; margin-block:7px; }
+.sx-row:first-child { margin:0; }
+.sx-row strong { font-size:15px; font-weight:600; }
+.sx-body svg { width:16px; height:16px; }
+.sx-controls small { display:block; margin:4px 0 12px; font-size:12px; }
+.sx-note,.sx-confirm {
+  padding:12px 14px; background:linear-gradient(135deg,#f5fafb,#eaf5f7); border:1px solid #cde5eb; color:#325c68;
+  border-radius:14px; margin:12px 0; animation:ss-in .19s ease-out;
+}
+.sx-note strong { color:#125d68; margin-bottom:5px; font-weight:600; }
+.sx-choice { gap:2px; background:#f1f7f8; padding:3px; border-radius:13px; }
+#sales-record .so-panel .sx-controls button { font-size:13px; padding:6px 10px; min-height:32px; }
+#sales-record .so-panel .sx-controls button[aria-pressed=true] { color:#006874; background:white; box-shadow:0 1px 4px #15475720; }
+#sales-record .so-panel #sx-secure { display:flex; justify-content:flex-start; width:37px; min-height:22px; padding:2px; background:#cbdbe1; border-radius:12px; }
+#sales-record .so-panel #sx-secure[aria-checked=true] { background:#067883; }
+#sx-secure i { width:16px; height:16px; background:white; box-shadow:0 1px 3px #16434f32; border-radius:100%; transition:transform .2s ease; }
+#sx-secure[aria-checked=true] i { transform:translateX(15px); }
+#sales-record .so-panel .sx-create { width:100%; margin-block:6px 3px; min-height:39px; justify-content:center; }
+#sales-record .so-panel .sx-controls button[data-danger] { color:#9e3f37; }
+.sx-controls :is(input,textarea,select) { display:block; border-radius:11px; border:1px solid #cddfe5; background:#fff; color:#183749; font:inherit; width:100%; padding:9px 12px; }
+.sx-controls textarea { min-height:94px; }
+.sx-history { border-top:1px solid #d6e7eb; margin-top:17px; padding-top:9px; }
+.sx-pick { position:relative; display:block; margin-block:8px; }
+.sx-pick select { appearance:none; padding-right:26px; }
+.sx-pick svg { position:absolute; right:9px; top:13px; pointer-events:none; }
+.sx-qr { gap:12px; margin:14px 0; animation:ss-in .2s ease-out; }
+.sx-qr strong { font-size:12px; }
+.sx-qr a { display:inline-flex; vertical-align:middle; text-decoration:none; color:#136c75; gap:4px; }
+.sx-qr canvas { width:39%; height:auto; image-rendering:pixelated; border:1px solid #d3e4e9; border-radius:10px; }
+.sx-actions { margin-top:10px; }
+#sales-record .so-panel .sx-actions button { flex:1; justify-content:center; border-color:#c2dce2; }
+@media(max-height:700px) and (min-width:761px){
+  .sx-stage { min-height:448px; }
+  .sx-body { grid-template-rows:minmax(448px,1fr); }
+}
+@media(max-width:760px){
+  .sx-body { display:block; }
+  .sx-stage { height:clamp(450px,65dvh,580px); }
+  .sx-controls { padding:12px 17px; }
+  .so-panel[data-page="4"] .ss-foot small { display:none; }
+}
+@media(prefers-reduced-motion:reduce){
+  #sx-secure i { transition:none; }
+  .sx-stage,.sx-note,.sx-confirm,.sx-qr { animation:none; }
+}

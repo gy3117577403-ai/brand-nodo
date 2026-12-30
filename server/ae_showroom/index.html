@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive,noimageindex">
+<meta name="theme-color" content="#eef6f8">
+<title>AE 系列机柜 · 三维展厅</title>
+<link rel="stylesheet" href="/exhibit/hall.css">
+<script defer src="/exhibit/viewer.js"></script>
+</head>
+<body>
+<main>
+  <section id="welcome" role="status">
+    <div class="emblem" aria-hidden="true"><span></span></div>
+    <h1>AE 系列机柜</h1>
+    <p id="notice">正在准备三维展示…</p>
+    <form id="access" hidden>
+      <input aria-label="访问码" id="pin" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="输入 6 位访问码" pattern="[0-9]{6}" required>
+      <button>进入展厅</button>
+    </form>
+    <button hidden id="retry">重新连接</button>
+  </section>
+  <section id="hall" hidden>
+    <canvas id="stage" aria-label="三维柜体，单指旋转，双指缩放与移动，轻点部件查看局部"></canvas>
+    <header><div><small>AE &nbsp; / &nbsp; 系列机柜</small><h1 id="title"></h1><p id="outline"></p></div>
+      <div id="top"><button id="full" aria-label="全屏展示"></button><button id="reset" aria-label="还原视角"></button></div>
+    </header>
+    <div id="labels" aria-hidden="true"></div>
+    <div id="hint" role="status">单指旋转　双指缩放　轻点部件看细节</div>
+    <div id="dock">
+      <div id="secondary">
+        <button id="play" aria-pressed="false"></button>
+        <span id="chapter"></span>
+        <button id="focus" aria-pressed="false">局部特写</button>
+      </div>
+      <section id="details" hidden aria-label="部件特写"></section>
+      <section id="spread" hidden><span>合拢</span><input aria-label="爆炸程度" id="amount" type="range" min="0" max="100" value="83"><output id="percent">83%</output></section>
+      <nav aria-label="展示工具">
+        <button id="door" aria-pressed="false"></button>
+        <button id="explode" aria-pressed="false"></button>
+        <button id="glass" aria-pressed="false"></button>
+        <button id="size" aria-pressed="false"></button>
+      </nav>
+      <p id="foot">选型示意 · 以双方确认图纸为准</p>
+    </div>
+  </section>
+</main>
+</body></html>

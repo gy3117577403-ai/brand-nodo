@@ -23,7 +23,7 @@ interface Assembly {
   hingeSettings?: HingeSettings;
   lockRules?: LockRules;
 }
-export type ScenePacket = { signature: string } & Partial<Assembly>;
+export type ScenePacket = { signature: string; shareProof?:string } & Partial<Assembly>;
 export type SalesModel = ReturnType<typeof assemble>;
 export type Layer = "left" | "right" | "mount" | "inner" | "body" | "roof" | "base";
 export type Component = { layer: Layer; name: string; major: boolean };
@@ -231,6 +231,8 @@ export class ScenePool {
   private models = new Map<string, SalesModel>();
   private loads = new Map<string, Promise<SalesModel>>();
   private bindings = new Map<string, string>();
+  private tickets = new Map<string,string>();
+  shareProof(key:string){ return this.tickets.get(key)??""; }
   private lifetime = new AbortController();
   private visible?: SalesModel;
   pin(model?: SalesModel) { this.visible = model; }
@@ -263,6 +265,9 @@ export class ScenePool {
       this.models.delete(packet.signature);
       this.models.set(packet.signature, model);
       this.bindings.set(key, packet.signature);
+      this.tickets.delete(key);
+      if(packet.shareProof)this.tickets.set(key,packet.shareProof);
+      if(this.tickets.size>64)this.tickets.delete(this.tickets.keys().next().value!);
       if (this.bindings.size > 64) this.bindings.delete(this.bindings.keys().next().value!);
       for (const [id, previous] of this.models) {
         if (this.models.size <= 12) break;

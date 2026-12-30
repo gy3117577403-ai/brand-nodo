@@ -1,6 +1,7 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {X,Image as Photo,Play,Film,FileText,MessageCircle,Pause,Download,Clipboard,
-  Share2,Package,Check,ChevronLeft,ChevronRight,RotateCcw,ArrowRight,LoaderCircle,Layers,AlertCircle,Info} from "lucide-react";
+  QrCode,Share2,Package,Check,ChevronLeft,ChevronRight,RotateCcw,ArrowRight,LoaderCircle,Layers,AlertCircle,Info} from "lucide-react";
+import {Exhibit} from "./sales-exhibit";
 import {ImagePane} from "./sales-share";
 import type {SalesModel} from "./sales-scene";
 import {deliver,bundle,loadLogo,type Snapshot} from "./sales-images";
@@ -11,7 +12,7 @@ import {pages,pageArt} from "./sales-publication";
 import {paintMovie,codecLicense} from "./sales-movie";
 import "./sales-output.css";
 
-const tabs=[["高清图片",Photo],["演示视频",Film],["PDF 方案书",FileText],["微信发送",MessageCircle]] as const;
+const tabs=[["高清图片",Photo],["演示视频",Film],["PDF 方案书",FileText],["微信发送",MessageCircle],["在线分享",QrCode]] as const;
 type Props={model:SalesModel;capture:Snapshot;source:SalesSource;close:()=>void};
 const size=(blob:Blob)=>(blob.size/1048576).toFixed(1)+" MB";
 function useBlob(blob?:Blob){
@@ -206,7 +207,8 @@ export function SalesShare({model,capture,source,close}:Props) {
     <div className="so-tabs" role="group" aria-label="分享内容">{tabs.map(([label,Icon],i)=>
       <button key={label} aria-pressed={tab===i} onClick={()=>select(i)}><Icon/>{label}
         {i===3&&ready&&<Check/>}</button>)}</div>
-    {tab===0?<ImagePane model={model} capture={capture} packageButton={packageButton}/>:<>
+    {tab===0?<ImagePane model={model} capture={capture} packageButton={packageButton}/>:tab===4?
+      <Exhibit key={scope+model.signature} source={source} model={model} done={close}/>:<>
       <div className="so-content">
         <div className="so-demo" key={tab}>
           {tab===3?<Dispatch key={key} brief={brief} media={media} report={say}

@@ -4,7 +4,7 @@ import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
 import type { Specs } from "./selection-api";
 
 export type SalesSource={
-  quote:string; line:string; actor:string; seller:string; customer:string; fields:Specs;
+  quote:string; line:string; revision:number; proof:string; actor:string; seller:string; customer:string; fields:Specs;
   studio:()=>Showcase;
 };
 export type Settings={
