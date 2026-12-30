@@ -22,9 +22,9 @@ function load(key:string):Local {
   return {recent:[],stars:[]};
 }
 const tabs=["本单","最近","常用","收藏"] as const;
-export function DimensionsInput({fields:f,onChange,readOnly,problem,issueMessage,tools,profile,owner,others,saved,capturing}:{
+export function DimensionsInput({fields:f,onChange,readOnly,problem,issueMessage,tools,actions,profile,owner,others,saved,capturing}:{
   fields:Specs;onChange:(f:Specs)=>void;readOnly:boolean;problem:SpecKey|null;issueMessage?:string;
-  tools:ReactNode;profile?:Profile;owner?:string;others:Specs[];saved:Specs;capturing?:boolean
+  tools:ReactNode;actions?:ReactNode;profile?:Profile;owner?:string;others:Specs[];saved:Specs;capturing?:boolean
 }){
   const [paste,setPaste]=useState<{raw:Size;result:Size}>();
   const [tab,setTab]=useState<typeof tabs[number]>();
@@ -88,6 +88,7 @@ export function DimensionsInput({fields:f,onChange,readOnly,problem,issueMessage
   const base=Number(f.baseHeight);
   return <div className="sel-field sel-dimensions tune-dims" role="group" aria-label="尺寸（mm）" ref={group}>
     <div className="dimension-heading"><strong>尺寸 <small>mm</small></strong>
+      {actions}
       {tools}
       <button type="button" title="常用尺寸、本单及收藏" aria-label="常用尺寸" disabled={readOnly}
         onClick={()=>setTab(order.length?"本单":local.stars.length?"收藏":"最近")}><Ruler size={15}/></button>

@@ -21,19 +21,19 @@ import {
 } from "./price-library-api";
 import "./price-library.css";
 
-export function PriceFacts({ item }: { item: PriceRecord }) {
+export function PriceFacts({ item, configurationOnly = false }: { item: PriceRecord; configurationOnly?: boolean }) {
   const facts = [
     ["采购规格", item.specification],
     ["模型版次", item.version ? [item.modelCode !== item.code ? item.modelCode : "", "V" + String(item.version).padStart(2, "0")].filter(Boolean).join(" · ") : ""],
     ["工程状态", item.modelStatus === "pending" ? modelStatus.pending : ""],
-    ["价格性质", item.basis],
-    ["生效日期", item.effectiveFrom],
-    ["取价依据", item.note],
+    ...(configurationOnly ? [] : [["价格性质", item.basis], ["生效日期", item.effectiveFrom], ["取价依据", item.note]]),
   ].filter(([, value]) => value);
   return <div className="price-facts">
-    <span className="price-facts-label">{item.hasSalesPrice === undefined ? "核算单价" : "销售价"}</span>
-    <UnitPrice item={item} />
-    {item.supplySource && <p>辅材依据　{item.supplySource}</p>}
+    {!configurationOnly && <>
+      <span className="price-facts-label">{item.hasSalesPrice === undefined ? "核算单价" : "销售价"}</span>
+      <UnitPrice item={item} />
+      {item.supplySource && <p>辅材依据　{item.supplySource}</p>}
+    </>}
     <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   </div>;
 }

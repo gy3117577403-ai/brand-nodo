@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Folder, Plus, Trash2, X } from "lucide-react";
 import { TimedLoad } from "./quote-cost-progress";
 import { Accordion } from "./arc/accordion/accordion";
@@ -8,7 +9,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { SearchField } from "./arc/search-field/search-field";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Input } from "./arc/input/input";
-import { amount, modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
+import { modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyProcess, type AssemblyRow,
   type DoorLockChoice, type InnerAssembly, type InnerEquipment, type Specs } from "./selection-api";
 import { isAssemblyOption, useAssembly, useAssemblyDirectory, type PartDirectory } from "./quote-assembly-cache";
@@ -26,7 +27,6 @@ import "./quote-assembly.css";
 export { isAssemblyOption, usePartDirectory } from "./quote-assembly-cache";
 
 type Props = {
-  priceDetails?: ReactNode;
   context: ModelContext;
   fields: Specs;
   revision: number;
@@ -53,10 +53,40 @@ const usage = (perUnit: number, quantity: string) => {
 
 function Amounts({ part, total }: { part: Pick<AssemblyProcess, "perUnit" | "unit">; total?: number | string | null }) {
   if (part.perUnit == null) return <span className="assembly-amounts">待取量</span>;
-  return <span className="assembly-amounts">
-    <span aria-label={total == null ? "用量" : "每台用量"}>{part.perUnit} {part.unit}</span>
-    {total != null && <span aria-label="整单用量">{total} {part.unit}</span>}
+  const summary = total == null ? part.perUnit + " " + part.unit
+    : "每台 " + part.perUnit + " " + part.unit + "，整单 " + total + " " + part.unit;
+  return <span className="assembly-amounts" title={summary} aria-label={summary}>
+    <span>{part.perUnit}</span>
+    {total != null && <span>{total}</span>}
+    <small>{part.unit}</small>
   </span>;
+}
+
+// Counts belong to the sales view only. Keep the process length and original
+// identifiers intact for adjustments, technical handoff and saved snapshots.
+function selectionAmount(node: AssemblyNode, fields: Specs) {
+  if (node.id.startsWith("process:") && node.code === linkage.foamRule.code && node.unit === "米") {
+    // One display ring per leaf. The paired-door overlap stays in the original process.
+    const double = fields.frontDoor === "DOUBLE" || (!fields.frontDoor && ["AE_DOUBLE", "AE-202"].includes(fields.model));
+    const rings = node.inner || !double ? 1 : 2;
+    return { unit: "圈", perUnit: rings, total: usage(rings, fields.quantity) };
+  }
+  return {
+    unit: node.unit,
+    perUnit: node.perUnit,
+    total: node.total ?? (node.perUnit == null ? null : usage(node.perUnit, fields.quantity)),
+  };
+}
+
+function AssemblyLine({ invalid, actions, children }: { invalid: boolean; actions: boolean; children: ReactNode }) {
+  const still = useReducedMotion();
+  const present = useIsPresent();
+  return <motion.li data-invalid={invalid || undefined} data-actions={actions || undefined} inert={!present}
+    initial={still ? false : { opacity: 0, y: -3 }}
+    animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: still ? 0 : -2 }}
+    transition={{ duration: still ? 0 : .16, ease: "easeOut" }}>
+    {children}
+  </motion.li>;
 }
 
 const { leaf } = linkage.innerDoor.codes;
@@ -301,10 +331,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
             selected={active} disabled={disabled || existing || Boolean(blocked)}
             choose={() => choose(item)} preview={setPreview}>
             {existing ? <small>已添加</small> : blocked ? <small title={"与" + blocked.name + "互斥"}>与{blocked.name}互斥</small>
-              : <span className="assembly-price">
-                {!independent && item.price != null && item.basis === "业务价"
-                  ? amount(item.price) + " / " + item.unit : item.unit}
-              </span>}
+              : <span className="assembly-unit">{item.unit}</span>}
           </AccessoryOption>;
         })}
       </ul>,
@@ -416,7 +443,7 @@ export function QuoteAssembly(props: Props) {
   const { standards, optional, lockRow, index, canonical } = assemblyList(installed, selected, invalid,
     snapshot?.processes ?? data?.processes ?? [], Boolean(configuration), snapshot?.optionParents ?? data?.optionParents, inner);
   const showTotals = multipleUnits(fields.quantity);
-  const amountLabels = showTotals && <div className="assembly-row-labels">每台　/　整单</div>;
+  const amountLabels = showTotals && <div className="assembly-row-labels">每台 / 整单</div>;
   const lockTrigger = useRef<HTMLButtonElement>(null);
   const included = new Set(installed.map(row => row.id));
   // Never copy standard rows into the billable selection, even if a catalogue
@@ -585,22 +612,19 @@ export function QuoteAssembly(props: Props) {
   function renderNode(node: AssemblyNode): ReactNode {
     const part = node.selected;
     const live = part && onChange && data?.ready ? data.options.find(item => item.id === part.id) : undefined;
-    const current = live ?? part;
     const reason = part && (invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : ""));
     const parent = node.parentItemId && index.get(canonical(node.parentItemId));
     const panel = inner?.parentItemId === node.id && inner.options.length ? inner : undefined;
     const canAdd = onChange && !reason && (Boolean(panel) || options.some(item => childOf(item, node.id) &&
       !selected.some(chosen => chosen.id === item.id)));
-    const total = part ? usage(part.perUnit, fields.quantity)
-      : node.total ?? (node.perUnit != null ? usage(node.perUnit, fields.quantity) : null);
-    const quantities = <Amounts part={node} total={showTotals ? total : undefined} />;
-    const name = <span title={node.title}>{node === lockRow && inner ? "外门 · " : ""}{node.name}
-      {current?.price != null && current.basis === "业务价" && <small>{amount(current.price)} / {current.unit}</small>}
-    </span>;
-    return <li key={node === lockRow ? "door-lock" : node.id} data-invalid={reason ? true : undefined}
-      data-actions={canAdd || (part && onChange) ? true : undefined}>
+    const amount = selectionAmount(node, fields);
+    const quantities = <Amounts part={amount} total={showTotals ? amount.total : undefined} />;
+    const label = (node === lockRow && inner ? "外门 · " : "") + node.name;
+    const name = <span className="assembly-name" title={[label, node.title].filter(Boolean).join(" · ")}>{label}</span>;
+    return <AssemblyLine key={node === lockRow ? "door-lock" : node.id}
+      invalid={Boolean(reason)} actions={Boolean(canAdd || (part && onChange))}>
       {node === lockRow && lockControl ? <span className="assembly-door-lock">{name}{lockControl}</span> : name}
-      {part && canPick && !reason && live ? <button className="assembly-adjust" type="button" aria-label={"调整" + part.name}
+      {part && canPick && !reason && live ? <button className="assembly-adjust" type="button" title="调整附件或数量" aria-label={"调整" + part.name}
         onClick={event => {
           returnTo.current = event.currentTarget;
           setChoice({ initial: part, parent: parent || undefined });
@@ -611,21 +635,20 @@ export function QuoteAssembly(props: Props) {
           onClick={event => { returnTo.current = event.currentTarget; setChoice({ parent: node, inner: panel }); }}>
           <Plus size={14} aria-hidden />
         </Button>}
-        {part && <button type="button" disabled={disabled || checking || loading} className="price-remove"
+        {part && <button type="button" disabled={disabled || checking || loading} className="price-remove" title={"移除" + part.name}
           aria-label={"移除" + part.name} onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
       </span>}
       {reason && <small role="alert">待处理 · {reason}</small>}
       {node.children.length > 0 && <ul className="assembly-children" aria-label={node.name + "配件"}>
-        {node.children.map(renderNode)}
+        <AnimatePresence initial={false}>{node.children.map(renderNode)}</AnimatePresence>
       </ul>}
-    </li>;
+    </AssemblyLine>;
   }
 
   if (!onChange && snapshot && !standards.length && !selected.length && !lockStatus) return null;
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
       <h3 title={origin}>附件</h3>
-      {props.priceDetails}
       {onChange && <Button ref={entry} size="sm" variant="ghost" type="button" disabled={!canPick}
         title={data?.ready && !options.length ? emptyMessage : undefined}
         onClick={() => { returnTo.current = entry.current; setChoice({}); }}><Plus size={14} aria-hidden />添加附件</Button>}
@@ -637,21 +660,26 @@ export function QuoteAssembly(props: Props) {
     {error && <div className="assembly-retry">
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
-    {standards.length ? <div className="assembly-standard"><Accordion defaultOpen={0} items={[{
-      title: <span title={origin}>标配 {standards.length} 项{snapshot && <small>确认时的标配</small>}</span>,
+    {lockStatus}
+    {standards.length > 0 && <div className="assembly-standard"><Accordion defaultOpen={-1} items={[{
+      title: <span className="assembly-summary" title={origin}>标配
+        <span key={standards.length} aria-live="polite">{standards.length} 项</span>
+        {snapshot && <small>确认时的标配</small>}
+      </span>,
       content: <>
-        {lockStatus}
         {amountLabels}
-        <ul aria-label="标配清单">{standards.map(renderNode)}</ul>
+        <ul aria-label="标配清单"><AnimatePresence initial={false}>{standards.map(renderNode)}</AnimatePresence></ul>
       </>,
-    }]} /></div> : lockStatus}
-    {optional.length > 0 && <div className="assembly-selected">
-      <div className="assembly-heading">
-        <strong>选配 {optional.length} 项</strong>
-      </div>
-      {amountLabels}
-      <ul aria-label="选配清单">{optional.map(renderNode)}</ul>
-    </div>}
+    }]} /></div>}
+    <div className="assembly-selected">
+      {optional.length > 0 && <>
+        <div className="assembly-heading"><strong className="assembly-summary">选配
+          <span key={optional.length} aria-live="polite">{optional.length} 项</span>
+        </strong></div>
+        {amountLabels}
+      </>}
+      <ul aria-label="选配清单"><AnimatePresence initial={false}>{optional.map(renderNode)}</AnimatePresence></ul>
+    </div>
     {emptyCatalog && <div className="assembly-retry">
       <p role="status" className="assembly-hint">{emptyMessage}</p>
       <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={retry}>重新匹配</Button>

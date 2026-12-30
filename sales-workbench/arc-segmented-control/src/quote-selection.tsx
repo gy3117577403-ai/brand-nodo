@@ -293,11 +293,11 @@ function useOrderPreview(request?: OrderPriceRequest) {
 }
 
 function OrderReference({ source, format, children }: {
-  source: NonNullable<SelectionLine["sourceOrder"]>; format: Props["formatAmount"]; children?: ReactNode;
+  source: NonNullable<SelectionLine["sourceOrder"]>; format?: Props["formatAmount"]; children?: ReactNode;
 }) {
   return <div className="sel-order-reference" aria-label="历史订单参考" role="group">
-    <span>{source.id}</span>
-    <span>原成交单价 <b>{source.unitPriceCents == null ? "—" : format(source.unitPriceCents / 100)}</b></span>
+    <span>原单 {source.id}</span>
+    {format && <span>原成交单价 <b>{source.unitPriceCents == null ? "—" : format(source.unitPriceCents / 100)}</b></span>}
     {children && <span aria-live="polite">{children}</span>}
   </div>;
 }
@@ -695,7 +695,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
     return request.lines.length ? request : undefined;
   }, [doc, edits, migrated, readOnly]);
-  const previewOrderPrice = useOrderPreview(orderRequest);
+  const previewOrderPrice = useOrderPreview(checkingData ? orderRequest : undefined);
   const materialBook = useMaterialBook(id,
     !approved && !doc?.review && !doc?.hasOfficialVersion && !readOnly ? doc ?? undefined : undefined,
     edits, migrated, checkingData);
@@ -1287,7 +1287,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     (!isSalesAE(item.fields) || cabinetCategory(item.fields) !== "galvanized"));
   const canAdjust = Boolean(approved || review || (!aeOnly && (resumePricing || hasCalculatedProduct)));
   const draftOutputReason = aeOnly ? aeReason : busy || calculating ? "请等待当前操作完成。"
-    : partial ? "还有 " + pendingRows.length + " 项产品未完成选型，请返回选型配置保存并计算后再生成报价单。"
+    : partial ? "还有 " + pendingRows.length + " 项产品未完成选型，请完成各项选型后再生成报价单。"
     : pricingIssue ? pricingIssue
     : matchesGeneratedSheet ? ""
     : !currentCalculation ? "请先完成整单核算，再生成报价单。"
@@ -2258,14 +2258,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           {costProgress(line.key)}
           {line.status === "submitted" && line.fields.materialBom && <span className="sel-badge">已交核算</span>}
         </div>
-        {line.sourceOrder && <OrderReference source={line.sourceOrder} format={formatAmount}>
-          {previewOrderPrice(line.key, formatAmount)}
-        </OrderReference>}
+        {line.sourceOrder && <OrderReference source={line.sourceOrder} />}
         {line.status === "missing" && <p className="sel-reason">待补资料 · {line.reason}</p>}
         {f.kind === "accessory" && !locked ? (
           <fieldset disabled={busy}><QuoteAccessorySpecs key={line.key} quoteId={id} lineId={line.key}
             fields={f} onChange={edit} problem={problem} />
-            {!checkingData && f.model.trim() && pricesButton}
           </fieldset>
         ) : locked ? (
           <div className="sel-read">
@@ -2300,10 +2297,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         ) : (
           <fieldset disabled={busy}>
             <SpecForm key={line.key+":"+line.revision} quote={id} line={line}
-              impact={canChangePrices&&!aeOnly&&!line.receipt&&line.status!=="submitted"&&isSalesAE(f)&&!findIssue(f)&&
-                <SelectionImpact quote={id} line={line} f={f} disabled={priceBlocked} pending={unpricedDrafts}
-                  scope={pricingScope().map(({configuration,...entry})=>entry)}
-                  previous={isSalesAE(line.fields)&&!findIssue(line.fields)?salesPricingFields(line.fields):undefined}/>}
               previous={currentIndex>0?selectionFields(doc.lines[currentIndex-1]):undefined}
               others={doc.lines.filter(item=>item.key!==line.key).map(selectionFields)}
               fields={f}
@@ -2331,7 +2324,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           unsaved={!!buffer} confirm={()=>store("confirmed")} fit={items=>setPreviewLine({key:line.key,items})}
           send={readOnly||review?undefined:()=>void change(()=>sendToCosting(id,[line]),()=>setNotice("核算岗已收到物料清单。"))}/>}
         {hasCabinetAttachmentPicker && <QuoteMaterials key={"materials-"+line.key}
-          priceDetails={!checkingData && isSalesAE(f) && f.model ? pricesButton : undefined}
           fields={f} revision={line.revision}
           onPreview={hasCabinetAttachmentPicker && isAE(f.model) ? ()=>setPreviewLine({key:line.key}) : undefined}
           parts={hasCabinetAttachmentPicker ? f.catalogParts : undefined}
@@ -2344,27 +2336,26 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           onDoorLock={locked || !hasCabinetAttachmentPicker || !isSalesAE(f) ? undefined : doorLock => edit({ ...f, doorLock })}
           onChange={locked || busy || !hasCabinetAttachmentPicker ? undefined
             : (catalogParts, innerEquipment) => edit({ ...f, catalogParts, innerEquipment })} />}
-        {revising && <div className="sel-save-actions">
-          <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
-            onClick={() => openWorkspaceTab("pricing")}>进入调价</Button>
-        </div>}
         {!checkingData && calculationError && <div className="quote-pricing-message" role="alert">{calculationError}</div>}
-        {!locked && !revising && !approved && <div className="sel-save-actions">
-          <Button type="button" size="sm" variant="secondary" disabled={productBusy}
-            onClick={() => setClearing(line.key)}>清空</Button>
-          <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}
-            disabled={!buffer || busy || calculating} onClick={() => store("draft")}>暂存</Button>
-          {!confirmForEngineering && !aeOnly && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-            disabled={busy || calculating} aria-busy={calculating} onClick={() => void submitCalculation(true)}>
-            {calculating ? <TimedLoad compact label="计算" /> : "保存并计算"}</Button>}
-          {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-            disabled={busy || calculating || (!buffer && line.status === "confirmed")}
-            onClick={() => store("confirmed")}>确认选型</Button>}
-        </div>}
             {!approved && (line.engineering || line.files.length > 0 || confirmForEngineering) && <OfficeEngineeringHandoff key={"handoff:" + line.key} quoteId={id} line={line}
               initialChange={line.key === initialLine ? requestedChange : undefined}
               disabled={locked || busy || Boolean(buffer)}
               onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
+        {(revising || (!locked && !approved)) && <div className="sel-save-actions selection-footer">
+          {revising ? <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
+            onClick={() => openWorkspaceTab("pricing")}>进入调价</Button> : <>
+            <Button type="button" size="sm" variant="ghost" disabled={productBusy}
+              onClick={() => setClearing(line.key)}>清空</Button>
+            <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}
+              disabled={!buffer || busy || calculating} onClick={() => store("draft")}>暂存</Button>
+            {!confirmForEngineering && !aeOnly && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
+              disabled={busy || calculating} aria-busy={calculating} onClick={() => void submitCalculation(true)}>
+              {calculating ? <TimedLoad compact label="保存中" /> : "完成选型"}</Button>}
+            {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
+              disabled={busy || calculating || (!buffer && line.status === "confirmed")}
+              onClick={() => store("confirmed")}>确认选型</Button>}
+          </>}
+        </div>}
           </TabsContent>
           {checkingData && <section className="sales-quote-side-panel" aria-label="核对报价数据">
             {aeOnly?<section className="bound-bom-card">
@@ -2375,7 +2366,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             <div className="quote-check-panel">
             <div className="quote-check-fields">
               <div className="quote-pricing-settings">
-                {selectedSource && <OrderReference source={selectedSource} format={formatAmount} />}
+                {canChangePrices && !line.receipt && line.status === "confirmed" && isSalesAE(f) && !findIssue(f)
+                  && (marginLine === line.key || (displayLines.length === 1 && calculationLines[0]?.key === line.key))
+                  && <SelectionImpact key={line.key} quote={id} line={line} f={f} disabled={priceBlocked} pending={unpricedDrafts}
+                    scope={pricingScope().map(({ configuration, ...entry }) => entry)}
+                    previous={isSalesAE(line.fields) && !findIssue(line.fields) ? salesPricingFields(line.fields) : undefined} />}
+                {selectedSource && <OrderReference source={selectedSource} format={formatAmount}>
+                  {previewOrderPrice(marginLine || calculationLines[0]?.key || line.key, formatAmount)}
+                </OrderReference>}
                 {seriesDiscounts.length > 0 && <section className="quote-product-discount" aria-label="折扣系数">
                   <h3>折扣系数</h3>
                   {seriesDiscounts.map(group => <QuoteDiscountCard key={group.series} label={group.label}
@@ -2655,7 +2653,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
               edit(onCabinetChanged(f, fields), "");
               openWorkspaceTab("configuration");
               if (compact) setSide("spec");
-              setNotice("方案已带入本产品草稿，请核对分色和附件后保存并计算。");
+              setNotice("方案已带入本产品草稿，请核对分色和附件后点击「完成选型」。");
             } : undefined}
         draft={!!(buffer || migrated.has(line.key)) && !locked && !doc.hasOfficialVersion && !line.receipt}
         drawing={!!(line.files.length || stagedDrawings.length)}

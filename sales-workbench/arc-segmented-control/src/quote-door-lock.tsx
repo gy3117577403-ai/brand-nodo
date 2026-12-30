@@ -15,13 +15,6 @@ const notes: Record<DoorLockChoice, string> = {
   none: "同时移除上下锁杆",
 };
 
-function difference(lock: AssemblyDoorLock) {
-  if (lock.value === "stock") return "";
-  if (lock.deltaCents == null) return "";
-  if (!lock.deltaCents) return "无差价";
-  return (lock.deltaCents > 0 ? "+" : "−") + (Math.abs(lock.deltaCents) / 100).toFixed(2) + " 元/台";
-}
-
 export function QuoteDoorLock({ context, revision, fields, lock, trigger, invalid, disabled, onApply }: {
   context: ModelContext;
   revision: number;
@@ -38,7 +31,6 @@ export function QuoteDoorLock({ context, revision, fields, lock, trigger, invali
   const [pending, setPending] = useState<DoorLockChoice>();
   const [error, setError] = useState("");
   const available = lock.options.some(option => option.value !== lock.value);
-  const delta = difference(lock);
 
   useEffect(() => () => request.current?.abort(), [quote, line, revision, lock]);
   useEffect(() => {
@@ -88,7 +80,7 @@ export function QuoteDoorLock({ context, revision, fields, lock, trigger, invali
       onApply(value, result);
       setOpen(false);
       showQuoteToast({ tone: "success", message: value === "stock" ? "已恢复随规格 · " + next.current
-        : [next.current, difference(next)].filter(Boolean).join(" · ") });
+        : "已更换 · " + next.current });
     } catch (cause) {
       if (!controller.signal.aborted) setError(explain(cause));
     } finally {
@@ -103,7 +95,6 @@ export function QuoteDoorLock({ context, revision, fields, lock, trigger, invali
     <Button type="button" ref={trigger} variant="ghost" size="sm" disabled={disabled || !available}
       aria-haspopup="dialog" aria-keyshortcuts="L" aria-label="换锁" title={available ? "更换标配门锁 (L)" : lock.reason}
       onClick={() => setOpen(true)}>换锁 <kbd>L</kbd></Button>
-    {delta && <small>{delta}</small>}
     {!available && lock.reason && <small>{lock.reason}</small>}
     <Dialog open={open} onOpenChange={value => { if (!value) close(); }}>
       <DialogContent title="更换标配门锁" className="arc-workbench-theme assembly-lock-dialog"

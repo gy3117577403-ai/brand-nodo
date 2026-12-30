@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState } from "react";
 import { MapPin, ScanLine } from "lucide-react";
 import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
@@ -135,7 +135,7 @@ export function SpecForm({
   fields: f,
   savedFields,
   plate = "galvanized",
-  productKey, quote, line, previous, others=[], impact,
+  productKey, quote, line, previous, others=[],
   onChange:commit,
   readOnly,
   preview,
@@ -148,7 +148,7 @@ export function SpecForm({
   fields: Specs;
   savedFields: Specs;
   plate?: Specs["mountMaterial"];
-  productKey?: string; quote?:string; line?:SelectionLine; previous?:Specs; others?:Specs[]; impact?:ReactNode;
+  productKey?: string; quote?:string; line?:SelectionLine; previous?:Specs; others?:Specs[];
   onChange: (v: Specs) => void;
   readOnly: boolean;
   preview: (key: SpecKey) => void;
@@ -198,9 +198,9 @@ export function SpecForm({
     ? [...grades, { value: f.material, label: f.material + "（原记录）", disabled: true }]
     : grades;
   const materialTime = useLoadingTime(useMaterialCatalog && !materials && !materialLoadFailed);
-  const materialEmptyMessage = materialLoadFailed ? "读取板料价格失败，请重新打开选型"
-    : materialTime ? "正在读取板料价格 · " + materialTime : grades.length ? "没有匹配的材质"
-      : "板料价格库暂无可选材质";
+  const materialEmptyMessage = materialLoadFailed ? "读取板料目录失败，请重新打开选型"
+    : materialTime ? "正在读取板料目录 · " + materialTime : grades.length ? "没有匹配的材质"
+      : "板料目录暂无可选材质";
   const doorTitleId = useId();
   const changedFrom = (key: "material" | "finish" | "color") =>
     f[key] !== savedFields[key] ? savedFields[key] : "";
@@ -298,15 +298,14 @@ export function SpecForm({
           <SeriesQuantity key={productKey} fields={f} disabled={readOnly} integer={integerQuantity} change={v=>set("quantity",v)}
             error={quantityError}>{hint("quantity")}</SeriesQuantity>
         </div>
-        {cabinet&&line&&!readOnly&&tools}
         {cabinet && <DimensionsInput key={[productKey,f.series,source.book?.preferenceKey].join("|")} fields={f}
           profile={profile} owner={source.book?.preferenceKey} others={others} saved={savedFields} capturing={capturing} onChange={onChange} readOnly={readOnly} problem={problem} issueMessage={issueMessage}
-          tools={<>
+          actions={line&&!readOnly&&tools} tools={<>
             <DimensionOrigins fields={f} preview={preview}/>
             {captureSize && <Button type="button" variant="ghost" size="sm" className="dimension-scan"
               title={hasDrawing ? "框住一组宽 × 高 × 深，阅图时可按 D" : "请先上传当前产品的图纸"}
-              aria-keyshortcuts="D" aria-pressed={capturing} disabled={readOnly || !hasDrawing} onClick={captureSize}>
-              <ScanLine size={15} aria-hidden/>{capturing ? "取消框选" : "框选识别"}<kbd aria-hidden>D</kbd>
+              aria-label={capturing ? "取消框选" : "框选识别尺寸 (D)"} aria-keyshortcuts="D" aria-pressed={capturing} disabled={readOnly || !hasDrawing} onClick={captureSize}>
+              <ScanLine size={15} aria-hidden/><span className="tune-scan-label">{capturing ? "取消框选" : "框选识别"}</span><kbd aria-hidden>D</kbd>
             </Button>}
           </>} />}
         {!cabinet && (f.kind || f.material) && (useMaterialCatalog ? chooseMaterial : input("material"))}
@@ -336,7 +335,7 @@ export function SpecForm({
               const sheetStock={...f.sheetStock};
               for(const key of Object.keys(f.panelChoices??{}))delete sheetStock[key];
               onChange({...f,panelChoices,sheetStock});
-            }}/>{impact}
+            }}/>
         </>}
         ae={salesAE||ae} grades={profile?.materials} personal={personal} tools={k=>bind(k,changedFrom(k))}
         hint={hint} apply={patch=>{

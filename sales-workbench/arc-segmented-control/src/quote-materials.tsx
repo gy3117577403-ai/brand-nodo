@@ -132,7 +132,7 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
         {visible && <ModelViewer key={item.meshUrl ?? item.id} item={item}
           loadingIndicator={<TimedLoad compact label="正在加载三维模型" />} />}
         <section className="price-detail-info" aria-label="当前预览型号">
-          <PriceFacts item={item} />
+          <PriceFacts item={item} configurationOnly />
           <MaterialTags item={item} info={catalog.materialCatalog} full />
           <Button size="sm" variant="secondary"
             disabled={item.selectable === false || item.applicable === false || (choice?.id === item.id && choice.revision === item.revision)} onClick={() => select(item)}>
@@ -155,21 +155,23 @@ function MaterialChooser({ kind: initialKind, initial, visible, context, product
   </DialogContent>;
 }
 
-export function QuotePartsList({ items, base, change, remove, invalid, empty = "暂无已选项" }: {
+export function QuotePartsList({ items, base, change, remove, invalid, empty = "暂无已选项", configurationOnly = false }: {
+  configurationOnly?: boolean;
   invalid?: string[];
   items: PricePart[]; base: string; change?: (item: PricePart) => void; remove?: (item: PricePart) => void; empty?: string;
 }) {
   if (!items.length) return <p className="price-material-empty">{empty}</p>;
-  const complete = items.every((part) => part.price !== null);
-  const subtotal = items.reduce((sum, part) => sum + (part.price === null ? 0 : Number(part.price) * part.perUnit), 0);
+  const complete = !configurationOnly && items.every((part) => part.price !== null);
+  const subtotal = complete ? items.reduce((sum, part) => sum + (part.price === null ? 0 : Number(part.price) * part.perUnit), 0) : 0;
   return <>
-    <ul className="price-material-list">{items.map((part) => <li key={part.id}>
-      <div><strong>{part.name}</strong>
-        {invalid?.includes(part.id) && <strong className="mat-warning">不适用当前柜型，请更换或移除</strong>}<small>{[part.code, part.specification].filter(Boolean).join(" · ")}</small></div>
+    <ul className="price-material-list" data-configuration={configurationOnly || undefined}>{items.map((part) => <li key={part.id}>
+      <div><strong title={configurationOnly ? [part.name, part.code, part.specification].filter(Boolean).join(" · ") : undefined}>{part.name}</strong>
+        {invalid?.includes(part.id) && <strong className="mat-warning">不适用当前柜型，请更换或移除</strong>}
+        {!configurationOnly && <small>{[part.code, part.specification].filter(Boolean).join(" · ")}</small>}</div>
       {change
         ? <button type="button" className="price-quantity-link" title="更换型号或调整用量" aria-label={"更换" + part.name + "或调整用量"} onClick={() => change(part)}>{quantityText(part)}</button>
         : <span>{quantityText(part)}</span>}
-      {part.price == null ? <span /> : <UnitPrice item={part} />}
+      {!configurationOnly && (part.price == null ? <span /> : <UnitPrice item={part} />)}
       {remove && <button type="button" className="price-remove" aria-label={"移除" + part.name} onClick={() => remove(part)}>
         <Trash2 size={15} aria-hidden="true" />
       </button>}
@@ -179,8 +181,7 @@ export function QuotePartsList({ items, base, change, remove, invalid, empty = "
 }
 
 export function QuoteMaterials({ fields, revision, onPreview, parts, context, base, disabled, onChange, onDoorLock, onAddStandalone, openAccessoryInitially,
-  standaloneRequest, standaloneTrigger, onStandaloneConsumed, onStandaloneReady, priceDetails }: {
-  priceDetails?: React.ReactNode;
+  standaloneRequest, standaloneTrigger, onStandaloneConsumed, onStandaloneReady }: {
   fields: Specs; revision: number;
   onPreview?:()=>void; parts?: QuoteParts; context: ModelContext; base: string; disabled: boolean;
   onChange?: (parts: QuoteParts, innerEquipment?: Specs["innerEquipment"]) => void;
@@ -214,7 +215,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
     {onPreview && selected.length > 0 &&
       <Button type="button" size="sm" variant="secondary" onClick={onPreview}><Box size={15}/>装配预览</Button>}
     {compatibility.error && <p className="mat-warning" role="alert">{compatibility.error}</p>}
-    {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected} priceDetails={priceDetails}
+    {assembly ? <QuoteAssembly fields={fields} revision={revision} context={context} selected={selected}
       disabled={disabled} onChange={onChange} onDoorLock={matched ? onDoorLock : undefined} openInitially={openAccessoryInitially}
       onStandalone={matched ? onAddStandalone : undefined}
       standaloneRequest={standaloneRequest} standaloneTrigger={standaloneTrigger}
@@ -225,7 +226,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
           <Plus size={14} aria-hidden="true" />添加附件
         </Button>}
       </div>
-      <QuotePartsList invalid={compatibility.invalid} items={selected} base={base} empty="暂无附件"
+      <QuotePartsList configurationOnly invalid={compatibility.invalid} items={selected} base={base} empty="暂无附件"
         change={onChange && !disabled ? part => {
           const kind = kindOf(part);
           if (kind) open(kind, part);

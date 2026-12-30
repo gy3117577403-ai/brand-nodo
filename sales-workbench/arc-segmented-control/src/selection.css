@@ -142,18 +142,28 @@
 #sales-record .sel-form-pane[aria-label="逐项选型"] {
   background:white; border:1px solid var(--line); border-radius:12px; overflow:hidden;
   --selection-face:var(--quote-serif,"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif);
-  --selection-ink:#1e3746;
+  --selection-ink:#183744;
+  --selection-value:#203a46;
+  --selection-label:#526570;
+  --selection-muted:#647782;
+  --selection-accent:#08747c;
+  --selection-critical:#ae4249;
+  --selection-inset:clamp(12px,1vw,17px);
+  --selection-numbers:Inter,"Segoe UI","Microsoft YaHei UI",sans-serif;
   color:var(--selection-ink);
   font-family:var(--selection-face);
   -webkit-font-smoothing:auto;
 }
-#sales-record .sel-form-pane[aria-label="逐项选型"] :is([role=tab],label,legend,h3,.sel-form-title button,.sel-grid strong) {
-  font:650 14px/1.45 var(--selection-face, var(--quote-serif,serif)); letter-spacing:0;
+#sales-record .sel-form-pane[aria-label="逐项选型"] :is([role=tab],legend,h3,.sel-form-title button) {
+  font:600 14px/1.45 var(--selection-face);letter-spacing:0;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] :is(label,.sel-grid strong) {
+  font:500 13px/20px var(--selection-face);color:var(--selection-label);
 }
 #sales-record .sel-form-pane[aria-label="逐项选型"] :is(input,select,textarea,[role=combobox],.sel-save-actions button) {
   font:500 14px/1.45 var(--selection-face, var(--quote-serif,serif));
 }
-#sales-record .sel-form-pane[aria-label="逐项选型"] input::placeholder { color:#586778; opacity:1; }
+#sales-record .sel-form-pane[aria-label="逐项选型"] input::placeholder {color:var(--selection-muted);font-weight:400;opacity:1;}
 #sales-record .sel-form-pane[aria-label="逐项选型"] :is(input[type=number],input[inputmode=decimal],input[inputmode=numeric]) {
   font-family:"Segoe UI","Microsoft YaHei UI",sans-serif; font-variant-numeric:tabular-nums; font-weight:550;
 }
@@ -369,8 +379,6 @@
   padding-block: 8px 20px;
   overscroll-behavior: contain;
 }
-.sel-form-pane[aria-label="逐项选型"] .sel-save-actions { flex-wrap:wrap; gap:5px; }
-.sel-form-pane[aria-label="逐项选型"] .sel-save-actions button { padding-inline:7px; }
 .sel-save-actions {
   display: flex;
   align-items: center;
@@ -379,6 +387,28 @@
   margin-block-start: 14px;
 }
 .sel-save-actions button { flex: none; }
+#sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer {
+  position:sticky;bottom:0;z-index:5;gap:6px;flex-wrap:wrap;
+  margin:14px calc(-1 * var(--selection-inset)) 0;
+  padding:9px var(--selection-inset) max(9px,env(safe-area-inset-bottom));
+  background:linear-gradient(160deg,#fffffff7,#f1f8f9f5);
+  border-top:1px solid #d6e5e9;box-shadow:0 -4px 12px #173c4806;
+  backdrop-filter:blur(12px) saturate(1.06);
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer button {
+  min-height:33px;min-width:0;padding-inline:clamp(6px,.55vw,10px);border-radius:9px;
+  font:500 13px/1.45 var(--selection-face);white-space:nowrap;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer button:first-child:not(.quote-primary-action) {
+  margin-inline-end:auto;color:var(--selection-label);
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer button.quote-primary-action {
+  font-weight:600;border-color:#086770;background:linear-gradient(145deg,#0b7c83,#07636c);color:white;
+  box-shadow:inset 0 1px 0 #ffffff33,0 2px 5px #1244511a;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer button.quote-primary-action:hover:enabled {
+  background:#065960;
+}
 .sel-form-title {
   display: flex;
   align-items: center;
@@ -388,12 +418,15 @@
 .sel-form-title h3 {margin:0;font-size:14px;line-height:1.4;letter-spacing:0;}
 /* The Arc tab supplies its own margin. Keep a single inset above the product name. */
 #sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-scroll [role=tabpanel]:has(.sel-form-title) {margin-block-start:0;}
-#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-scroll {padding-inline:clamp(12px,1vw,17px);}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-scroll {
+  padding-inline:var(--selection-inset);scroll-padding-block:10px 72px;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-scroll:has(.selection-footer) {padding-block-end:0;}
 #sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-title {
-  min-height:35px;margin-bottom:12px;border-bottom:1px solid #e3eef1;box-sizing:border-box;padding-bottom:6px;
+  min-height:34px;margin-bottom:11px;border-bottom:1px solid #dce8ec;box-sizing:border-box;padding-bottom:7px;
 }
 #sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-title :is(h3,button.quote-product-name) {
-  font:600 14px/1.45 Inter,"Segoe UI",var(--selection-face);letter-spacing:.008em;color:#203f49;
+  font:600 16px/1.4 Inter,"Segoe UI",var(--selection-face);letter-spacing:.006em;color:var(--selection-ink);
 }
 #sales-record .sel-form-pane[aria-label="逐项选型"] .quote-product-name > span:last-child svg {width:12px;height:12px;}
 #sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-title .quote-product-entry button {
@@ -401,30 +434,59 @@
 }
 .sel-specs.fd-specs {
   --space-2:5px;--space-3:9px;--control-height-md:36px;--radius-control:9px;
-  --border:#d3e3ea;--border-strong:#cbdfe6;--surface:#fff;--foreground:#233f49;gap:15px;
+  --border:#cbdce2;--border-strong:#adcbd2;--surface:#fff;--foreground:var(--selection-value);gap:12px;
 }
 .sel-specs.fd-specs .sel-grid {gap:12px 10px;grid-template-columns:repeat(2,minmax(0,1fr));}
 .sel-specs.fd-specs .sel-grid > * {grid-column:1/-1;}
-.sel-specs.fd-specs .sc-pair {margin:0;}
-
-#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-field .sc-label,
-#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-grid :is(label,.sc-label,.dimension-heading strong) {
-  font:500 12px/20px var(--selection-face);color:#536f7b;letter-spacing:.015em;
+.sel-specs.fd-specs .sc-pair {margin:0;gap:9px;}
+.sel-specs.fd-specs .sc-pair:not(:has([data-long])) {
+  grid-template-columns:minmax(0,1fr) clamp(99px,39cqi,132px);
 }
-#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-heading strong {font-weight:600;color:#254954;}
+.sel-specs.fd-specs .sc-pair .sc-quantity>div[data-size] {--nf-step:24px;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sc-quantity [data-size] span:has(>span>input) {
+  color:var(--selection-value);font:600 15px/20px var(--selection-numbers);font-variant-numeric:tabular-nums;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sc-quantity [data-size] span:has(>input)+span {
+  font:400 12px/20px var(--selection-face);color:var(--selection-muted);margin-inline-start:4px;
+}
+@container spec-line (width < 204px) {
+  .sel-specs.fd-specs .sc-pair:not(:has([data-long])) {grid-template-columns:minmax(0,1fr);}
+}
+
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs :is(.sel-field,.sc-pair,.sel-grid) :is(label,.sc-label,.dimension-heading strong) {
+  font:500 13px/20px var(--selection-face);color:var(--selection-label);letter-spacing:.01em;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-specs.fd-specs[data-editable] .sc-label i,
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-specs.fd-specs[data-editable] .dimension-heading strong::after,
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-specs.fd-specs[data-editable] [data-spec] label::after {
+  color:var(--selection-critical);font:500 12px/1 var(--selection-numbers);
+}
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-dimensions-row [data-spec] label {
   font-size:12px;line-height:16px;margin-bottom:5px;
 }
-#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-heading {margin:0 0 3px;gap:4px;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-heading {margin:0 0 4px;gap:1px;flex-wrap:wrap;}
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-scan {font:500 12px/1.35 var(--selection-face);padding:0 4px;}
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs input[inputmode=decimal]:not([role]) {
   box-sizing:border-box;width:100%;min-width:0;min-height:36px;height:36px;
-  font:500 15px/20px Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
-  color:#233f49;border-radius:9px;
+  font:600 15px/20px var(--selection-numbers);font-variant-numeric:tabular-nums;
+  color:var(--selection-value);border-radius:9px;
 }
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs button[role=combobox] {
   min-width:0;height:36px;min-height:36px;border-radius:9px;padding-inline:9px;gap:6px;
-  color:#233f49;font:500 14px/1.4 var(--selection-face);
+  color:var(--selection-value);font:600 15px/1.4 var(--selection-face);
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs button.sc-select[role=combobox] {
+  background:linear-gradient(175deg,#fff,#f8fbfc);border-color:#cbdce2;
+  transition:border-color .16s,box-shadow .16s,background-color .16s;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs button.sc-select[role=combobox]:enabled:is(:hover,:focus-visible,[data-state=open]) {
+  border-color:#41969f;box-shadow:0 0 0 3px #08747c11;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs button.sc-select[role=combobox] [data-placeholder] {
+  font-weight:400;font-size:13px;color:var(--selection-muted);
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs :has(> .sc-problem) button.sc-select[role=combobox] {
+  border-color:var(--selection-critical);
 }
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-grid > [data-spec=frontDoor] label::after {
   content:" *";color:var(--rose-ink);
@@ -432,9 +494,14 @@
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sc-quantity input[role=spinbutton] {
   font:inherit;letter-spacing:0;font-variant-numeric:inherit;
 }
-@container spec-line (width < 245px) {
-  .fd-specs .dimension-scan kbd {display:none;}
-  .fd-specs .dimension-heading {flex-wrap:wrap;}
+@container spec-line (width < 334px) {
+  #sales-record .fd-specs .dimension-scan kbd {display:none;}
+}
+@container spec-line (width < 279px) {
+  #sales-record .fd-specs .dimension-scan .tune-scan-label {display:none;}
+}
+@media (prefers-reduced-motion:reduce) {
+  #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs button.sc-select[role=combobox] {transition:none;}
 }
 .sel-order-reference {
   display: flex;

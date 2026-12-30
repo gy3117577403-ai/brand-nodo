@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Copy, FileSearch, Undo2 } from "lucide-react";
+import { Check, Copy, FileSearch, Undo2 } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import { Input } from "./arc/input/input";
@@ -25,7 +25,7 @@ export function DoorTiles({value,items,disabled,select,invalid}:{
       const right=id==="RIGHT_SINGLE",double=id==="DOUBLE";
       return <button key={id} type="button" aria-pressed={value===id} disabled={disabled}
         title={double?"双开门 · 两侧铰链":right?"正视柜体，铰链在右":"正视柜体，铰链在左"} onClick={()=>select(id)}>
-        <svg viewBox="0 0 40 30" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.35">
+        <svg className="tune-door-shape" viewBox="0 0 40 30" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.35">
           <rect x="7" y="2" width="26" height="26" rx="2" fill="currentColor" fillOpacity=".035"/>
           <g transform={right?"translate(40 0) scale(-1 1)":undefined}>
             <path d="M7 7v4m0 8v4" strokeWidth="2.8"/>
@@ -33,7 +33,8 @@ export function DoorTiles({value,items,disabled,select,invalid}:{
             <g className="tune-leaf"><path d={double?"M7 3H20V27H7":"M7 3H32V27H7"}/><path d={double?"M17 13v4":"M28 13v4"} strokeWidth="2"/></g>
             {double&&<g className="tune-leaf right"><path d="M33 3H20V27H33"/><path d="M23 13v4" strokeWidth="2"/></g>}
           </g>
-        </svg>{label}
+        </svg><span>{label}</span>
+        <Check className="tune-door-check" size={12} strokeWidth={3} aria-hidden/>
       </button>;
     })}
   </div>;
@@ -55,7 +56,7 @@ function DrawingValues({f,line,book,doors,change}:{f:Specs;line:SelectionLine;bo
     diff.push("原图"+(doors.find(d=>d.value===attached.frontDoor)?.label??"门型不同"));
   const close=()=>edit(undefined);
   return <>
-    <button type="button" title="记录原图要求并比对" onClick={()=>edit(attached||{file:line.files[0].id})}><FileSearch size={14}/>图纸核对</button>
+    <button type="button" aria-label="图纸核对" title="图纸核对 · 记录原图要求并比对" onClick={()=>edit(attached||{file:line.files[0].id})}><FileSearch size={15}/></button>
     {!!diff.length&&<button className="tune-warn" type="button" onClick={()=>edit(attached)}>与图纸不同　{diff.join(" · ")}</button>}
     {draft&&<Dialog open onOpenChange={v=>{if(!v)close();}}>
       <DialogContent title="图纸核对" aria-describedby={undefined} className="arc-workbench-theme sc-dialog tune-dialog tune-compact"
@@ -181,9 +182,9 @@ export function useSpecActions({f,book,profile,line,previous,quote,doors,locked,
     pick(undefined);void reconcile(next);
   }
   const tools=<div className="tune-tools">
-    {candidates.length>0&&<button type="button" disabled={loading} onClick={()=>pick([candidates[0].key])}><Copy size={14}/>沿用上项</button>}
+    {candidates.length>0&&<button type="button" disabled={loading} aria-label="沿用上项" title="沿用上项 · 选择要带入的配置" onClick={()=>pick([candidates[0].key])}><Copy size={15}/></button>}
     {line&&<DrawingValues {...{f,line,book,doors}} change={apply}/>}
-    {revert&&<button type="button" title="撤销上一次调整" onClick={()=>{change(revert.before);record(undefined);ask(undefined);}}><Undo2 size={14}/>撤销</button>}
+    {revert&&<button type="button" aria-label="撤销上一次调整" title="撤销上一次调整" onClick={()=>{change(revert.before);record(undefined);ask(undefined);}}><Undo2 size={15}/></button>}
     {loading&&<small role="status">正在核对配件…</small>}
     {error&&<small role="alert" className="tune-warn">{error}</small>}
     {copy&&<Dialog open onOpenChange={v=>{if(!v)pick(undefined);}}>

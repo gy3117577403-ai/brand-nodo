@@ -30,7 +30,7 @@ export function GaugeField({f,book,profile,disabled,error,change,tools,ae}:{
     onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))toggle(false);}}
     onKeyDown={e=>{if(e.key==="Escape")toggle(false);}}>
     {tools}
-    <Input label="箱体料厚 (mm)" required value={f.thickness} disabled={disabled} inputMode="decimal" autoComplete="off"
+    <Input label="料厚 mm" title="箱体料厚（mm）" required value={f.thickness} disabled={disabled} inputMode="decimal" autoComplete="off"
       onClick={()=>toggle(true)} aria-invalid={!!error||!!warning} onChange={e=>change(e.currentTarget.value.normalize("NFKC").trim())}/>
     {!disabled&&open&&quick.length>0&&<div className="tune-quick" role="group" aria-label="常用料厚">
       {quick.map(v=><button type="button" key={v} aria-pressed={Number(f.thickness)===v}
@@ -89,7 +89,7 @@ export function PanelEditor({book,f,disabled,apply,grades}:{
   const close=()=>edit(undefined);
   return <>
     <button type="button" className="tune-panel-open" disabled={!ready&&!changed.length}
-      title={ready?"查看板件和板料价格关联":"请先选择柜体材质与料厚"} onClick={()=>edit(original)}>
+      title={ready?"查看各板件的材质与料厚":"请先选择柜体材质与料厚"} onClick={()=>edit(original)}>
       <Layers3 size={15}/>板件配置<span>{changed.length?changed.map(b=>{
         const v=resolved(f,b);
         return b.label+" "+(original[b.key]?.material||prescribed(f,b)?v.material+" ":"")+v.thickness;
@@ -105,7 +105,6 @@ export function PanelEditor({book,f,disabled,apply,grades}:{
             const pick=draft[b.key];
             const fixed=prescribed(f,b)||disabled;
             const {material,thickness,gauge,base}=resolved(f,b,draft);
-            const cost=metals[material];
             const issue=panelIssue(f,book,b,draft);
             const options=[{value:"auto",label:b.key==="mount"?"标准镀锌板":"随箱体 · "+(f.material||"—")},
               ...available.filter(v=>v!=="SGCC"||b.key!=="mount").map(v=>({value:v,label:metals[v].label}))];
@@ -118,7 +117,6 @@ export function PanelEditor({book,f,disabled,apply,grades}:{
                 <Input label={b.label+"料厚"} inputMode="decimal" value={pick?.thickness??""} placeholder={gauge}
                   aria-invalid={!!issue} onChange={e=>update(b.key,{thickness:e.currentTarget.value.normalize("NFKC").trim()||undefined})}/>
               </>}
-              <small title={cost?.source||cost?.issue}>{prescribed(f,b)?"按明细":cost?.issue?"待补价":cost?.unitPrice!=null?"¥"+cost.unitPrice+"/kg":"按价格库"}</small>
               <button type="button" disabled={fixed||!pick} title={"恢复"+b.label} aria-label={"恢复"+b.label} onClick={()=>update(b.key)}><RotateCcw size={14}/></button>
               {issue&&<small className="sc-problem" role="alert">{issue}</small>}
             </div>;

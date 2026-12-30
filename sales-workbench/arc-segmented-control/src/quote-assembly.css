@@ -1,8 +1,9 @@
 .quote-assembly {
-  container-type: inline-size;
+  container: assembly / inline-size;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: var(--workspace-control-size, 13px);
+  font: 500 13px/1.5 var(--selection-face, serif);
+  color: var(--selection-value);
 }
 .quote-assembly .price-material-heading, .assembly-heading,
 .assembly-retry, .assembly-pick-actions {
@@ -10,6 +11,19 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 10px;
+}
+#sales-record .price-materials > .quote-assembly {
+  padding: 9px 10px; background: #fff; border-color: #d5e4e9; border-radius: 11px;
+}
+#sales-record .quote-assembly .price-material-heading {
+  justify-content: space-between; gap: 4px; flex-wrap: nowrap;
+}
+#sales-record .quote-assembly .price-material-heading h3 {
+  color: var(--selection-ink); font: 600 14px/1.5 var(--selection-face);
+}
+#sales-record .quote-assembly .price-material-heading button {
+  min-height: 29px; padding-inline: 5px; white-space: nowrap;
+  font: 600 13px/1.4 var(--selection-face); color: var(--selection-accent);
 }
 .quote-assembly :is(small, .assembly-hint, .assembly-row-labels), .assembly-picker small {
   display: block;
@@ -21,7 +35,36 @@
 .quote-assembly p, .assembly-picker p { margin: 0; }
 .quote-assembly .assembly-hint { margin-block: 4px; }
 .quote-assembly :is(ul, li), .assembly-options { list-style: none; padding: 0; margin: 0; }
-.assembly-standard { --control-height-lg: 34px; --space-8: 0; --space-5: 6px; }
+.assembly-standard {
+  --control-height-lg: 34px; --space-8: 0; --space-5: 6px;
+  margin-top: 6px; border-top: 1px solid #e1ecef;
+}
+#sales-record .assembly-standard button[aria-expanded] {
+  min-height: 34px; padding-block: 4px; color: var(--selection-label); gap: 4px;
+}
+#sales-record .assembly-standard button[aria-expanded]:is(:hover,:focus-visible,[aria-expanded=true]) { color: #06636c; }
+.assembly-summary {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 13px/1.5 var(--selection-face); color: inherit;
+}
+.assembly-summary > span {
+  display: inline-block; padding-inline: 6px; border-radius: 7px; white-space: nowrap;
+  font: 500 12px/19px var(--selection-numbers); font-variant-numeric: tabular-nums;
+  background: #edf4f6; color: #465f6a;
+}
+.assembly-selected .assembly-summary > span {background:#e2f2f3;color:#06636c;}
+@media (prefers-reduced-motion:no-preference) {
+  .assembly-summary > span {animation: selection-count .2s cubic-bezier(.2,.8,.3,1);}
+}
+@keyframes selection-count {from {opacity:.45;transform:translateY(2px);} to {opacity:1;transform:none;}}
+.price-material-list[data-configuration] li {flex-wrap:nowrap;gap:6px;}
+.price-material-list[data-configuration] li > div {flex:1 1 0;}
+.price-material-list[data-configuration] li > div > strong:first-child,
+.quote-assembly .assembly-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quote-assembly .assembly-name:hover { color:#075b64; }
+.quote-assembly .assembly-door-lock {min-width:0;flex-wrap:nowrap;}
+.quote-assembly .assembly-door-lock > button {font-size:12px;min-height:24px;padding-inline:2px;}
+.assembly-unit {font-size:12px;color:#536b76;}
 .assembly-door-lock {
   display: flex;
   align-items: center;
@@ -58,16 +101,16 @@
 }
 .assembly-standard [aria-expanded] small { display: inline; margin-inline-start: 5px; }
 .assembly-heading { margin-block-start: 8px; }
-.assembly-heading strong { font-weight: 550; }
-.quote-assembly .assembly-row-labels { text-align: right; }
+.assembly-heading strong { color:var(--selection-ink); }
+.quote-assembly .assembly-row-labels { text-align: right; color:var(--selection-muted);font-size:12px; }
 .quote-assembly :is(.assembly-standard, .assembly-selected):has(.assembly-actions) .assembly-row-labels { padding-inline-end: 30px; }
 .quote-assembly li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 3px 6px;
-  padding-block: 5px;
-  font-size: var(--workspace-control-size, 13px);
+  gap: 3px 5px;
+  padding-block: 6px;
+  font-size: 13px;
 }
 .quote-assembly li + li { border-top: 1px solid var(--line); }
 .quote-assembly li[data-actions] { grid-template-columns: minmax(0, 1fr) auto auto; }
@@ -92,8 +135,8 @@
   position: relative;
   padding-block: 3px;
   border: 0;
-  color: var(--text-secondary);
-  font-size: var(--workspace-caption-size, 12px);
+  color: #4d636e;
+  font-size: 12px;
 }
 .quote-assembly .assembly-children > li::before, .quote-assembly .assembly-children > li:not(:last-child)::after {
   content: "";
@@ -120,16 +163,26 @@
 .assembly-amounts {
   display: inline-flex;
   align-items: center;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  justify-self: end; white-space: nowrap;
+  font: 600 13px/1.5 var(--selection-numbers); font-variant-numeric: tabular-nums;
 }
-.assembly-amounts > span + span::before { content: "/"; color: var(--text-secondary); margin: 0 6px; }
+.assembly-amounts > span + span::before {content: "/"; color: var(--selection-muted); margin: 0 3px;}
+.quote-assembly .assembly-amounts > small {margin-inline-start:3px;color:var(--selection-muted);font:400 12px/1.5 var(--selection-face);}
 .assembly-adjust { padding: 2px 0; border: 0; background: transparent; color: var(--operation-ink); }
 .assembly-adjust:hover { text-decoration: underline; text-underline-offset: 3px; }
-@container (max-width: 240px) {
-  .quote-assembly li > span:first-child { grid-column: 1 / -1; }
-  .quote-assembly .assembly-row-labels { text-align: left; }
-  .quote-assembly .assembly-adjust { justify-self: start; }
+@container assembly (max-width: 245px) {
+  .quote-assembly .assembly-door-lock kbd {display:none;}
+  .quote-assembly .assembly-children {margin-inline-start:0;padding-inline-start:10px;}
+  .quote-assembly li {column-gap:3px;}
+  .quote-assembly .assembly-actions {gap:0;}
+  .quote-assembly .assembly-actions > button {width:22px;}
+  .quote-assembly .assembly-standard [aria-expanded] small {font-size:11px;}
+}
+@container assembly (max-width: 180px) {
+  .quote-assembly .assembly-standard [aria-expanded] small {display:none;}
+  .quote-assembly .assembly-row-labels {margin-block:2px;}
+  .quote-assembly .assembly-actions {grid-column:1/-1;justify-self:end;}
+  .quote-assembly li[data-actions] {grid-template-columns:minmax(0,1fr) auto;}
 }
 .assembly-picker-dialog.arc-workbench-theme {
   width: min(720px, calc(100vw - 26px));

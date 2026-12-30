@@ -9,7 +9,7 @@ import type { Specs } from "./selection-api";
 
 type AccessoryPriceRecord = PriceRecord & { kind: ModelKind };
 const sourceKinds = ["accessory", "auxiliary"] as const;
-const manualOption = { value: "manual", label: "录入已核定的面价" };
+const manualOption = { value: "manual", label: "手动填写规格" };
 
 export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem }: {
   problem?: { field: string; message: string } | null;
@@ -33,7 +33,7 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem
       .then(groups => setCatalog(groups.flatMap((group, index) => group.items
         .filter(item => item.selectable !== false && item.applicable !== false)
         .map(item => ({ ...item, kind: sourceKinds[index] })))))
-      .catch(() => { if (!request.signal.aborted) setError("暂时无法读取附件价格库。"); });
+      .catch(() => { if (!request.signal.aborted) setError("暂时无法读取附件目录。"); });
     return () => request.abort();
   }, [openCatalog, catalog, quoteId, lineId, fields.accessorySource]);
 
@@ -73,16 +73,12 @@ export function QuoteAccessorySpecs({ fields, onChange, quoteId, lineId, problem
       onChange={event => onChange({ ...fields, finish: event.target.value })} />
     <Textarea label="加工要求" value={fields.requirements} maxLength={500}
       onChange={event => onChange({ ...fields, requirements: event.target.value })} />
-    {fields.accessorySource ? <p role="status">已按原柜体匹配，按独立数量计价。</p> : <>
-    {openCatalog || selected ? <Select label="面价来源" options={[manualOption, ...options]}
+    {fields.accessorySource ? <p role="status">已按原柜体匹配，数量独立。</p> : <>
+    {openCatalog || selected ? <Select label="规格来源" options={[manualOption, ...options]}
       value={selected?.id ?? "manual"} onValueChange={choose} /> :
-      <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>从附件价格库选用</Button>}
+      <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>从附件目录选用</Button>}
     {openCatalog && (error ? <p role="alert">{error}</p> : !catalog ? <p><TimedLoad compact label="正在读取附件目录" /></p>
-      : !options.length ? <p role="status">目录暂无可选附件，可填写已核定的面价。</p> : null)}
-    {!selected &&
-      <Input label="销售单价（元）"
-        inputMode="decimal" value={fields.accessoryFacePrice ?? ""}
-        onChange={event => onChange({ ...fields, accessoryFacePrice: event.target.value })} />}
+      : !options.length ? <p role="status">目录暂无可选附件，可手动填写规格。</p> : null)}
     {selected && !openCatalog && <Button type="button" size="sm" variant="secondary" onClick={() => setOpenCatalog(true)}>切换目录规格</Button>}
     </>}
   </div>;
