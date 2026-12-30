@@ -12,11 +12,13 @@ import type { Surface } from "./sales-inspection";
 import { createStage, initialView, type Direction, type Options } from "./sales-model-stage";
 import { useTour, type Viewer } from "./sales-tour";
 import "./sales-preview.css";
+import { StudioDialog } from "./studio-dialog";
 import { SalesShare, ExportStatus } from "./sales-output";
 
 type Layout = "inline" | "compare" | "show";
 type Props = {
   quote: string; lines:SelectionLine[]; customer:string; seller:string; actor:string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
+  adopt?: (f: Specs) => void; inbox?: boolean;
   drawing: boolean; configure: () => void; children: ReactNode;
 };
 const sizes = (f: Specs) => [f.width, f.height, f.depth].join(" × ") + " mm";
@@ -46,6 +48,9 @@ function geometryKey(line: SelectionLine, f: Specs) {
 
 function useController(props: Props, pool: ScenePool) {
   const { quote, line, fields, active } = props;
+  const [studioKey, setStudio] = useState(props.inbox ? line.key : "");
+  const studio = studioKey === line.key && active;
+  useEffect(() => { if (!studio) setStudio(""); }, [line.key, active]);
   const [layout, setLayout] = useState<Layout>("inline");
   const [options, set] = useState<Options>(initialView);
   const [free, setFree] = useState(false);
@@ -113,6 +118,9 @@ function useController(props: Props, pool: ScenePool) {
   }
   const configure = () => { setLayout("inline"); props.configure(); };
   return { quote, lines:props.lines, pool, proof:pool.shareProof(key), customer:props.customer, seller:props.seller, actor:props.actor, line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
+    studio, setStudio, inbox:props.inbox, adopt:props.adopt,
+    keyFor:(f:Specs)=>JSON.stringify([quote,geometryKey(line,f),0]),
+    openStudio:()=>{ change({spin:false}); setStudio(line.key); },
     options, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
     sharing, openShare, closeShare:()=>share(undefined), retry: () => retry(n => n + 1) };
 }
@@ -211,7 +219,7 @@ function DisplaySettings({compact = false}: {compact?: boolean}) {
 }
 
 export function SalesPreviewPanel() {
-  const { fields, line, model, drawing, viewer, openShare, actor, quote } = usePreview();
+  const { fields, line, model, drawing, viewer, openShare, actor, quote, openStudio } = usePreview();
   if (!model) return <div className="sp-ui"><PreviewNotice/></div>;
   const hand = model.spec.model === "AE-202" ? "双开门" : model.spec.hinge === "left" ? "左单门" : "右单门";
   const material = cabinetCategory(fields) === "stainless" ? fields.cabinetGrade || fields.material || "不锈钢板" :
@@ -224,6 +232,9 @@ export function SalesPreviewPanel() {
     </header>
     <div className="sp-actions-block">
       <ShowActions/>
+      {!!actor&&<button className="sp-share-button" onClick={openStudio} aria-haspopup="dialog">
+        <Columns2/>方案演示
+      </button>}
       <button className="sp-share-button" onClick={openShare} disabled={!viewer} aria-haspopup="dialog">
         <Share2/><ExportStatus actor={actor} quote={quote} line={line.key}/>
       </button>
@@ -365,7 +376,7 @@ function Divider({ ratio, resize }: { ratio: number; resize: (v: number) => void
 }
 
 export function SalesCanvas({ children }: {children: ReactNode}) {
-  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller, proof, lines, pool } = usePreview();
+  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller, proof, lines, pool, studio, setStudio, keyFor, adopt, inbox } = usePreview();
   const [host] = useState(() => document.createElement("div"));
   const pane = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -405,6 +416,7 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
   }, [host, wide, presenting, setLayout]);
   const back = () => { setLayout("inline"); paper(false); };
   return <>
+    {studio && show && model && <StudioDialog key={line.key+":"+line.revision} ctx={{quote,actor,line,fields,pool,model,keyFor,adopt,inbox,exit:()=>setStudio("")}}/>}
     <div className="sp-place" ref={pane}/>
     <dialog ref={dialog} className="sp-wide" aria-label={presenting ? "客户演示" : "图模对照"}
       onCancel={e => { e.preventDefault(); back(); }}/>
@@ -421,7 +433,7 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
         <div className="sp-paper" inert={show && !compare} aria-hidden={show && !compare}>{children}</div>
         {compare && <Divider ratio={ratio} resize={resize}/>}
         <div ref={stage} className="sp-stage sp-ui" aria-hidden={!show} inert={!show}>
-          {model && (show || model === started) && <ModelCanvas model={model} visible={show}/>}
+          {model && (show || model === started) && <ModelCanvas model={model} visible={show&&!studio}/>}
           {show && <>
             <div className="sp-stage-head">
               <div><strong>{presenting ? line.name : model!.spec.model + (model!.spec.model === "AE-202" ? " · 双门" : " · 单门")}</strong>

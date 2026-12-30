@@ -192,6 +192,28 @@ function salesLineStageLabel(line) {
   return { missing: "待补件", confirmed: "已选型", submitted: "待核算" }[line.status] || "待选型";
 }
 
+function studioFollowUps(quote, currentOwner) {
+  const doc = quote.selection;
+  if (!currentOwner || doc?.ownerId !== currentOwner || doc.hasOfficialVersion || doc.directFlow ||
+      quote.versionId || quote.teamRead || quote.isExample || quote.previewRecord) return [];
+  return doc.lines.flatMap(line => {
+    const feedback = line.studioTodo;
+    if (!feedback?.count || !Number.isFinite(feedback.time)) return [];
+    const target = salesRecordUrl(quote, line.key);
+    target.searchParams.set("quoteStep", "configuration");
+    target.searchParams.set("studioTodo", line.key);
+    const label = "展厅待跟进 · " + feedback.count + " 条";
+    const updated = new Date(feedback.time).toISOString();
+    return [{
+      id: "studio:" + doc.id + ":" + line.key, docCode: quote.id, requestId: doc.id,
+      lineKey: line.key, lineName: line.name, category: "报价", activity: "studio-feedback",
+      customer: quote.customer, assignee: currentOwner, label, tone: "amber", title: label,
+      context: [quote.id, quote.customer, line.name].filter(Boolean).join(" · "),
+      next: "查看内部演示记录，跟进后标记解决。", updated, waitingSince: updated, href: target.href
+    }];
+  });
+}
+
 function quoteChangeTasks(quote, currentOwner) {
   const doc = quote.selection;
   if (!currentOwner || doc?.ownerId !== currentOwner || doc.hasOfficialVersion || doc.review ||
@@ -1102,7 +1124,8 @@ function getHomeWorkbenchTasks({
       const alert = highestTodoAlert(previouslySent ? undefined
         : salesAgeAlert("quote", quote.intake?.createdAt ?? quote.selection?.createdAt, now),
         bidDeadlineAlert(quote.selection?.bid ?? quote.intake?.bid, now));
-      return quoteLineTasks(quote, currentOwner).map(task => alert ? { ...task, alert } : task);
+      return [...studioFollowUps(quote, currentOwner),
+        ...quoteLineTasks(quote, currentOwner).map(task => alert ? { ...task, alert } : task)];
     }),
     ...salesFollowups(sentQuotes, orders ?? [], currentOwner, now, versionLines),
     ...salesOrderTodos({ orders: orders ?? [], orderTasks, complaints: complaints ?? [], deliveryRisks: deliveryRisks ?? [], complaintVerifications, now }),

@@ -463,7 +463,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const resumed = useRef(false);
   const [pastStep, setPastStep] = useState<3 | 4 | 5>();
   const [inspecting, setInspecting] = useState(false);
-  const [workspaceTab, setWorkspaceTab] = useState("configuration");
+  const [studioLine] = useState(() => initialLine && new URLSearchParams(location.search).get("studioTodo") === initialLine && !direct && !approved ? initialLine : "");
+  const [workspaceTab, setWorkspaceTab] = useState(studioLine ? "preview" : "configuration");
   const [revealSpec, setRevealSpec] = useState(false);
   const reprice = usePriceRevision(canRevise ? approved : undefined);
   const checkingData = workspaceTab === "pricing";
@@ -2623,6 +2624,15 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         )}
       </div>
       <SalesPreview quote={id} lines={doc.lines} customer={doc.customer} seller={doc.owner} actor={login?.id || ""} line={line} fields={f} active={activeTab === "preview"} enabled={!checkingData}
+        inbox={!!studioLine && studioLine === line.key}
+        adopt={editableProducts && !locked && !review && !productBusy && !orderLinked && !direct &&
+          !doc.directFlow && !line.receipt && !line.engineering && line.status !== "submitted" && login?.id === doc.ownerId
+          ? fields => {
+              edit(onCabinetChanged(f, fields), "");
+              openWorkspaceTab("configuration");
+              if (compact) setSide("spec");
+              setNotice("方案已带入本产品草稿，请核对分色和附件后保存并计算。");
+            } : undefined}
         draft={!!(buffer || migrated.has(line.key)) && !locked && !doc.hasOfficialVersion && !line.receipt}
         drawing={!!(line.files.length || stagedDrawings.length)}
         configure={() => { openWorkspaceTab("configuration"); if (compact) setSide("spec"); }}>

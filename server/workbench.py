@@ -2852,6 +2852,9 @@ def manage_sales_exhibit(db, db_path, qid, lid, data):
             row = db.execute("SELECT revision FROM lines WHERE quote_id=? AND id=?", (qid, line_id)).fetchone()
             return row["revision"] if row else None
 
+        if data.get("action") in ("studio-read", "studio-save", "studio-freeze", "studio-history"):
+            need(not actor.temporary and data.get("actor") == actor.id, "登录身份已变化，请重新进入方案。", 403)
+            return exhibit_office.studio(db_path, actor.id, qid, lid, data, item["revision"])
         return exhibit_office.manage(db_path, actor.id, qid, lid, data, item["revision"], revision)
     except exhibit_office.ShareProblem as exc:
         need(False, str(exc), 409)
@@ -5719,6 +5722,8 @@ class Handler(BaseHTTPRequestHandler):
                             )
                         ]
                     )
+                    if not self.trial and self.principal and self.role in ("sales", "admin") and not self.principal.temporary:
+                        exhibit_office.attach_studio_counts(self.server.db_path, self.owner, [result] if rest else result)
                 else:
                     need(
                         origin in self.server.origins

@@ -10,7 +10,7 @@ const colorKey = (value: string) => value.normalize("NFKC").replace(/\s+/g, "").
 
 type Choices = { saved: string[]; hidden: string[] };
 
-async function readChoices(change?: {action: "save" | "remove"; color: string}): Promise<Choices> {
+export async function readChoices(change?: {action: "save" | "remove"; color: string}): Promise<Choices> {
   const reply = await fetch(workspaceApiOrigin + "/api/quote-color-options", change ? {
     method: "POST", headers: { "Content-Type": "application/json", "X-NODO-Request": "sales-workspace" },
     body: JSON.stringify(change),

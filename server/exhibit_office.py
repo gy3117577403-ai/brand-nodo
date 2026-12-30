@@ -12,6 +12,9 @@ from pathlib import Path
 import re
 import secrets
 import ssl
+import sqlite3
+import time
+from contextlib import closing
 import urllib.parse
 
 from ae_showroom.schema import gallery, sanitize
@@ -185,3 +188,143 @@ def manage(db_path, actor, qid, lid, data, revision, lookup=None):
                       "stats": r.get("stats", {"opens": 0, "views": []}),
                       "url": url if r["state"] == "live" else ""})
     return {"network": "office" if local else "public", "links": links, "selected": msg.get("id")}
+
+
+# Private presentation drafts and immutable demonstration snapshots live with the
+# account's recovery records. Nothing here invokes the remote sharing transport.
+def attach_studio_counts(db_path, actor, documents):
+    path = Path(db_path).with_suffix(".recovery.sqlite3")
+    if not path.is_file():
+        return
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.25)) as cx:
+            todo = {(q, l): {"count": n, "time": t} for q, l, n, t in cx.execute(
+                "SELECT quote, line, pending, stamp FROM exhibit_desks WHERE owner=? AND pending>0", (actor,))}
+    except sqlite3.Error:
+        # No presentation has been saved yet, or recovery storage is busy.
+        return
+    for doc in documents:
+        for line in doc.get("lines", ()):
+            count = todo.get((doc["id"], line["key"]))
+            if count:
+                line["studioTodo"] = count
+
+
+def _desk_body(data):
+    value = data.get("desk")
+    try:
+        raw = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(raw.encode()) > 2_000_000 or set(value) != {
+                "plans", "active", "compare", "cover", "pins", "views", "site", "origin", "sequence"}:
+            raise ValueError()
+        plans, pins = value["plans"], value["pins"]
+        if not (isinstance(plans, list) and 1 <= len(plans) <= 64 and isinstance(pins, list)
+                and len(pins) <= 250 and isinstance(value["views"], list) and len(value["views"]) <= 20):
+            raise ValueError()
+        ids = set()
+        for plan in plans:
+            if set(plan) != {"id", "name", "spec", "paint"} or not isinstance(plan["spec"], dict):
+                raise ValueError()
+            if not re.fullmatch("[a-z0-9-]{1,60}", plan["id"]) or plan["id"] in ids:
+                raise ValueError()
+            ids.add(plan["id"])
+            if set(plan["spec"]) - {"width", "height", "depth", "thickness", "door", "metal", "finish",
+                                    "lock", "inner", "picks", "mount", "baseHeight"}:
+                raise ValueError()
+        if value["active"] not in ids:
+            raise ValueError()
+        if any(pin["plan"] not in ids or not isinstance(pin["text"], str)
+               or not 1 <= len(pin["text"]) <= 500 or pin["state"] not in ("open", "working", "done")
+               or not isinstance(pin["replies"], list) or len(pin["replies"]) > 100 for pin in pins):
+            raise ValueError()
+        if re.search(r'"(?:price|priceDetails|temporaryPrices|materialBom|salesAssembly|shareProof|customer|drawingNo|meshes|fields|unitPriceCents|cost)"\s*:', raw, re.I):
+            raise ValueError()
+        return raw, sum(p["state"] != "done" for p in pins)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        raise ShareProblem("演示草稿格式不正确或容量已满，原记录已保留。") from None
+
+
+def _read_studio(cx, scope, action, data):
+    if action == "studio-history":
+        version = data.get("version")
+        if type(version) is not int:
+            raise ShareProblem("请选择已保存版本。")
+        row = cx.execute("""SELECT m.mesh FROM exhibit_editions v JOIN exhibit_previews m
+            USING(owner,quote,line,digest) WHERE owner=? AND quote=? AND line=? AND edition=?""",
+            (*scope, version)).fetchone()
+        if not row:
+            raise ShareProblem("未找到该版本。")
+        return {"mesh": json.loads(gzip.decompress(row[0]))}
+    item = cx.execute("SELECT seq, body FROM exhibit_desks WHERE owner=? AND quote=? AND line=?", scope).fetchone()
+    versions = [dict(version=i, time=t, reason=r, plan=json.loads(plan), revision=rev, cover=json.loads(cover))
+                for i, t, r, plan, rev, cover in cx.execute("""SELECT edition,stamp,reason,plan,revision,cover
+                FROM exhibit_editions WHERE owner=? AND quote=? AND line=? ORDER BY edition DESC""", scope)]
+    return {"seq": item[0] if item else 0, "desk": json.loads(item[1]) if item else None, "versions": versions}
+
+
+def studio(db_path, actor, qid, lid, data, revision):
+    scope = (actor, qid, lid)
+    action = data["action"]
+    path = Path(db_path).with_suffix(".recovery.sqlite3")
+    write = action in ("studio-save", "studio-freeze")
+    empty = {"seq": 0, "desk": None, "versions": []}
+    if data.get("revision") != revision:
+        raise ShareProblem("产品已更新，请重新打开，原方案仍保留。")
+    if not write and not path.is_file():
+        if action == "studio-history":
+            raise ShareProblem("未找到该版本。")
+        return empty
+    try:
+        if write:
+            raw, pending = _desk_body(data)
+            seq = data.get("seq")
+            if type(seq) is not int or not 0 <= seq < 2**52:
+                raise ShareProblem("请重新载入方案。")
+            frozen = action == "studio-freeze"
+            if frozen:
+                reason = data.get("reason")
+                if not isinstance(reason, str) or not 0 < len(reason.strip()) <= 140:
+                    raise ShareProblem("请简要填写本次修改说明。")
+                mesh = sanitize(data.get("mesh"))
+                plan = next(p for p in data["desk"]["plans"] if p["id"] == data["desk"]["active"])
+                if [float(plan["spec"][k]) for k in ("width", "height", "depth")] != mesh["size"]:
+                    raise ShareProblem("模型与当前选择的尺寸不一致。")
+                packed = json.dumps(mesh, separators=(",", ":")).encode()
+                digest = hashlib.sha256(packed).hexdigest()
+                blob = gzip.compress(packed, compresslevel=3)
+        with closing(sqlite3.connect(path, timeout=4)) as cx, cx:
+            if not write:
+                cx.execute("BEGIN")
+                if not cx.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exhibit_desks'").fetchone():
+                    if action == "studio-history":
+                        raise ShareProblem("未找到该版本。")
+                    return empty
+                return _read_studio(cx, scope, action, data)
+            cx.execute("BEGIN IMMEDIATE")
+            cx.execute("""CREATE TABLE IF NOT EXISTS exhibit_desks(
+                owner TEXT, quote TEXT, line TEXT, seq INTEGER, body TEXT, pending INTEGER, stamp INTEGER,
+                PRIMARY KEY(owner,quote,line))""")
+            cx.execute("""CREATE TABLE IF NOT EXISTS exhibit_editions(
+                owner TEXT, quote TEXT, line TEXT, edition INTEGER, stamp INTEGER, revision INTEGER,
+                reason TEXT, plan TEXT, cover TEXT, digest TEXT, PRIMARY KEY(owner,quote,line,edition))""")
+            cx.execute("""CREATE TABLE IF NOT EXISTS exhibit_previews(
+                owner TEXT, quote TEXT, line TEXT, digest TEXT, mesh BLOB, PRIMARY KEY(owner,quote,line,digest))""")
+            row = cx.execute("SELECT seq FROM exhibit_desks WHERE owner=? AND quote=? AND line=?", scope).fetchone()
+            if seq != (row[0] if row else 0):
+                raise ShareProblem("另一页面已保存更新，请重新打开方案。")
+            stamp = int(time.time()*1000)
+            cx.execute("INSERT OR REPLACE INTO exhibit_desks VALUES(?,?,?,?,?,?,?)",
+                       (*scope, seq+1, raw, pending, stamp))
+            if frozen:
+                n = cx.execute("SELECT coalesce(max(edition),0)+1 FROM exhibit_editions WHERE owner=? AND quote=? AND line=?",
+                               scope).fetchone()[0]
+                cx.execute("INSERT OR IGNORE INTO exhibit_previews VALUES(?,?,?,?,?)", (*scope, digest, blob))
+                cover = data["desk"]["cover"]
+                cx.execute("INSERT INTO exhibit_editions VALUES(?,?,?,?,?,?,?,?,?,?)",
+                           (*scope, n, stamp, revision, reason.strip(), json.dumps(plan), json.dumps(cover), digest))
+                return {"seq": seq+1, "version": n, "time": stamp}
+            return {"seq": seq+1}
+    except sqlite3.Error as exc:
+        raise ShareProblem("演示存储暂不可用，未覆盖原记录。") from exc
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise ShareProblem("展示模型无效，未写入版本。") from exc
