@@ -406,9 +406,7 @@
 .sel-specs.fd-specs .sel-grid {gap:12px 10px;grid-template-columns:repeat(2,minmax(0,1fr));}
 .sel-specs.fd-specs .sel-grid > * {grid-column:1/-1;}
 .sel-specs.fd-specs .sc-pair {margin:0;}
-@container spec-line (width >= 226px) {
-  .fd-specs .sel-grid:has(>[data-spec=frontDoor]) > :is([data-spec=thickness],[data-spec=frontDoor]) {grid-column:auto;}
-}
+
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-field .sc-label,
 #sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-grid :is(label,.sc-label,.dimension-heading strong) {
   font:500 12px/20px var(--selection-face);color:#536f7b;letter-spacing:.015em;

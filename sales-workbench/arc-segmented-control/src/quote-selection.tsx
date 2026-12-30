@@ -22,6 +22,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { FileDropzone } from "./arc/file-dropzone/file-dropzone";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import { DrawingViewer } from "./selection-drawing";
+import { SavedPanels } from "./selection-panels";
+import { SelectionImpact } from "./selection-impact";
 import { SpecForm, DimensionOrigins, labels, findIssue, cabinetDoorFields, doorOptionLabel, doorValue,
   quantityIssue, hasCombinedDoorField, withCabinetUnit, dimensionKeys, isDimensionField, formatSelectionDimensions } from "./selection-specs";
 import { cabinetCategory, cabinetLabel, draftCabinetFields, isSalesAE, mountingPlate } from "./selection-mount-material";
@@ -243,6 +245,7 @@ function salesPricingFields(fields: Specs): SalesPriceLine["fields"] {
     extras: fields.extras,
     model: fields.model,
     ...(isSalesAE(fields) && fields.cabinetMaterial !== undefined ? { cabinetMaterial: fields.cabinetMaterial, cabinetGrade: fields.cabinetGrade } : {}),
+    ...(isSalesAE(fields) && fields.panelChoices ? { panelChoices: fields.panelChoices } : {}),
     ...(isSalesAE(fields) && fields.mountMaterial !== undefined ? { mountMaterial: fields.mountMaterial } : {}),
     ...(isSalesAE(fields) && fields.doorLock ? { doorLock: fields.doorLock } : {}),
     ...(isSalesAE(fields) && fields.innerEquipment ? { innerEquipment: innerPricingFields(fields) } : {}),
@@ -303,6 +306,7 @@ function OrderReference({ source, format, children }: {
 const lockPricingKeys = ["series", "model", "frontDoor", "doorHinge", "width", "height", "depth",
   "material", "cabinetMaterial", "thickness"] as const;
 function lockPriceChanged(before: Specs, after: Specs) {
+  if (JSON.stringify(before.panelChoices??{})!==JSON.stringify(after.panelChoices??{})) return true;
   const innerPrices = (fields: Specs) => JSON.stringify([innerPricingFields(fields),
     (fields.salesAssembly?.innerHardware ?? []).filter(row => row.charged)
       .map(row => [row.id, row.kind, row.perUnit, row.pending])]);
@@ -2080,7 +2084,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     if (locked || productBusy || !capturing || !line.files.some(file => file.id === point.file)) return;
     const values = {width,height,depth};
     const evidence = {...f.evidence, width:point, height:point, depth:point};
-    const applied = onCabinetChanged(f,{ ...f, ...values, evidence });
+    const applied = onCabinetChanged(f,{ ...f, ...values, evidence, drawingCheck:{...(f.drawingCheck?.file===point.file?f.drawingCheck:{}),...values,file:point.file} });
     edit(applied);
     cancelSize();
     showQuoteToast({message:"已填入 " + formatSelectionDimensions(values) + " mm",action:{
@@ -2094,6 +2098,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         } else {
           // Preserve unrelated edits and never overwrite a later manual correction.
           const fields = { ...active.fields, evidence:{ ...active.fields.evidence } };
+          if (fields.drawingCheck===applied.drawingCheck) fields.drawingCheck=f.drawingCheck;
           for (const k of dimensionKeys) {
             if (fields[k] !== values[k] || fields.evidence[k] !== point) continue;
             fields[k] = f[k];
@@ -2180,9 +2185,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const priceGroups = (rows: SelectionLine[], audit = attachmentAudit): PriceGroup[] =>
     rows.filter(row => priceKeys.has(row.key) && (checkingData || row.key === line.key))
       .map(row => ({ line: row, details: audit?.[row.key]?.priceDetails ?? [] }));
-  async function priceAttachments(changes?: PriceChanges): Promise<PriceGroup[]> {
-    if (!doc || busy || calculating || !canChangePrices || priceBlocked) throw new Error(priceBlocked || "当前报价不可修改。");
-    const scope = priceScope.map(item => {
+  function pricingScope(changes?: PriceChanges) {
+    return priceScope.map(item => {
       const current = !checkingData && item.key === line.key;
       const fields = current ? f : item.fields;
       const price = salesLines.find(row => row.key === item.key);
@@ -2191,6 +2195,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         configuration: { ...fields, series: quoteProductSeries(fields), extras: fields.extras.filter(part => part.name.trim()),
           ...(changes?.has(item.key) ? { temporaryPrices: changes.get(item.key) } : {}) } };
     });
+  }
+  async function priceAttachments(changes?: PriceChanges): Promise<PriceGroup[]> {
+    if (!doc || busy || calculating || !canChangePrices || priceBlocked) throw new Error(priceBlocked || "当前报价不可修改。");
+    const scope=pricingScope(changes);
     const excluded = unpricedDrafts.length ? unpricedDrafts : undefined;
     if (!changes) {
       const result = await calculateSalesQuote(id, scope.map(({ configuration, ...item }) => item), excluded, true);
@@ -2283,6 +2291,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 <dd>{cabinetLabel(f.mountMaterial) || "待选"}</dd></div>}
                 {cabinetSurfaceFields.map(savedSelectionRow)}</dl>
             </section>}
+            {isSalesAE(f)&&<SavedPanels fields={f}/>}
             {f.kind === "cabinet" && <section className="sel-surface-fields" aria-label="门型">
               {!combinedDoor && <h3>门型</h3>}
               <dl>{(combinedDoor ? ["frontDoor"] as const : cabinetDoorFields).map(savedSelectionRow)}</dl>
@@ -2290,7 +2299,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           </div>
         ) : (
           <fieldset disabled={busy}>
-            <SpecForm
+            <SpecForm key={line.key+":"+line.revision} quote={id} line={line}
+              impact={canChangePrices&&!aeOnly&&!line.receipt&&line.status!=="submitted"&&isSalesAE(f)&&!findIssue(f)&&
+                <SelectionImpact quote={id} line={line} f={f} disabled={priceBlocked} pending={unpricedDrafts}
+                  scope={pricingScope().map(({configuration,...entry})=>entry)}
+                  previous={isSalesAE(line.fields)&&!findIssue(line.fields)?salesPricingFields(line.fields):undefined}/>}
+              previous={currentIndex>0?selectionFields(doc.lines[currentIndex-1]):undefined}
+              others={doc.lines.filter(item=>item.key!==line.key).map(selectionFields)}
               fields={f}
               savedFields={storedCabinets.get(line.key) ?? line.fields}
               plate={mountingPlate(line)}

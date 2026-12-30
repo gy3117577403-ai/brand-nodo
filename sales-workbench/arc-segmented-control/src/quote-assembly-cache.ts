@@ -37,16 +37,25 @@ const changed = "nodo-assembly-directory-changed";
 const cached = (key: string) => key ? recent<AssemblyPreview>(key, Infinity) : undefined;
 type Response = { key: string; data?: AssemblyPreview; error?: string };
 
+function assemblyKey(quote:string,line:string,revision:number,fields:Specs,parts?:QuoteParts,lock?:DoorLockChoice,inner?:Specs["innerEquipment"]|null){
+  return JSON.stringify([
+    "quote:assembly", quote, line, revision, fields.kind, fields.series, fields.model, fields.frontDoor, fields.rearDoor,
+    fields.doorHinge, fields.width, fields.height, fields.depth, fields.baseHeight, fields.thickness, fields.panelChoices, fields.sheetStock,
+    fields.quantity, fields.unit, fields.material, fields.cabinetMaterial, fields.mountMaterial, lock ?? "stock", inner,
+    modelKinds.map(kind => parts?.[kind]?.map(p => [p.id, p.version, p.revision, p.perUnit]) ?? []),
+  ]);
+}
+
+export function proposedAssembly(quote:string,line:string,revision:number,fields:Specs){
+  const key=assemblyKey(quote,line,revision,fields,fields.catalogParts,fields.doorLock,fields.innerEquipment);
+  return refreshSnapshot(key,signal=>previewQuoteAssembly(quote,line,revision,fields,signal));
+}
+
 export function useAssembly({ context, fields, revision, onChange }: Props, picker?: object) {
   const { quote, line } = context;
   const hint = onChange ? missingConfiguration(fields) : "";
   const keyFor = (parts?: QuoteParts, lock = fields.doorLock, inner: Specs["innerEquipment"] | null = fields.innerEquipment) =>
-    !hint && onChange && quote && line ? JSON.stringify([
-    "quote:assembly", quote, line, revision, fields.kind, fields.series, fields.model, fields.frontDoor, fields.rearDoor,
-    fields.doorHinge, fields.width, fields.height, fields.depth, fields.baseHeight, fields.thickness,
-    fields.quantity, fields.unit, fields.material, fields.cabinetMaterial, fields.mountMaterial, lock ?? "stock", inner,
-    modelKinds.map(kind => parts?.[kind]?.map(p => [p.id, p.version, p.revision, p.perUnit]) ?? []),
-  ]) : "";
+    !hint && onChange && quote && line ? assemblyKey(quote,line,revision,fields,parts,lock,inner) : "";
   const key = keyFor(fields.catalogParts);
   const [response, setResponse] = useState<Response>();
   const [attempt, setAttempt] = useState(0);

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { LoaderCircle, ScanLine, X } from "lucide-react";
+import { SizeOrder } from "./selection-size-order";
 import { TimedLoad } from "./quote-cost-progress";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -31,6 +32,7 @@ function AssessSize({ reading, picker, retry, fullscreen }: {
   reading: Evidence; picker: DimensionAction; retry: () => void; fullscreen: boolean;
 }) {
   const [choice, choose] = useState<number | null>(reading.matches.length === 1 ? 0 : null);
+  const [mapped,remap]=useState<Size>();
   const modal = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     if (!fullscreen || !modal.current) return;
@@ -42,15 +44,16 @@ function AssessSize({ reading, picker, retry, fullscreen }: {
   const content = <div className="dimension-check-body">
     <img src={reading.preview} alt="原图框选区域" />
     {hasPrior(picker.values) && <p>原尺寸　{display(picker.values)} mm</p>}
-    <strong>宽 × 高 × 深（mm）</strong>
+    <strong>原图数值（mm）</strong>
     <div role="group" aria-label="候选尺寸">
       {reading.matches.map((option,i) => <button key={i} type="button" aria-pressed={choice === i}
-        onClick={() => choose(i)}>{display(option)}</button>)}
+        onClick={() => {if(choice!==i)remap(undefined);choose(i);}}>{display(option)}</button>)}
     </div>
+    {choice!==null&&<SizeOrder key={choice} size={reading.matches[choice]} update={remap}/>}
     <footer>
       <Button type="button" variant="secondary" size="sm" onClick={retry}>重新框选</Button>
       <Button type="button" variant="primary" size="sm" disabled={choice === null}
-        onClick={() => choice !== null && picker.apply(reading.matches[choice],reading.point)}>
+        onClick={() => choice !== null && picker.apply(mapped??reading.matches[choice],reading.point)}>
         {hasPrior(picker.values) ? "确认替换" : "确认填入"}
       </Button>
     </footer>
@@ -114,13 +117,8 @@ export function DimensionBox({ source, page, angle, file, picker, host }: {
       }
       const [x,y] = turn(area.x + area.width/2,area.y + area.height/2,-angle/90);
       const point = { file, page, x, y };
-      const current = latest.current;
-      const single = matches[0];
-      if (matches.length === 1 && single.confident && !hasPrior(current.values)) {
-        current.apply(single,point);
-      } else {
-        setReading({matches,preview,point});
-      }
+      // Recognition confidence is not evidence of which axis came second.
+      setReading({matches,preview,point});
     } catch {
       if (!controller.signal.aborted) retry("识别失败，请重新框选或手动输入");
     } finally {

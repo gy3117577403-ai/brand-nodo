@@ -36,7 +36,7 @@ export function dimensions(model:SalesModel, list:Part[], solids:Map<T.Mesh,Part
     }
   }
   const spacing=sample();
-  return (ctx:CanvasRenderingContext2D, camera:T.Camera, w:number, h:number, open:boolean, level:number, focus?:Part) => {
+  return (ctx:CanvasRenderingContext2D, camera:T.Camera, w:number, h:number, open:boolean, level:number, focus?:Part, highlight?:number) => {
     const scale = T.MathUtils.clamp(Math.min(w/710,h/420),.88,1.25);
     const screen = (v:T.Vector3):Point => {
       const p=v.clone().project(camera);
@@ -87,10 +87,15 @@ export function dimensions(model:SalesModel, list:Part[], solids:Map<T.Mesh,Part
         const A=shift(a,18),B=shift(b,18);
         const tag=place(text,x+nx*22*scale,y+ny*22*scale,true);
         if (!tag) continue;
+        ctx.save();
+        if(highlight!==undefined){
+          if(index!==highlight)ctx.globalAlpha=.37;
+          else ctx.lineWidth=2.25*scale;
+        }
         ctx.beginPath();line(shift(a,3),shift(a,24));line(shift(b,3),shift(b,24));line(A,B);
         for(const p of [A,B]) line({x:p.x+(-nx+ny)*4*scale,y:p.y+(-ny-nx)*4*scale},
           {x:p.x+(nx-ny)*4*scale,y:p.y+(ny+nx)*4*scale});
-        ctx.strokeStyle="#167988";ctx.stroke();tag();return;
+        ctx.strokeStyle=highlight===index?"#0098a2":"#167988";ctx.stroke();tag();ctx.restore();return;
       }
     }
     function pointTag(p:Point,text:string,off=0) {

@@ -64,7 +64,7 @@ function nextClock(quote: string, ticket: string, signal: AbortSignal) {
   });
 }
 
-async function pollCost<T extends object>(quote: string, request: () => Promise<T | CostPending>, signal: AbortSignal,
+export async function pollCost<T extends object>(quote: string, request: () => Promise<T | CostPending>, signal: AbortSignal,
   started: number, update: Update): Promise<T> {
   let disconnected = 0;
   let clock: Clock;

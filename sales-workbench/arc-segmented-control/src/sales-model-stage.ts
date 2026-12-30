@@ -11,7 +11,7 @@ export type Direction = "home" | "front" | "side" | "top";
 export type Options = {
   open: boolean; spread: number; clear: boolean; direction: Direction; frame: number;
   names: boolean; guides: boolean; spin: boolean; scrub: boolean;
-  dimensions: boolean; still: boolean; detail?: string;
+  dimensions: boolean; measureAxis?:number; still: boolean; detail?: string;
 };
 export const initialView: Options = {
   open: false, spread: 0, clear: false, direction: "home", frame: 0,
@@ -259,7 +259,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scale
       hover && message && pointer ? {part:hover,...pointer} : undefined);
     if (annotated) ink.clearRect(0,0,width,height);
     annotated=state.dimensions;
-    if (state.dimensions) parts.dimensions(ink,camera,width,height,Math.max(pose.left,pose.right)>55,spread,focus);
+    if (state.dimensions) parts.dimensions(ink,camera,width,height,Math.max(pose.left,pose.right)>55,spread,focus,state.measureAxis);
     if (!state.still && (changing || state.spin || !samePose(pose, goal) || spread !== state.spread || see !== Number(state.clear) || flight)) draw();
   }
   function resize() {

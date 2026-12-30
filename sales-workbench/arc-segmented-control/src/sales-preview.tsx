@@ -43,7 +43,7 @@ function geometryKey(line: SelectionLine, f: Specs) {
   return JSON.stringify([line.key, line.revision, line.engineering?.version, line.engineering?.drawingRevision,
     line.engineering?.change?.state, f.model, f.series, f.variantCode, f.width, f.height, f.depth, f.baseHeight,
     f.frontDoor, f.doorHinge, f.doorLock, f.rearDoor, f.thickness, f.cabinetMaterial, f.cabinetGrade,
-    f.material, f.mountMaterial, f.innerEquipment, f.structure, f.sheetStock, items]);
+    f.material, f.mountMaterial, f.innerEquipment, f.structure, f.sheetStock, f.panelChoices, items]);
 }
 
 function useController(props: Props, pool: ScenePool) {
@@ -74,7 +74,12 @@ function useController(props: Props, pool: ScenePool) {
   const resolved = result?.pool === pool && result.key === key;
   const model = resolved ? result.model : undefined;
   const error = resolved ? result.error : undefined;
-  const show = active && !!model;
+  const [sizing,measure]=useState("");
+  const [axis,highlight]=useState<number>();
+  const measuring=!!sizing&&sizing===line.key&&!active&&props.enabled&&isSalesAE(fields)&&!error;
+  useEffect(()=>{if(!measuring&&sizing)measure("");},[measuring,sizing]);
+  const visibleOptions=useMemo(()=>measuring?{...initialView,dimensions:true,measureAxis:axis}:options,[measuring,axis,options]);
+  const show = active && !!model || measuring;
   const current = useRef(props);
   current.current = props;
   useEffect(() => {
@@ -121,12 +126,22 @@ function useController(props: Props, pool: ScenePool) {
     studio, setStudio, inbox:props.inbox, adopt:props.adopt,
     keyFor:(f:Specs)=>JSON.stringify([quote,geometryKey(line,f),0]),
     openStudio:()=>{ change({spin:false}); setStudio(line.key); },
-    options, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
+    measuring,measure,highlight,options:visibleOptions, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
     sharing, openShare, closeShare:()=>share(undefined), retry: () => retry(n => n + 1) };
 }
 type Controller = ReturnType<typeof useController>;
 const Context = createContext<Controller | null>(null);
 const usePreview = () => useContext(Context)!;
+
+export function useSizing(){
+  const ctx=useContext(Context);
+  if(!ctx)return;
+  const box=ctx.model?.bounds;
+  const outline=box&&!box.isEmpty()?[box.max.x-box.min.x,box.max.z-box.min.z,box.max.y-box.min.y].map(v=>Math.ceil(v-1e-5)).join(" × "):"";
+  return {measuring:ctx.measuring,ready:!!ctx.model,outline,reason:ctx.prompt?.[1]||ctx.error,
+    toggle:()=>ctx.measure(ctx.measuring?"":ctx.line.key),close:()=>ctx.measure(""),
+    highlight:ctx.highlight};
+}
 
 export function SalesPreview(props: Props) {
   const [epoch, invalidate] = useState(0);
@@ -376,7 +391,7 @@ function Divider({ ratio, resize }: { ratio: number; resize: (v: number) => void
 }
 
 export function SalesCanvas({ children }: {children: ReactNode}) {
-  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller, proof, lines, pool, studio, setStudio, keyFor, adopt, inbox } = usePreview();
+  const { model, active, show, measuring, measure, prompt, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller, proof, lines, pool, studio, setStudio, keyFor, adopt, inbox } = usePreview();
   const [host] = useState(() => document.createElement("div"));
   const pane = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -434,14 +449,18 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
         {compare && <Divider ratio={ratio} resize={resize}/>}
         <div ref={stage} className="sp-stage sp-ui" aria-hidden={!show} inert={!show}>
           {model && (show || model === started) && <ModelCanvas model={model} visible={show&&!studio}/>}
-          {show && <>
+          {measuring&&!model&&<div className="sp-stage-head">
+            <strong role="status">{prompt?.[1]||"正在同步尺寸…"}</strong>
+            <button type="button" onClick={()=>measure("")}><FileText/>返回图纸</button>
+          </div>}
+          {show && model && <>
             <div className="sp-stage-head">
               <div><strong>{presenting ? line.name : model!.spec.model + (model!.spec.model === "AE-202" ? " · 双门" : " · 单门")}</strong>
                 {wide && <small>{sizes(fields)}</small>}</div>
-              {wide ? <ViewButtons/> : <ShowActions/>}
+              {measuring?<button type="button" onClick={()=>measure("")}><FileText/>返回图纸</button>:wide ? <ViewButtons/> : <ShowActions/>}
               {presenting && <button ref={close} onClick={back} aria-label="退出客户演示"><X/>退出</button>}
             </div>
-            <ModelTools/>
+            {!measuring&&<ModelTools/>}
             {sharing && sharing===viewer && <SalesShare model={model!} capture={viewer.capture} close={closeShare}
               source={{quote,line:line.key,revision:line.revision,proof,actor,customer,seller,fields,studio:viewer.showcase,
                 collection:lines.map((row,index)=>{

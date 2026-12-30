@@ -10,6 +10,7 @@ import type { Specs } from "./selection-api";
 type Source=ReturnType<typeof useSeriesBook>;
 type Patch=Partial<Record<Foundation,string>>;
 type Props={
+  besideMaterial?:ReactNode; afterMaterial?:ReactNode;
   source:Source;fields:Specs;ae:boolean;grades?:string[];disabled:boolean;problem:string|null;
   personal?:string[];apply:(patch:Patch)=>void;tools:(key:Foundation)=>ReactNode;hint?:(key:Foundation)=>ReactNode;
 };
@@ -37,7 +38,7 @@ function LibraryButton({source,kind,disabled,value,allowed,pick}:{
   </Dialog>;
 }
 
-export function FoundationFields({source,fields:f,disabled,problem,apply,grades,ae,personal,tools,hint}:Props) {
+export function FoundationFields({source,fields:f,disabled,problem,apply,grades,ae,personal,tools,hint,besideMaterial,afterMaterial}:Props) {
   const [custom,write]=useState<string>();
   const [warning,ask]=useState<{patch:Patch;kind:Foundation;reason:string;before:string;revision?:number}>();
   const [error,report]=useState("");
@@ -114,7 +115,7 @@ export function FoundationFields({source,fields:f,disabled,problem,apply,grades,
         if(value)opts.push({value:clear,label:"清除色号",disabled:false,icon:undefined});
       }
       const off=isColor&&current.finish==="无"&&!current.color;
-      return <div key={k} className="sel-field sc-field" data-spec={k} title={selected?display(k,selected)+" · "+selected.link:f[k]}>
+      const item=<div key={k} className="sel-field sc-field" data-spec={k} title={selected?display(k,selected)+" · "+selected.link:f[k]}>
         <div className="sc-label"><span>{title}{!isColor&&<i aria-hidden>*</i>}</span>
           <LibraryButton kind={k} value={value} disabled={disabled} source={source} allowed={r=>blocked(k,r)} pick={v=>pick(k,v)}/>
           {tools(k)}
@@ -141,6 +142,9 @@ export function FoundationFields({source,fields:f,disabled,problem,apply,grades,
         {k==="material"&&gaugeIssue&&<small className="sc-problem">可选料厚 {material?.gauges?.join(" / ")} mm</small>}
         {hint?.(k)}
       </div>;
+      return k==="material"&&besideMaterial?<div className="sp-metals" key={k}>
+        <div className="sp-pair">{item}{besideMaterial}</div>{afterMaterial}
+      </div>:item;
     })}
     {warning&&warning.before===snapshot&&<div className="fd-warning" role="alert">
       <span>{warning.reason}。</span>

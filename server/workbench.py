@@ -76,6 +76,7 @@ import sales_estimate_cache
 import exhibit_office
 import series_catalog
 import selection_foundation
+import sales_panels
 import sales_measure_cache
 import sales_material
 import sales_door_lock
@@ -828,6 +829,8 @@ def checked_fields(data, files, confirm):
             "原图定位无效。",
         )
     fields["evidence"] = ev
+    if fields["kind"] == "cabinet" and (check := sales_panels.drawing_check(data, files)):
+        fields["drawingCheck"] = check
     if fields["kind"] != "cabinet" or fields["model"].strip().upper() != "AE-101":
         fields["doorHinge"] = ""
     else:
@@ -875,6 +878,8 @@ def selection_price_changed(doc, before, after):
     if before.get("temporaryPrices", {}) != after.get("temporaryPrices", {}):
         return True
     if "salesPriceSnapshot" in before and before["salesPriceSnapshot"] != after.get("salesPriceSnapshot"):
+        return True
+    if before.get("panelChoices", {}) != after.get("panelChoices", {}):
         return True
     if sales_lock_prices.price_changed(before, after):
         return True
@@ -1055,8 +1060,11 @@ def add_originals(db, qid, lid, header, parts, *, replace_id=None):
     if replaced:
         fields["evidence"] = {key: point for key, point in fields.get("evidence", {}).items()
                               if point["file"] != replace_id}
+        if fields.get("drawingCheck", {}).get("file") == replace_id:
+            fields.pop("drawingCheck", None)
     elif revision and revision != line["revisionLabel"]:
         fields["evidence"] = {}
+        fields.pop("drawingCheck", None)
     db.execute(
         "UPDATE lines SET seed=?,fields=?,status=?,revision=revision+1,updated=? WHERE quote_id=? AND id=?",
         (encoded(seed), encoded(fields), state, now(), qid, lid),
@@ -1936,6 +1944,7 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None, v
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
     if "mountMaterial" in fields:
         bind_sales_stock(db, qid, fields, {})
+        sales_panels.bind(db, COMPANY, {}, configuration or {}, fields)
     if configuration is not None:
         selection_foundation.bind(db, COMPANY, {}, fields)
     if fields["kind"] == "accessory":
@@ -1997,6 +2006,8 @@ def copy_product(db, qid, line, data):
     file_ids = {file["id"]: str(uuid.uuid4()) for file in line["files"]}
     fields["evidence"] = {name: {**point, "file": file_ids[point["file"]]}
                           for name, point in fields["evidence"].items()}
+    if "drawingCheck" in fields:
+        fields["drawingCheck"]["file"] = file_ids[fields["drawingCheck"]["file"]]
     created = now()
     seed["createdAt"] = created
     db.execute("INSERT INTO lines VALUES(?,?,?,?,?,?,?,?,?)",
@@ -2476,6 +2487,7 @@ def configuration_fields(db, qid, line, data, confirm=False):
          "请在产品栏点击「＋」，选择「新增独立附件」。")
     if "mountMaterial" in fields:
         bind_sales_stock(db, qid, fields, line)
+        sales_panels.bind(db, COMPANY, line, data, fields)
     elif fields["kind"] == "cabinet":
         fields["sheetStock"] = engineering_stock.requested(
             db, COMPANY, data.get("sheetStock"), line["fields"].get("sheetStock"),
@@ -4942,6 +4954,8 @@ class Handler(BaseHTTPRequestHandler):
                     if self.principal:
                         accounts.audit(db, self.owner, operation, key)
                 result = series_catalog.listing(db, COMPANY, self.owner, raw, editable)
+                result["panelCatalog"] = sales_panels.catalogue(
+                    db, COMPANY, editable or (self.role == "sales" and (not self.principal or self.principal.role in ("admin", "sales"))))
         return self.reply(200, encoded(result).encode(), extra=headers)
 
     def serve_materials(self, action, query, origin):

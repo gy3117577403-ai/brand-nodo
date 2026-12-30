@@ -70,6 +70,8 @@ def same_configuration(fields, prior):
     # doorLock explicitly restores the stock group after a manual selection.
     return (sales_door_lock.choice(fields) == prior.get("doorLock", "stock") and
             fields.get("innerEquipment") == prior.get("innerEquipment") and
+            (not (prior.get("panelChoices") or fields.get("panelChoices")) or
+             fields.get("sheetStock", prior.get("sheetStock")) == prior.get("sheetStock")) and
             all((fields.get(k, prior.get(k)) or "") == (prior.get(k) or "") for k in CONFIGURATION))
 
 

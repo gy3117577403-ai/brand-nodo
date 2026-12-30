@@ -69,6 +69,17 @@ def configuration_remark(fields):
     # A structural plate carries no extra billable quantity. Preserve explicit accessory rows.
     if plate and not any(part.get("name") == "安装板" for part in parts):
         remark += f"安装板材质为{plate}。"
+    if fields.get("panelChoices"):
+        # Read the actual sheet values, never client text or temporary rates.
+        for key, (name, *_) in engineering_stock.BOARDS.items():
+            if key not in fields["panelChoices"] or not (sheet := sheets.get(key)):
+                continue
+            if key in ("door", "mount"):
+                if sheet.get("grade") in ("SUS304", "SUS316"):
+                    remark += f"{name}牌号{sheet['grade']}。"
+                continue
+            grade = sheet.get("grade") or engineering_stock.CATEGORIES[sheet["category"]]
+            remark += f"{name}采用{grade}，厚{sheet['thickness']:g} mm。"
     if series == "AE" and fields.get("doorLock"):
         remark += {"MS813": "配 MS813 小方锁一把。", "MS813-pair": "配 MS813 小方锁两把。",
                    "MS821": "配 MS821 大锁。", "none": "本柜不装锁及锁杆。"}.get(fields["doorLock"], "")

@@ -9,6 +9,11 @@ import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
 import { catalogModel, usesCombinedDoorField, selectedSeries } from "./product-series";
+import { DimensionsInput } from "./selection-sizing";
+import { DoorTiles, useSpecActions } from "./selection-actions";
+import { GaugeField, PanelEditor } from "./selection-panels";
+import type { SelectionLine } from "./selection-api";
+import "./selection-tuning.css";
 import { FoundationFields } from "./foundation-fields";
 import { usePersonalColors } from "./quote-color-field";
 import { useLoadingTime } from "./quote-cost-progress";
@@ -52,63 +57,6 @@ function validDimension(value: string) {
   return /^\d{1,8}(?:\.\d{1,8})?$/.test(value) && isPositiveDimension(value);
 }
 
-function pastedDimensions(input: string) {
-  const text = input.normalize("NFKC").trim();
-  const parts = /^\d+\.\d+\.\d+$/.test(text) ? text.split(".") : text.split(/[×✖xX*+。\t]/);
-  const values = parts.map(part => part.trim());
-  if (values.length !== 3 || !values.every(validDimension)) return null;
-  const [width, height, depth] = values;
-  return { width, depth, height };
-}
-
-function DimensionsInput({ fields, onChange, readOnly, problem, issueMessage, tools }: {
-  fields: Specs;
-  onChange: (fields: Specs) => void;
-  readOnly: boolean;
-  problem: SpecKey | null;
-  issueMessage?: string;
-  tools: ReactNode;
-}) {
-  function manual(values: Partial<Pick<Specs,typeof dimensionKeys[number]>>) {
-    const evidence = { ...fields.evidence };
-    for (const key of dimensionKeys) {
-      if (values[key] !== undefined && values[key] !== fields[key]) delete evidence[key];
-    }
-    onChange({ ...fields, ...values, evidence });
-  }
-  return <div className="sel-field sel-dimensions" role="group" aria-label="尺寸（mm）">
-    <div className="dimension-heading"><strong>尺寸（mm）</strong>{tools}</div>
-    <div className="sel-dimensions-row">
-      {dimensionKeys.map((key, index) => (
-        <div key={key} data-spec={key}>
-          <Input label={labels[key]} inputMode="decimal" enterKeyHint="next"
-            autoComplete="off" required disabled={readOnly}
-            value={fields[key]} aria-invalid={problem === key}
-            onChange={event => manual({ [key]: event.currentTarget.value.normalize("NFKC").trim() })}
-            onPaste={event => {
-              const values = pastedDimensions(event.clipboardData.getData("text"));
-              if (!values) return;
-              event.preventDefault();
-              manual(values);
-            }}
-            onKeyDown={event => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
-              event.preventDefault();
-              if (event.repeat) return;
-              const next = event.shiftKey ? dimensionKeys[index - 1] ?? "quantity" : dimensionKeys[index + 1] ?? "thickness";
-              const input = event.currentTarget.closest(".sel-grid")?.querySelector<HTMLInputElement>(
-                '[data-spec="' + next + '"] input:not(:disabled)',
-              );
-              input?.focus();
-              input?.select();
-            }} />
-        </div>
-      ))}
-    </div>
-    {dimensionKeys.some(key => problem === key) && issueMessage &&
-      <small className="sel-field-problem" role="alert">{issueMessage}</small>}
-  </div>;
-}
 const frontDoors = [{ value: "SINGLE", label: "单门" }, { value: "DOUBLE", label: "双门" }];
 const rearDoors = [{ value: "PANEL", label: "后背板" }, ...frontDoors];
 const aeDoors = [
@@ -126,6 +74,9 @@ export function doorValue(fields: Specs) {
 export function doorOptionLabel(value: string, combined = false) {
   if (combined && value === "SINGLE") return "单门（方向未记录）";
   return (combined ? aeDoors : rearDoors).find(option => option.value === value)?.label ?? value;
+}
+function changedDoor(old:string,current:string){
+  return old&&old!==current?doorOptionLabel(old,true):"";
 }
 export function withCabinetUnit(fields: Specs): Specs {
   return fields.kind === "cabinet" && fields.unit !== "台" ? { ...fields, unit: "台" } : fields;
@@ -184,8 +135,8 @@ export function SpecForm({
   fields: f,
   savedFields,
   plate = "galvanized",
-  productKey,
-  onChange,
+  productKey, quote, line, previous, others=[], impact,
+  onChange:commit,
   readOnly,
   preview,
   hasDrawing,
@@ -197,7 +148,7 @@ export function SpecForm({
   fields: Specs;
   savedFields: Specs;
   plate?: Specs["mountMaterial"];
-  productKey?: string;
+  productKey?: string; quote?:string; line?:SelectionLine; previous?:Specs; others?:Specs[]; impact?:ReactNode;
   onChange: (v: Specs) => void;
   readOnly: boolean;
   preview: (key: SpecKey) => void;
@@ -221,6 +172,13 @@ export function SpecForm({
   const { source, product, profile, selector } = useFamilyOptions(f);
   const combinedDoor = usesCombinedDoorField(product?.value ?? f.series);
   const currentDoor = combinedDoor ? doorValue(f) : f.frontDoor;
+  const doors=combinedDoor?aeDoors.filter(d=>allowDoor(profile,d.value,currentDoor)):[];
+  const door=(frontDoor:string)=>({frontDoor,rearDoor:"",model:product?catalogModel(product,frontDoor,f.model):f.model});
+  const specified=!!(salesAE&&(line?.engineering||line?.receipt||f.materialBom||
+    (savedFields.sheetStock?.body&&!savedFields.salesGauge)));
+  const {tools,apply:onChange,reconcile,loading}=useSpecActions({
+    f,book:source.book,profile,line,previous,quote,doors,locked:specified,change:commit,door
+  });
   const set = (k: SpecKey, value: string) => onChange({
     ...f, [k]: value,
     ...(k === "frontDoor" && product ? { model: catalogModel(product, value, f.model) } : {}),
@@ -302,7 +260,7 @@ export function SpecForm({
     if (!option?.usable || option.value === product?.value) return;
     const thickness = !f.kind && (!f.thickness || f.thickness === "1.5") && option.profile.thickness
       ? option.profile.thickness : f.thickness;
-    const reset = { catalogParts: undefined, materialBom: undefined, bomPlan: undefined, sheetStock: undefined,
+    const reset = { panelChoices:undefined,salesGauge:undefined,catalogParts: undefined, materialBom: undefined, bomPlan: undefined, sheetStock: f.salesGauge?{}:undefined,
       doorHinge: "", thickness, material: option.profile.materials.length && !option.profile.materials.includes(f.material) ? "" : f.material };
     const onlyCode = option.products.length === 1 ? option.products[0].product_code : "";
     const nextCombined = usesCombinedDoorField(option.value);
@@ -330,6 +288,7 @@ export function SpecForm({
           <div data-spec="kind">
             <SeriesField key={productKey} {...selector} changes={row=>{
               const changes=selector.changes(row);
+              if(changes.length&&Object.keys(f.panelChoices??{}).length)changes.push("已单独指定的板件将恢复新系列模板。");
               if(changes.length && (f.innerEquipment || f.doorLock || f.salesAssembly))changes.push("门锁、内门及联动件将按新系列重新匹配。");
               if(changes.length && Object.keys(f.temporaryPrices||{}).length)changes.push("原选配件临时价不会带入新系列。");
               return changes;
@@ -339,7 +298,9 @@ export function SpecForm({
           <SeriesQuantity key={productKey} fields={f} disabled={readOnly} integer={integerQuantity} change={v=>set("quantity",v)}
             error={quantityError}>{hint("quantity")}</SeriesQuantity>
         </div>
-        {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem} issueMessage={issueMessage}
+        {cabinet&&line&&!readOnly&&tools}
+        {cabinet && <DimensionsInput key={[productKey,f.series,source.book?.preferenceKey].join("|")} fields={f}
+          profile={profile} owner={source.book?.preferenceKey} others={others} saved={savedFields} capturing={capturing} onChange={onChange} readOnly={readOnly} problem={problem} issueMessage={issueMessage}
           tools={<>
             <DimensionOrigins fields={f} preview={preview}/>
             {captureSize && <Button type="button" variant="ghost" size="sm" className="dimension-scan"
@@ -356,17 +317,27 @@ export function SpecForm({
             onValueChange={v=>set("doorHinge",v)}/>
           {hint("doorHinge")}
         </div>}
-        {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
+        {!cabinet&&input("thickness", "料厚（mm）", true)}
         {cabinet && combinedDoor && <div data-spec="frontDoor" className="sel-field">
-          {bind("frontDoor")}
-          <Select label="门型" value={currentDoor === "SINGLE" ? "" : currentDoor}
-            options={aeDoors.filter(d=>allowDoor(profile,d.value,currentDoor))}
-            placeholder={currentDoor === "SINGLE" ? doorOptionLabel(currentDoor, true) : "选择门型"}
-            disabled={readOnly} aria-invalid={problem === "frontDoor"} onValueChange={value => set("frontDoor", value)} />
+          <div className="sc-label">门型 <i aria-hidden>*</i>{bind("frontDoor",changedDoor(savedFields.frontDoor,currentDoor))}</div>
+          <DoorTiles items={doors} value={currentDoor} invalid={problem==="frontDoor"} disabled={readOnly||loading}
+            select={value=>{if(value!==currentDoor)void reconcile(door(value));}}/>
+          {currentDoor==="SINGLE"&&<small>{doorOptionLabel(currentDoor,true)}</small>}
           {hint("frontDoor")}
         </div>}
       </div>
       {cabinet && <FoundationFields key={productKey} source={source} fields={f} disabled={readOnly} problem={problem}
+        besideMaterial={<GaugeField f={f} book={source.book} profile={profile} ae={salesAE}
+          disabled={readOnly||specified} tools={bind("thickness",f.thickness!==savedFields.thickness?savedFields.thickness:"")}
+          error={hint("thickness")} change={v=>set("thickness",v)}/>}
+        afterMaterial={salesAE&&<>
+          <PanelEditor book={source.book} f={f} disabled={readOnly||specified} grades={profile?.materials}
+            apply={panelChoices=>{
+              const sheetStock={...f.sheetStock};
+              for(const key of Object.keys(f.panelChoices??{}))delete sheetStock[key];
+              onChange({...f,panelChoices,sheetStock});
+            }}/>{impact}
+        </>}
         ae={salesAE||ae} grades={profile?.materials} personal={personal} tools={k=>bind(k,changedFrom(k))}
         hint={hint} apply={patch=>{
           if(!patch.material||!salesAE){onChange({...f,...patch});return;}

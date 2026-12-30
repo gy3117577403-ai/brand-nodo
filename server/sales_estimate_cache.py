@@ -27,7 +27,7 @@ def digest(value):
 def _unit_fields(fields):
     # Order quantities and presentation fields cannot change one cabinet's CAD or assembly.
     data = {k: v for k, v in fields.items() if k not in (
-        "quantity", "finish", "color", "surfaceRates", "requirements", "drawingNo", "evidence", "quoteRemark", "quoteRemarkManual",
+        "quantity", "finish", "color", "surfaceRates", "drawingCheck", "panelChoices", "requirements", "drawingNo", "evidence", "quoteRemark", "quoteRemarkManual",
         "temporaryPrices", "temporaryPriceHistory", "salesPriceSnapshot")}
     if data.get("salesAssembly"):
         assembly = dict(data["salesAssembly"])

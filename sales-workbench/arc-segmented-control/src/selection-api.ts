@@ -78,6 +78,9 @@ export type Specs = Record<SpecKey, string> & {
   innerEquipment?: InnerEquipment;
   temporaryPrices?: Record<string, number>;
   temporaryPriceHistory?: TemporaryPriceEvent[];
+  panelChoices?: Partial<Record<import("./series-data").BoardKey,{material?:string;thickness?:string}>>;
+  salesGauge?: boolean;
+  drawingCheck?: {file:string;width?:string;height?:string;depth?:string;thickness?:string;door?:string;mount?:string;frontDoor?:string};
   sheetStock?: Record<string, unknown>;
   accessoryFacePrice?: string;
   accessoryCatalogPriced?: boolean;
@@ -655,6 +658,7 @@ export type SalesPriceLine = {
     kind?: string;
     cabinetMaterial?: Specs["cabinetMaterial"];
     mountMaterial?: Specs["mountMaterial"];
+    panelChoices?: Specs["panelChoices"];
     doorLock?: DoorLockChoice;
     innerEquipment?: InnerEquipment;
     temporaryPrices?: Specs["temporaryPrices"];

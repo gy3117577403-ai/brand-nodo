@@ -436,6 +436,10 @@ def submit(db, task, member, data, standard_parts, *, from_draft=False, plate_re
     fields.update({key: format(value, "g") for key, value in requested.items()})
     submitted_stock = stock.requested(db, task["company"], data.get("sheetStock"), before["sheetStock"])
     fields.update(stock.proposal(submitted_stock, before))
+    # A technical revision owns its explicit sheets. Do not replay the earlier sales choices over them.
+    if fields.get("panelChoices") and fields["sheetStock"] != before["sheetStock"]:
+        fields.pop("panelChoices")
+        fields.pop("salesGauge", None)
     fields["evidence"] = {
         key: mark for key, mark in fields.get("evidence", {}).items()
         if fields.get(key) == previous_fields.get(key)

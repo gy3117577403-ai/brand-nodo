@@ -26,7 +26,12 @@ export type RecordOption={
   value:string; code:string; label:string; active:boolean; revision:number; link:string; issue:string;
   available?:boolean; gauges?:string[]; allow?:string[]; swatch?:string; rate?:string; surcharge?:boolean;
 };
-export type Book = Preference & { foundations?: Record<Foundation,RecordOption[]>; revision: string; rows: Family[]; editable: boolean; preferenceKey?: string };
+export type BoardKey="wrap"|"top"|"bottom"|"door"|"mount"|"brace";
+export type PanelCatalog={
+  boards:{key:BoardKey;label:string;group:"body"|"door"|"mount";gauge:number;min:number;max:number}[];
+  metals:Record<string,{category:string;label:string;issue:string;unitPrice?:number;source?:string}>;
+};
+export type Book = Preference & { panelCatalog?:PanelCatalog; foundations?: Record<Foundation,RecordOption[]>; revision: string; rows: Family[]; editable: boolean; preferenceKey?: string };
 export const doorNames: Record<string,string> = { LEFT_SINGLE: "左单门", RIGHT_SINGLE: "右单门", DOUBLE: "双开门", SINGLE: "单门" };
 export const axes = ["width", "height", "depth"] as const;
 export const axisNames = {width:"宽", height:"高", depth:"深"};
