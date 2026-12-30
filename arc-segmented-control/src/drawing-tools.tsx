@@ -69,7 +69,7 @@ export function useFocusView(host: Host, views?: PageViews) {
       : "inset(3% 4% round 14px)";
     if (!to.width) return;
     const motion = el.animate([{clipPath:start,opacity:0.84},{clipPath:"inset(0 round 0px)",opacity:1}],
-      {duration:focused ? 235 : 170,easing:"cubic-bezier(.2,.76,.24,1)"});
+      {duration:focused ? 255 : 225,easing:"cubic-bezier(.2,.76,.24,1)"});
     return () => motion.cancel();
   }, [focused,host]);
   return { focused, toggle };

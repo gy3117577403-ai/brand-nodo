@@ -33,6 +33,8 @@ export interface ResizablePanelProps {
  * Enter hides or restores a collapsible pane, and a double-click resets the layout. The group needs a definite height.
  */
 export interface ResizablePanelsProps {
+  /** Opt in to two-way edge tabs and keep settled widths in this tab for a single document. */
+  layoutKey?: string;
   /** Names the group for assistive technology. */
   label?: string;
   /** `ResizablePanel` elements, in order. The set of panes should stay the same for the life of the group. */
@@ -43,7 +45,7 @@ export interface ResizablePanelsProps {
 }
 
 type Mode = "open" | "before" | "after";
-type Drag = { handle: number; pointer: number; startX: number; a0: number; b0: number; pair: number; lo: number; hi: number; mode: Mode; startMode: Mode; moved: boolean; catching: boolean; samples: [number, number][] };
+type Drag = { handle: number; pointer: number; startX: number; a0: number; b0: number; pair: number; lo: number; hi: number; mode: Mode; startMode: Mode; toggle: boolean; moved: boolean; catching: boolean; samples: [number, number][] };
 
 const DEFAULT_MIN = 80;
 /** How far in px a pane can be pulled past a limit before it stops giving. */
@@ -78,22 +80,40 @@ export function ResizablePanel({ children }: ResizablePanelProps) {
   return <>{children}</>;
 }
 
-export function ResizablePanels({ label, children, onLayoutChange, className }: ResizablePanelsProps) {
+type PanelLayout = { widths: number[]; restore: (number | null)[] };
+
+function storedLayout(key: string, configs: ResizablePanelProps[]): PanelLayout | undefined {
+  if (!key) return;
+  try {
+    const saved: PanelLayout | null = JSON.parse(sessionStorage.getItem(key) || "null");
+    if (!saved || !Array.isArray(saved.widths) || !Array.isArray(saved.restore)
+        || saved.widths.length !== configs.length || saved.restore.length !== configs.length) return;
+    const valid = saved.widths.every((v, i) => Number.isFinite(v) && (v > 0 || (v === 0 && configs[i]?.collapsible)));
+    if (valid && saved.restore.every(v => v === null || (Number.isFinite(v) && v > 0))) return saved;
+  } catch { /* A private tab can disallow storage. */ }
+}
+
+export function ResizablePanels({ label, layoutKey, children, onLayoutChange, className }: ResizablePanelsProps) {
   const configs = Children.toArray(children).filter((child): child is ReactElement<ResizablePanelProps> => isValidElement(child)).map(child => child.props);
   const count = configs.length;
   const reduced = useReducedMotion() ?? false;
   const startsCollapsed = (config: ResizablePanelProps) => Boolean(config.collapsible && config.defaultCollapsed);
   // Sizes are flex-grow factors: the default shares before the first interaction, then px. Flex keeps them proportional as the group resizes.
-  const [sizes] = useState(() => configs.map(config => motionValue(startsCollapsed(config) ? 0 : config.defaultSize)));
-  const [fades] = useState(() => configs.map(config => motionValue(startsCollapsed(config) ? 0 : 1)));
-  const [collapsed, setCollapsed] = useState(() => configs.map(startsCollapsed));
+  const storageKey = layoutKey ? "nodo.panels.v1." + layoutKey : "";
+  const [initial] = useState(() => storedLayout(storageKey, configs) ?? {
+    widths: configs.map(config => startsCollapsed(config) ? 0 : config.defaultSize),
+    restore: configs.map(() => null),
+  });
+  const [sizes] = useState(() => initial.widths.map(value => motionValue(value)));
+  const [fades] = useState(() => initial.widths.map(value => motionValue<number>(value ? 1 : 0)));
+  const [collapsed, setCollapsed] = useState(() => initial.widths.map(value => value === 0));
   const [free, setFree] = useState(() => configs.map(() => false));
   const [resizing, setResizing] = useState<number | null>(null);
-  const [shares, setShares] = useState(() => toShares(configs.map(config => startsCollapsed(config) ? 0 : config.defaultSize)));
+  const [shares, setShares] = useState(() => toShares(initial.widths));
   const [available, setAvailable] = useState(0);
   const groupRef = useRef<HTMLDivElement>(null);
   const panelRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const restoreSizes = useRef<(number | null)[]>(configs.map(() => null));
+  const restoreSizes = useRef<(number | null)[]>(initial.restore);
   const running = useRef<AnimationPlaybackControls[]>([]);
   const token = useRef(0);
   const goals = useRef<number[] | null>(null);
@@ -145,11 +165,15 @@ export function ResizablePanels({ label, children, onLayoutChange, className }: 
     const values = sizes.map(size => size.get());
     setFree(configs.map(() => false));
     setShares(toShares(values));
+    if (storageKey && values.every((v,i) => v>0 || configs[i]?.collapsible)) {
+      try { sessionStorage.setItem(storageKey, JSON.stringify({ widths: values, restore: restoreSizes.current })); }
+      catch { /* Keep the current layout in memory. */ }
+    }
     onLayoutChange?.(toShares(values));
   }
 
   /** Springs panes to new widths from wherever they are, keeping their velocity, then hands the limits back to CSS. */
-  function glide(targets: (number | null)[], transition: Transition = motionTokens.spring.smooth) {
+  function glide(targets: (number | null)[], transition: Transition = layoutKey ? { type: "tween", duration: .25, ease: [.22,.78,.23,1] } : motionTokens.spring.smooth) {
     const mine = token.current;
     const finals = targets.map((target, index) => target ?? sizes[index]!.get());
     goals.current = finals;
@@ -203,18 +227,19 @@ export function ResizablePanels({ label, children, onLayoutChange, className }: 
 
   function onPointerDown(handle: number, event: ReactPointerEvent<HTMLDivElement>) {
     if (drag.current || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const toggle = event.target instanceof Element && !!event.target.closest("[data-panel-toggle]");
     const values = begin([handle, handle + 1]);
     const { pair, lo, hi } = limits(handle, values[handle]!, values[handle + 1]!);
     event.currentTarget.setPointerCapture(event.pointerId);
     const mode = modeOf(handle);
-    drag.current = { handle, pointer: event.pointerId, startX: event.clientX, a0: values[handle]!, b0: values[handle + 1]!, pair, lo, hi, mode, startMode: mode, moved: false, catching: false, samples: [[event.timeStamp, event.clientX]] };
+    drag.current = { handle, pointer: event.pointerId, startX: event.clientX, a0: values[handle]!, b0: values[handle + 1]!, pair, lo, hi, mode, startMode: mode, toggle, moved: false, catching: false, samples: [[event.timeStamp, event.clientX]] };
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const current = drag.current;
     if (!current || current.pointer !== event.pointerId) return;
     const dx = event.clientX - current.startX;
-    if (!current.moved) { if (Math.abs(dx) < 2) return; current.moved = true; setResizing(current.handle); }
+    if (!current.moved) { if (Math.abs(dx) < (current.toggle ? 5 : 2)) return; current.moved = true; setResizing(current.handle); }
     const next = resolve(current.handle, current.a0 + dx, current.pair, current.lo, current.hi);
     if (next.mode !== current.mode) { current.mode = next.mode; current.catching = true; }
     moveBoundary(current, next.size);
@@ -231,6 +256,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className }: 
     if (!current.moved) {
       // A press on a divider that hides a pane brings it back.
       if (current.startMode !== "open" && !cancelled) restore(handle, current.startMode);
+      else if (current.toggle && !cancelled) collapse(handle, configs[handle]!.collapsible ? "before" : "after");
       else commit();
       return;
     }
@@ -296,11 +322,13 @@ export function ResizablePanels({ label, children, onLayoutChange, className }: 
       glide(sizes.map((_, index) => index === handle ? current.a0 : index === handle + 1 ? current.b0 : null));
       return;
     }
-    if (current || !["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key)) return;
+    const space = !!layoutKey && event.key === " ";
+    if (current || (!space && !["ArrowLeft", "ArrowRight", "Home", "End", "Enter"].includes(event.key))) return;
     event.preventDefault();
     const mode = modeOf(handle);
     const canCollapseBefore = Boolean(configs[handle]!.collapsible), canCollapseAfter = Boolean(configs[handle + 1]!.collapsible);
-    if (event.key === "Enter") {
+    if (event.key === "Enter" || space) {
+      if (layoutKey && event.repeat) return;
       if (mode !== "open") restore(handle, mode);
       else if (canCollapseBefore) collapse(handle, "before");
       else if (canCollapseAfter) collapse(handle, "after");
@@ -329,7 +357,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className }: 
 
   return <div ref={groupRef} className={[styles.group, className].filter(Boolean).join(" ")} role="group" aria-label={label} data-resizing={resizing !== null || undefined}>
     {configs.map((config, index) => <Fragment key={config.id}>
-      {index > 0 && <Handle before={configs[index - 1]!} after={config} share={shares[index - 1]!} available={available} limits={available ? limits(index - 1, shares[index - 1]! / 100 * available, shares[index]! / 100 * available) : null}
+      {index > 0 && <Handle twoWay={!!layoutKey} before={configs[index - 1]!} after={config} share={shares[index - 1]!} available={available} limits={available ? limits(index - 1, shares[index - 1]! / 100 * available, shares[index]! / 100 * available) : null}
         mode={collapsed[index - 1] ? "before" : collapsed[index] ? "after" : "open"} active={resizing === index - 1} reduced={reduced}
         onPointerDown={event => onPointerDown(index - 1, event)} onPointerMove={onPointerMove} onPointerUp={event => finish(event, false)} onPointerCancel={event => finish(event, true)}
         onKeyDown={event => onKeyDown(index - 1, event)} onDoubleClick={reset} />}
@@ -350,26 +378,35 @@ function Pane({ config, size, fade, collapsed, free, anchor, minTotal, gaps, pan
 }
 
 type HandleProps = {
+  twoWay: boolean;
   before: ResizablePanelProps; after: ResizablePanelProps; share: number; available: number; limits: { lo: number; hi: number } | null; mode: Mode; active: boolean; reduced: boolean;
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void; onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void; onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onPointerCancel: (event: ReactPointerEvent<HTMLDivElement>) => void; onKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void; onDoubleClick: () => void;
 };
 
 /** A one pixel divider with a wider grab area. It shows a grip while hovered or dragged, and a restore tab once a neighbouring pane is hidden. */
-function Handle({ before, after, share, available, limits, mode, active, reduced, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick }: HandleProps) {
+function Handle({ twoWay, before, after, share, available, limits, mode, active, reduced, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick }: HandleProps) {
   const now = Math.round(share);
   const min = limits && available ? Math.round(limits.lo / available * 100) : 0;
   const max = limits && available ? Math.round(limits.hi / available * 100) : 100;
   const hidden = mode === "before" ? before.label : mode === "after" ? after.label : null;
-  return <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={before.id} aria-label={before.label} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
-    aria-valuetext={hidden ? `${hidden} hidden, press Enter to show` : `${now}%`} className={styles.handle} data-collapsed={mode === "open" ? undefined : mode} data-active={active || undefined}
-    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}>
-    <span className={styles.grip} aria-hidden="true" />
+  const side = twoWay && (before.collapsible ? "before" : after.collapsible ? "after" : undefined);
+  const pane = side === "after" ? after : before;
+  const action = (mode === "open" ? "收起" : "展开") + pane.label;
+  return <div role="separator" tabIndex={0} aria-orientation="vertical" aria-controls={pane.id}
+    data-edge={side || undefined} aria-label={side ? action : before.label} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
+    aria-valuetext={side ? action + "，按回车切换，左右键调宽度" : hidden ? `${hidden} hidden, press Enter to show` : `${now}%`} className={styles.handle} data-collapsed={mode === "open" ? undefined : mode} data-active={active || undefined}
+    onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown} onDoubleClick={e => {
+      if (!(e.target as Element).closest("[data-panel-toggle]")) onDoubleClick();
+    }}>
+    {side ? <span data-panel-toggle={side} className={styles.edgeTab} aria-hidden="true" data-tip={action}>
+      <ChevronRight size={14} strokeWidth={1.9}/>
+    </span> : <><span className={styles.grip} aria-hidden="true" />
     <AnimatePresence initial={false}>
       {mode !== "open" && <motion.span key={mode} className={styles.restore} data-side={mode} aria-hidden="true" initial={reduced ? { opacity: 0 } : tabIn} animate={tabRest} exit={reduced ? { opacity: 0, transition: { duration: motionTokens.duration.instant } } : tabOut} transition={reduced ? { duration: motionTokens.duration.instant } : tabEnter}>
         {mode === "before" ? <ChevronRight size={14} strokeWidth={1.75} /> : <ChevronLeft size={14} strokeWidth={1.75} />}
       </motion.span>}
-    </AnimatePresence>
+    </AnimatePresence></>}
   </div>;
 }
 

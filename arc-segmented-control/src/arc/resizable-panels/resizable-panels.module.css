@@ -35,6 +35,39 @@
 .handle[data-collapsed="before"]::before { left: 0; }
 .handle[data-collapsed="after"]::before { right: 0; }
 
+/* The thumb stays on the drawing side, leaving the form and its scrollbar accessible. */
+.handle[data-edge] { z-index: 4; transition: background .16s, box-shadow .16s; }
+.handle[data-edge][data-collapsed]::before { inset-inline: -5px; }
+.handle[data-edge]:is(:hover,:focus-visible,[data-active]) { background:#398d8e; box-shadow:0 0 0 1px #27888720; }
+.edgeTab {
+  position:absolute; top:50%; margin-top:-21px; width:19px; height:42px; display:grid; place-items:center;
+  cursor:pointer; border-radius:16px; color:#405860; border:1px solid #cfdcde;
+  background:linear-gradient(145deg,#fffffffa,#f1f6f5e8); backdrop-filter:blur(12px);
+  box-shadow:inset 0 1px 1px white,0 2px 6px #17384215; user-select:none;
+  transition:color .15s,border-color .15s,box-shadow .18s,transform .21s cubic-bezier(.2,.8,.2,1);
+}
+.edgeTab[data-panel-toggle="before"] { left:4px; transform-origin:left; }
+.edgeTab[data-panel-toggle="after"] { right:4px; transform-origin:right; }
+.edgeTab svg { transition:transform .24s cubic-bezier(.2,.82,.25,1); pointer-events:none; }
+.handle[data-edge="before"]:not([data-collapsed]) .edgeTab svg,
+.handle[data-edge="after"][data-collapsed] .edgeTab svg { transform:rotate(180deg); }
+.handle:is(:hover,:focus-visible) .edgeTab {
+  transform:scale(1.1); border-color:#81b8b7; color:#075f64; box-shadow:0 0 0 3px #25848812,0 3px 10px #164b5020;
+}
+.handle[data-active] .edgeTab, .handle .edgeTab:active { transform:scale(.94); background:#e6f4f3; }
+.handle[data-active] .edgeTab { cursor:col-resize; }
+.edgeTab::after {
+  content:attr(data-tip); position:absolute; top:50%; padding:5px 9px; white-space:nowrap; color:#263b44;
+  border:1px solid #e0e7e7; border-radius:9px; background:#fffffff5; box-shadow:0 3px 10px #16344412;
+  pointer-events:none; font:600 12px/1.3 "Noto Serif SC","Songti SC",SimSun,serif;
+  opacity:0; transform:translateY(-42%); transition:opacity .12s, transform .15s;
+}
+.edgeTab[data-panel-toggle="before"]::after { left:calc(100% + 6px); }
+.edgeTab[data-panel-toggle="after"]::after { right:calc(100% + 6px); }
+.handle:not([data-active]):focus-visible .edgeTab::after,
+.handle:not([data-active]) .edgeTab:hover::after { opacity:1; transform:translateY(-50%); transition-delay:.36s; }
+
 @media (prefers-reduced-motion: reduce) {
+  .handle[data-edge], .edgeTab, .edgeTab svg, .edgeTab::after { transition:none; }
   .handle, .grip, .restore { transition: none; }
 }

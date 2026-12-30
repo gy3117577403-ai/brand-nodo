@@ -1730,7 +1730,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   -webkit-appearance: none;
   margin: 0;
 }
-#sales-record :is(input:not([type="file"],[role="combobox"]), select, textarea):focus-visible,
+#sales-record :is(input:not([type="file"],[role="combobox"]), select, textarea:where(:not(.dw-threads textarea))):focus-visible,
 #sales-record .sel-specs .sel-material-select:focus-visible,
 #sales-record .sel-specs .sel-surface-fields :has(> input[role="combobox"]:focus-visible) {
   outline: 2px solid var(--focus);
@@ -1740,7 +1740,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   border-color: var(--edge);
 }
 #sales-record :is(.sel-page, .sel-dialog, .quote-flow, .quote-coefficients, .quote-inline-selection, .quote-product-dialog)
-  button:not([role="tab"], [role="combobox"], .quote-product-add,
+  button:not([role="tab"], [role="combobox"], .quote-product-add, .dw-threads button,
     .quote-flow-actions button, .quote-coefficient-actions button:last-child,
     .quote-product-actions button[type="submit"]) { font: var(--sales-action-type); }
 #sales-record :is(.sel-page, .sel-dialog, .quote-inline-selection, .quote-product-dialog, .quote-flow) button[role="combobox"]:where(:not(.sel-material-select)) {
@@ -1837,12 +1837,12 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   --focus-outline: var(--focus);
 }
 #sales-record a[href]:where(:not([download], .sales-record-path a)) { color: var(--workspace-link-ink); }
-#sales-record :where(a[download], button:enabled):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"], .sales-record-path button, .quote-journey button),
+#sales-record :where(a[download], button:enabled):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"], .sales-record-path button, .quote-journey button, .dw-threads button),
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker)
   :where(a[href], button:enabled, summary):not(.ow-primary, .primary, .quote-primary-action, [aria-disabled="true"], [role="tab"], [role="combobox"]) {
   color: var(--operation-ink);
 }
-#sales-record :where(a[download], button):not([role="tab"], [role="combobox"], [aria-pressed], .sales-record-path > button, .quote-journey button):focus-visible,
+#sales-record :where(a[download], button):not([role="tab"], [role="combobox"], [aria-pressed], .sales-record-path > button, .quote-journey button, .dw-threads button):focus-visible,
 :where(.sel-dialog, .quote-product-dialog, .price-drawer-picker) :is(a[href], button:where(:not([role="tab"], [role="combobox"])), summary):focus-visible {
   outline-color: var(--operation-ink);
 }

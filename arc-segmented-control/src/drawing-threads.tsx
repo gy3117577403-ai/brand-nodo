@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { Check, Circle, Ellipsis, Eye, EyeOff, Hand, Maximize2, MessageCircle, Minimize2, Minus, Plus, RefreshCw,
+import { Check, Circle, Ellipsis, Eye, EyeOff, Hand, Maximize2, MessageCircle, Minimize2, Minus, MoveHorizontal, Plus, RefreshCw,
   RotateCw, Scan, ScanSearch, Undo2, X } from "lucide-react";
 import { turn } from "./drawing-notes";
 import { newRecordId } from "./record-id";
@@ -49,6 +50,22 @@ function placePins(items:Thread[], rect:Rect, area:Rect, angle:number) {
     if(!placed.has(t.id))placed.set(t.id,{left:r*rect.width,top:y*rect.height});
   }
   return placed;
+}
+// Compare the clamped positions, since a nominally free side can overlap the circle at an edge.
+function cardPosition(box:Box, page:Rect, area:Rect, pin:{left:number;top:number}|undefined, w:number, h:number) {
+  const l=page.left+box[0]*page.width, r=page.left+box[2]*page.width;
+  const t=page.top+box[1]*page.height, b=page.top+box[3]*page.height;
+  const x=pin ? page.left+pin.left : r, y=pin ? page.top+pin.top : t;
+  const candidates=[[Math.max(x,r)+14,y-30],[Math.min(x,l)-w-14,y-30],
+    [x-w/2,Math.max(y,b)+14],[x-w/2,Math.min(y,t)-h-14]];
+  return candidates.map(([a,c])=>{
+    const left=clamp(a,8,area.width-w-8), top=clamp(c,8,area.height-h-8);
+    const ox=clamp(x-left,0,w), oy=clamp(y-top,0,h);
+    const overlap=Math.max(0,Math.min(r+6,left+w)-Math.max(l-6,left))*
+      Math.max(0,Math.min(b+6,top+h)-Math.max(t-6,top));
+    const distance=Math.hypot(x-left-ox,y-top-oy);
+    return {left,top,ox,oy,score:overlap + (distance<10 ? w*h : 0) + distance*.05};
+  }).sort((a,b)=>a.score-b.score)[0];
 }
 function Byline({entry}:{entry:Comment}) {
   const tech=entry.role==="engineering";
@@ -110,7 +127,10 @@ export function DrawingThreads(props:Board) {
   return <Layer key={props.scope+":"+props.file} {...props}/>;
 }
 function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}:Board) {
-  const slot=nav?.slot;
+  const slot=nav?.slot, toolbarId=useId(), reduced=useReducedMotion();
+  const synced=useRef<Index | null>(null);
+  const [replyAlert,setReplyAlert]=useState(0);
+  const [writeError,setWriteError]=useState("");
   const root=useRef<HTMLDivElement>(null), popup=useRef<HTMLDivElement>(null);
   const draft=useRef<HTMLTextAreaElement>(null), hover=useRef(0), leave=useRef(0);
   const ticket=useRef(0), writing=useRef(false), pending=useRef({body:"",nonce:""});
@@ -126,13 +146,13 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
   const items=index?.items??[], current=items.find(t=>t.id===active);
   const tool=space || disabled ? "pan" : mode;
   const url=workspaceUrl("/api/workspace/order-work?scope="+scope+"&drawingNotes="+encodeURIComponent(file));
-  async function load(change?:Record<string,unknown>) {
+  async function load(change?:Record<string,unknown>, quiet=false) {
     if (writing.current) return;
     const id=++ticket.current;
     const controller=new AbortController(), timeout=window.setTimeout(()=>controller.abort(),15000);
     const init:RequestInit={cache:"no-store",signal:controller.signal};
     if(change){
-      writing.current=true;setBusy(true);
+      writing.current=true;setBusy(true);setWriteError("");setToast("");
       const data={...change,document:index?.document};
       const body=JSON.stringify(data);
       if(pending.current.body!==body)pending.current={body,nonce:newRecordId()};
@@ -144,27 +164,45 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       const value=await response.json();
       if(ticket.current!==id)return;
       if(!response.ok||!Array.isArray(value.items)) throw new Error(value.error||value.message||"批注未同步，请刷新。");
-      setIndex(value);setError("");
+      const previous=synced.current;
+      const next:Index=value;
+      if(!change && previous && previous.document===next.document) {
+        const counts=new Map(previous.items.map(t=>[t.id,t.replies.length]));
+        if(next.items.some(t=>t.replies.slice(counts.get(t.id)??0).some(r=>r.author!==next.actor)))
+          setReplyAlert(n=>n+1);
+      }
+      synced.current=next;
+      setIndex(next);setError("");
       if(change){
         pending.current={body:"",nonce:""};
         const latest:Thread|undefined=value.items.at(-1);
         if(change.op==="create")setUndo(latest?.id??"");
-        if(change.op==="remove"||change.op==="create")close(true);
+        if(change.op==="create")close();
+        else if(change.op==="remove")close(true);
         else {setForm("");setMessage("");setLocked(true);}
         setToast(change.op==="remove"?"已撤销批注":change.op==="reply"?"回复已保存":"批注已保存");
       }
     }catch(e){
-      if(ticket.current===id)setError(e instanceof Error && e.name!=="AbortError" && !(e instanceof SyntaxError) &&
+      if(ticket.current!==id||quiet)return;
+      const fail=change && form ? setWriteError : setError;
+      fail(e instanceof Error && e.name!=="AbortError" && !(e instanceof SyntaxError) &&
         !(e instanceof TypeError)?e.message:(change?"保存未确认，请重试":"批注未加载，请重试"));
     }finally{clearTimeout(timeout);if(change){writing.current=false;setBusy(false);}}
   }
   useEffect(()=>{
     void load();
-    const refresh=()=>{if(!document.hidden&&!writing.current&&!popup.current)void load();};
+    let last=Date.now();
+    const refresh=()=>{
+      if(document.hidden || writing.current || popup.current || !root.current?.getClientRects().length ||
+        Date.now()-last<1200) return;
+      last=Date.now();void load(undefined,!!synced.current);
+    };
+    // Pull only on return to this drawing or when opening its records, never on zoom or resize.
+    document.addEventListener("visibilitychange",refresh);
     window.addEventListener("focus",refresh);
-    return ()=>{++ticket.current;window.removeEventListener("focus",refresh);clearTimeout(hover.current);clearTimeout(leave.current);};
+    return ()=>{++ticket.current;document.removeEventListener("visibilitychange",refresh);window.removeEventListener("focus",refresh);clearTimeout(hover.current);clearTimeout(leave.current);};
   },[url]);
-  useEffect(()=>{ if(toast){const timer=setTimeout(()=>setToast(""),1950);return ()=>clearTimeout(timer);} },[toast]);
+  useEffect(()=>{ if(toast){const timer=setTimeout(()=>setToast(""),1500);return ()=>clearTimeout(timer);} },[toast]);
   // Track the actual page, including PDF.js reflow and the scroll padding used for panning.
   useLayoutEffect(()=>{
     const parent=root.current!;
@@ -196,24 +234,26 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
     const card=popup.current;
     if(!card)return;
     const place=()=>{
-      const x=rect.left+(pin?.left??box[2]*rect.width), y=rect.top+(pin?.top??box[1]*rect.height);
-      const w=card.offsetWidth,h=card.offsetHeight;
-      const right=rect.left+box[2]*rect.width+w+23<area.width;
-      card.style.left=clamp(right?Math.max(x,rect.left+box[2]*rect.width)+12:Math.min(x,rect.left+box[0]*rect.width)-w-12,8,area.width-w-8)+"px";
-      card.style.top=clamp(y-30,8,area.height-h-8)+"px";
-      card.style.setProperty("--ox",right?"0%":"100%");
-      card.style.setProperty("--oy",clamp(y-card.offsetTop,0,h)+"px");
+      const pos=cardPosition(box,rect,area,pin,card.offsetWidth,card.offsetHeight);
+      card.style.left=pos.left+"px";
+      card.style.top=pos.top+"px";
+      card.style.setProperty("--ox",pos.ox+"px");
+      card.style.setProperty("--oy",pos.oy+"px");
     };
     const observer=new ResizeObserver(place);observer.observe(card);place();
     return ()=>observer.disconnect();
   },[box,rect,area,showing,form,pin?.left,pin?.top]);
-  useEffect(()=>{if(form && showing)draft.current?.focus({preventScroll:true});},[form,showing]);
+  useLayoutEffect(()=>{
+    if(!showing || !popup.current)return;
+    if(form || current?.replies.length)popup.current.scrollTop=popup.current.scrollHeight;
+    if(form)draft.current?.focus({preventScroll:true});
+  },[form,showing,current?.replies.length,writeError]);
   function stopTimers(){clearTimeout(hover.current);clearTimeout(leave.current);}
   function close(immediate=false){
     stopTimers();
-    const clear=()=>{setActive("");setSelection(undefined);setList(false);setLocked(false);setClosing(false);setMessage("");setForm("");};
+    const clear=()=>{setWriteError("");setActive("");setSelection(undefined);setList(false);setLocked(false);setClosing(false);setMessage("");setForm("");};
     if(immediate || (!showing&&!list) || matchMedia("(prefers-reduced-motion: reduce)").matches){clear();return;}
-    setClosing(true);leave.current=window.setTimeout(clear,150);
+    setClosing(true);leave.current=window.setTimeout(clear,165);
   }
   function hold(){stopTimers();setClosing(false);}
   function leaveCard(){
@@ -227,11 +267,11 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
   }
   function selectMode(next:Mode){
     if(busy||form)return;
-    close(true);setMode(next);setExtra(false);
+    setSpace(false);close(true);setMode(next);setExtra(false);
     if(next==="circle")setHidden(false);
   }
   function save(op:Form|"resolve",item=current){
-    if(!op||busy)return;
+    if(!op||busy||closing||writing.current)return;
     if(op==="create" && selection)void load({op,text:message.trim(),color,box:rotate(selection,-angle),page});
     else if(item) void load({op,id:item.id,version:item.version,
       ...(op==="edit"||op==="reply"?{text:message.trim(),color}:{})});
@@ -249,14 +289,18 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
     };
     const keyboard=(e:KeyboardEvent)=>{
       const el=e.target as HTMLElement;
-      if(e.defaultPrevented||e.isComposing||disabled||!(p.contains(el)||p.matches(":hover")||slot?.contains(el)||slot?.matches(":hover")))return;
+      if(e.defaultPrevented||e.isComposing||disabled||!(el instanceof HTMLElement)||!(p.contains(el)||p.matches(":hover")||slot?.contains(el)||slot?.matches(":hover")))return;
+      if(!p.contains(el)&&el.closest("textarea,input,select,[contenteditable=true],[role=dialog]"))return;
       if(e.key==="Escape" && (form||active||list||extra||mode!=="pan")){
+        if(drag.current){drag.current=null;setSelection(undefined);}
         e.stopImmediatePropagation();e.preventDefault();
-        if(!busy){close();setMode("pan");setExtra(false);}return;
+        if(!busy){close();setMode("pan");setSpace(false);setExtra(false);}return;
       }
       if(e.ctrlKey||e.altKey||e.metaKey||form||el.closest("textarea,input,select,[contenteditable=true]"))return;
       const key=e.key.toLowerCase();
-      if(key===" "&&mode!=="pan"&&!drag.current)setSpace(true);
+      if(key===" "&&mode!=="pan"&&!drag.current&&!el.closest("[role=separator]")&&
+        (!el.closest("button")||root.current?.querySelector(".n-stage:hover")))setSpace(true);
+      else if(e.repeat && ["o","h","z","r","f","0"].includes(key))return;
       else if(!nav||extra)return;
       else if(key==="o"&&index?.writable)selectMode("circle");
       else if(key==="h")selectMode("pan");
@@ -268,7 +312,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       else return;
       e.preventDefault();e.stopImmediatePropagation();
     };
-    const up=()=>setSpace(false);
+    const up=(e:KeyboardEvent|FocusEvent)=>{if(!("key" in e)||e.key===" ")setSpace(false);};
     window.addEventListener("keydown",keyboard,true);window.addEventListener("keyup",up);
     window.addEventListener("blur",up);document.addEventListener("pointerdown",down,true);
     return ()=>{window.removeEventListener("keydown",keyboard,true);window.removeEventListener("keyup",up);
@@ -300,42 +344,52 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
   const overlay=extra||disabled;
   const button=(title:string,icon:React.ReactNode,onClick:()=>void,pressed?:boolean,off=false,cls="")=>
     <button type="button" title={title} aria-label={title.split(" (")[0]} aria-pressed={pressed} disabled={off||busy||!!form}
-      onClick={onClick} className={cls}>{icon}</button>;
+      onClick={onClick} className={cls}>
+      {pressed && cls==="dw-mode" && <motion.i aria-hidden="true" className="dw-slide" layoutId="drawing-mode"
+        transition={{type:"tween",duration:reduced ? 0 : .215,ease:[.22,.79,.28,1]}}/>}
+      {icon}
+    </button>;
   const cancel=<button type="button" className="x" disabled={busy} onClick={()=>close()} aria-label="收起批注"><X size={14}/></button>;
   const field=form&&form!=="remove"&&<>
     <textarea className="n-compose" aria-label={form==="reply"?"回复内容":"批注内容"} ref={draft} value={message} maxLength={1500} disabled={busy}
       placeholder={form==="reply"?"写下回复…":"写下需要核对的内容…"} onChange={e=>setMessage(e.target.value)}
-      onKeyDown={e=>{e.stopPropagation();if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!e.nativeEvent.isComposing&&message.trim())save(form);}}/>
+      onKeyDown={e=>{e.stopPropagation();
+        if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!e.nativeEvent.isComposing&&message.trim()){
+          e.preventDefault();if(!e.repeat)save(form);
+        }}}/>
+    {writeError&&<div role="alert" className="n-retry">{writeError}</div>}
     <div className="n-replybottom">
-      {form!=="reply"&&<div className="n-pal">{colors.map((c,i)=><button type="button" key={c} aria-label={["红色","橙色","蓝色","青色","紫色"][i]}
+      {!busy&&form!=="reply"&&<div className="n-pal">{colors.map((c,i)=><button type="button" key={c} aria-label={["红色","橙色","蓝色","青色","紫色"][i]}
         style={tone(c)} aria-pressed={c===color} onClick={()=>setColor(c)}/>)}</div>}
-      <button type="button" disabled={busy} onClick={()=>form==="create"?close():setForm("")}>取消</button>
-      <button type="button" className="save" disabled={!message.trim()||busy} onClick={()=>save(form)}>{busy?<Loading saving/>:form==="reply"?"发送":"保存"}</button>
+      <button type="button" disabled={busy} onClick={()=>{setWriteError("");if(form==="create")close();else setForm("");}}>取消</button>
+      <button type="button" className="save" disabled={!message.trim()||busy||closing} aria-busy={busy}
+        title="Ctrl + Enter" onClick={()=>save(form)}>{busy?<Loading saving/>:writeError?"重试":form==="reply"?"发送":"保存"}</button>
     </div>
   </>;
-  const bar=<div className="n-tools glass" role="toolbar" aria-label="随单批注和阅图">
+  const bar=<LayoutGroup id={toolbarId}><div className="n-tools glass" role="toolbar" aria-label="随单批注和阅图">
       {nav&&<>
-        {button("拖动图纸 (H)",<><Hand/><span className="word">拖动</span></>,()=>selectMode("pan"),mode==="pan"&&!extra)}
-        {button("框选放大 (Z)",<><ScanSearch/><span className="word">框选放大</span></>,()=>selectMode(mode==="zoom"?"pan":"zoom"),mode==="zoom")}
+        {button("拖动图纸 (H)",<><Hand/><span className="word">拖动</span></>,()=>selectMode("pan"),tool==="pan"&&!extra,false,"dw-mode")}
+        {button("框选放大 (Z)",<><ScanSearch/><span className="word">框选放大</span></>,()=>selectMode(mode==="zoom"?"pan":"zoom"),tool==="zoom",false,"dw-mode")}
       </>}
-      {index?.writable&&button("批注 (O)",<><Circle/><span>批注</span></>,()=>selectMode(mode==="circle"?"pan":"circle"),mode==="circle")}
+      {index?.writable&&button("批注 (O)",<><Circle/><span>批注</span></>,()=>selectMode(mode==="circle"?"pan":"circle"),tool==="circle",false,"dw-mode")}
       {nav&&<>
         <i className="sep"/>
         {button("缩小 (-)",<Minus/>,()=>nav.views.step(1/nav.views.increment),undefined,nav.percent<=100,"dw-step")}
         {button("还原整图 (0)",nav.percent+"%",()=>nav.views.fitMode("page-fit"),undefined,false,"pct")}
         {button("放大 (+)",<Plus/>,()=>nav.views.step(nav.views.increment),undefined,nav.percent>=1200,"dw-step")}
         {button("整图适配 (0)",<><Scan/><span className="word">整图</span></>,()=>nav.views.fitMode("page-fit"),undefined,false,"dw-fit")}
+        {button("适应宽度",<><MoveHorizontal/><span className="word">适宽</span></>,()=>nav.views.fitMode("page-width"),undefined,false,"dw-width")}
         {button("顺时针旋转 (R)",<RotateCw/>,()=>nav.views.rotate(90),undefined,false,"dw-turn")}
         <i className="sep"/>
       </>}
       {index&&button(hidden?"显示批注":"隐藏批注",hidden?<EyeOff/>:<Eye/>,()=>{close(true);setHidden(!hidden);setMode("pan");})}
       {index?.writable&&button("撤销本次批注",<Undo2/>,()=>save("remove",undoable),undefined,!undoable,"dw-undo")}
       {nav&&button("更多工具与本机画笔",<Ellipsis/>,()=>{selectMode("pan");setExtra(!extra);},extra)}
-      {index?button("批注记录",<><MessageCircle/><span>批注记录</span>{items.length>0&&<b>{items.length}</b>}</>,()=>{
+      {index?button("批注记录",<><MessageCircle/><span>批注记录</span>{items.length>0&&<b key={replyAlert} className={replyAlert?"dw-received":undefined}>{items.length}</b>}</>,()=>{
         if(list){close();return;}selectMode("pan");setList(true);void load();
       },list):error?button("重新读取批注",<RefreshCw/>,()=>void load()):<Loading saving={false}/>}
       {nav&&button(nav.expanded?"退出专注 (F)":"专注阅图 (F)",nav.expanded?<Minimize2/>:<><Maximize2/><span>专注</span></>,nav.focus)}
-    </div>;
+    </div></LayoutGroup>;
   return <div ref={root} className="dw-threads" data-scope={scope} data-nav={!!nav}
     data-inline={!!slot} data-extra={extra} hidden={disabled}>
     {slot ? (!disabled && createPortal(<div className="dw-threads dw-inline">{bar}</div>,slot)) : bar}
@@ -375,7 +429,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       </div>
       {nav&&nav.percent>=108&&area.height>230&&tool==="pan"&&!showing&&!list&&<Overview sheet={sheet} area={area} rect={rect} move={nav.views.panTo}/>}
       {showing&&tool==="pan"&&<div className={"n-pop glass "+(closing?"closing":"open")} ref={popup}
-        role="dialog" aria-label="随单图纸批注" onPointerEnter={hold} onPointerLeave={leaveCard}
+        role="dialog" aria-label="随单图纸批注" onPointerEnter={()=>{if(!form&&!locked)hold();}} onPointerLeave={leaveCard}
         onPointerDown={()=>setLocked(true)} onFocus={()=>setLocked(true)}>
         {current?<><div className="dw-author"><Byline entry={current}/>{cancel}</div>{form!=="edit"&&<p className="n-note">{current.text}</p>}
           {current.replies.map((reply,i)=><div key={i} className="n-replies"><Byline entry={reply}/><p className="n-note">{reply.text}</p></div>)}
@@ -389,7 +443,8 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
             </>}
             {index?.writable&&!current.resolved&&<button type="button" className="reply" onClick={()=>{setForm("reply");setMessage("");}}>回复</button>}
           </div>}
-          {form==="remove"&&<div className="n-replybottom"><button type="button" onClick={()=>setForm("")}>取消</button>
+          {form==="remove"&&writeError&&<div role="alert" className="n-retry">{writeError}</div>}
+          {form==="remove"&&<div className="n-replybottom"><button type="button" disabled={busy} onClick={()=>{setWriteError("");setForm("");}}>取消</button>
             <button type="button" disabled={busy} onClick={()=>save("remove")}>确认删除</button></div>}
         </>:<div className="n-between"><strong>图纸批注</strong>{cancel}</div>}
         {field}
@@ -404,7 +459,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       </div>}
     </div>}
     {error?<div className="dw-error glass" role="alert">{error}<button type="button" onClick={()=>void load()}>刷新</button></div>:
-      toast&&<div role="status" className="n-live active glass">{toast}</div>}
+      toast&&<div role="status" className="n-live active glass">{toast.includes("已")&&<Check size={14}/>}{toast}</div>}
   </div>;
 }
 
