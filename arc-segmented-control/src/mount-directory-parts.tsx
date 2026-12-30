@@ -1,6 +1,6 @@
 import {KitSwitch} from "./assembly-kits";
 import {childItem,childLocation,type Child} from "./welded-assemblies";
-import {useEffect,useRef,useState,type CSSProperties} from "react";
+import {useEffect,useRef,useState,useSyncExternalStore,type CSSProperties} from "react";
 import {Box,BoxSelect,ChevronRight,Info,Pencil} from "lucide-react";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
@@ -11,7 +11,9 @@ import {catalogCover,inspectionMesh,missingPreview} from "./catalog-preview";
 import {hands,handName} from "./assembly-evidence";
 
 import {assetUrl,type PriceRecord} from "./price-library-api";
-import {readCabinetMesh} from "./engineering-cabinet-mesh";
+import {readMaterialMesh} from "./engineering-cabinet-mesh";
+import {nextImageSlice,scrollDelay} from "./material-scroll";
+import {meshCache} from "./mesh-cache";
 import {onSnapshotClear} from "./workspace-snapshot";
 import {partTitle} from "./part-review-data";
 import {labels} from "./mount-review";
@@ -36,12 +38,40 @@ export function Cabinet({code,label}:{code:string;label:string}){
 
 // Missing or broken posters only. A small static isometric projection avoids a WebGL context per row.
 const cache=new Map<string,string>();
-onSnapshotClear(()=>cache.clear());
+let bytes=0;
+let generation=0;
+const images=meshCache<string>(0,0);
+const watchers=new Set<()=>void>();
+function subscribe(refresh:()=>void){
+  watchers.add(refresh);
+  return ()=>{watchers.delete(refresh);};
+}
+const epochNow=()=>generation;
+onSnapshotClear(()=>{
+  cache.clear();bytes=0;generation++;queue.clear();
+  watchers.forEach(refresh=>refresh());
+});
+function evict(key:string){
+  bytes-=cache.get(key)?.length??0;
+  cache.delete(key);
+}
+function remember(key:string,image:string){
+  if(!image||image.length>512000)return;
+  evict(key);cache.set(key,image);bytes+=image.length;
+  while(cache.size>256||bytes>10*1024*1024)evict(cache.keys().next().value!);
+}
 export const posterKey=(p:PriceRecord)=>JSON.stringify([p.id,p.imageUrl,p.image2x,p.meshUrl,p.version,p.revision,p.fitting?.digest]);
 let pending=0;
 const queue=new Set<()=>void>();
+let timer=0;
 function drain(){
-  while(pending<3&&queue.size){
+  if(timer||!queue.size)return;
+  const delay=scrollDelay();
+  if(delay){
+    timer=window.setTimeout(()=>{timer=0;drain();},delay);
+    return;
+  }
+  while(pending<2&&queue.size&&!scrollDelay()){
     const run=queue.values().next().value!;
     queue.delete(run);
     run();
@@ -58,7 +88,7 @@ function readCover(blob:Blob){
 async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:boolean){
   const cover=catalogCover(item);
   if(!broken&&cover)return cover;
-  const source=large&&item.image2x?item.image2x:item.imageUrl;
+  const source=large&&item.image2x?item.image2x:item.imageUrl||item.image2x;
   if(!broken&&source){
     try{
       const response=await fetch(assetUrl(source),{signal,cache:"no-cache",priority:"low"});
@@ -69,23 +99,33 @@ async function poster(item:PriceRecord,signal:AbortSignal,broken:boolean,large:b
   return item.meshUrl?project(item,signal):"";
 }
 async function project(p:PriceRecord,signal:AbortSignal){
-  const raw=await readCabinetMesh(p.meshUrl!,signal);
+  const raw=await readMaterialMesh(p,signal,true);
+  await nextImageSlice(signal);
+  let deadline=performance.now()+3;
+  const pause=async()=>{
+    await nextImageSlice(signal);
+    deadline=performance.now()+3;
+  };
   const mesh=inspectionMesh(raw,p);
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
   const faces:{points:number[][];z:number;light:number}[]=[];
   for(const part of mesh.parts){
     if(!part.vertices||!part.triangles)continue;
-    const pixels=part.vertices.map(([x,y,z])=>{
+    const pixels:number[][]=[];
+    for(const [x,y,z] of part.vertices){
+      if((pixels.length&255)===0&&performance.now()>deadline)await pause();
       const u=(x+y)*.707,v=(x-y)*.408-z*.816;
       x0=Math.min(u,x0);x1=Math.max(u,x1);y0=Math.min(v,y0);y1=Math.max(v,y1);
-      return [u,v,(x-y+z)*.577];
-    });
+      pixels.push([u,v,(x-y+z)*.577]);
+    }
+    let index=0;
     for(const [i,j,k] of part.triangles){
+      if((index++&255)===0&&performance.now()>deadline)await pause();
       const a=pixels[i],b=pixels[j],c=pixels[k];
       if(!a||!b||!c)continue;
       const [x,y,z]=b.map((v,n)=>v-a[n]),[u,v,w]=c.map((v,n)=>v-a[n]);
       const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
-      if(!nz)continue;
+      if(!nz||!Number.isFinite(a[2]+b[2]+c[2]))continue;
       const light=Math.abs((nx*.32+ny*.7-nz*.63)/Math.hypot(nx,ny,nz));
       faces.push({points:[a,b,c],z:a[2]+b[2]+c[2],light});
     }
@@ -97,47 +137,62 @@ async function project(p:PriceRecord,signal:AbortSignal){
   const scale=330/Math.max(.01,x1-x0,y1-y0);
   ctx.translate(184,184);ctx.scale(scale,scale);ctx.translate(-(x0+x1)/2,-(y0+y1)/2);
   ctx.lineWidth=.6/scale;
-  for(const {points:[a,b,c],light} of faces.sort((a,b)=>a.z-b.z)){
+  // Bucket by depth before the painter pass so a large fallback doesn't sort
+  // all the triangles in a single blocking task.
+  let near=Infinity,far=-Infinity;
+  for(const f of faces){near=Math.min(near,f.z);far=Math.max(far,f.z);}
+  const buckets=Array.from({length:128},()=>[] as typeof faces);
+  const depth=127/Math.max(.001,far-near);
+  for(const f of faces){
+    if(Number.isFinite(f.z))buckets[Math.min(127,Math.floor((f.z-near)*depth))].push(f);
+  }
+  let index=0;
+  for(const bucket of buckets)for(const {points:[a,b,c],light} of bucket.sort((a,b)=>a.z-b.z)){
+    if((index++&63)===0&&performance.now()>deadline)await pause();
     ctx.fillStyle=ctx.strokeStyle="hsl(211 19% "+(34+light*49)+"%)";
     ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.closePath();ctx.fill();ctx.stroke();
   }
-  return canvas.toDataURL();
+  signal.throwIfAborted();
+  const png=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve));
+  return png?readCover(png):"";
 }
 
 function usePoster(item:PriceRecord,ref:React.RefObject<Element|null>,large=false){
-  const key=posterKey(item)+(large?"@2":"");
-  const [broken,fail]=useState(false);
-  const [url,set]=useState(()=>cache.get(key)??"");
+  const epoch=useSyncExternalStore(subscribe,epochNow);
+  const key=posterKey(item)+(large?"@2":"")+":"+epoch;
+  const [failure,fail]=useState("");
+  const broken=failure===key;
+  const [result,set]=useState(()=>({key,url:cache.get(key)??""}));
+  const url=result.key===key?result.url:cache.get(key)??"";
+  const source=useRef(item);
+  source.current=item;
   useEffect(()=>{
-    if(url||(!item.meshUrl&&!item.imageUrl)||!ref.current)return;
+    if(url||(!source.current.meshUrl&&!source.current.imageUrl&&!source.current.image2x)||!ref.current)return;
     const controller=new AbortController();
+    const {signal}=controller;
     const run=()=>{
       observer.disconnect();
+      if(signal.aborted||generation!==epoch)return;
+      const cached=cache.get(key);
+      if(cached){remember(key,cached);set({key,url:cached});return;}
       pending++;
-      const {signal}=controller;
-      poster(item,signal,broken,large).then(image=>{
-        if(!image||signal.aborted)return;
-        if(image.length<512000){
-          cache.set(key,image);
-          let bytes=0;
-          for(const src of cache.values())bytes+=src.length;
-          for(const [id,src] of cache){
-            if(cache.size<=128&&bytes<=8*1024*1024)break;
-            cache.delete(id);bytes-=src.length;
-          }
-        }
-        set(image);
+      const record=source.current;
+      images(key+(broken?"@fallback":""),signal,async request=>({
+        mesh:await poster(record,request,broken,large),bytes:0
+      })).then(image=>{
+        if(!image||signal.aborted||generation!==epoch)return;
+        remember(key,image);
+        set({key,url:image});
       }).catch(()=>{}).finally(()=>{pending--;drain();});
     };
     const observer=new IntersectionObserver(entries=>{
       if(!entries.some(e=>e.isIntersecting)){queue.delete(run);return;}
-      if(cache.has(key)){set(cache.get(key)!);return;}
       queue.add(run);drain();
-    },{rootMargin:"64px 0px"});
+    },{rootMargin:"120px 0px"});
     observer.observe(ref.current);
     return ()=>{observer.disconnect();queue.delete(run);controller.abort();};
-  },[item,url,broken,ref,key,large]);
-  return {url,onError:()=>{cache.delete(key);set("");fail(true);}};
+  },[url,broken,ref,key,large,epoch]);
+  return {url,onError:()=>{evict(key);set({key,url:""});fail(key);}};
 }
 export function GridPoster({item}:{item:PriceRecord}){
   const ref=useRef<HTMLSpanElement>(null);

@@ -212,7 +212,7 @@ const earthWires=[
   ["JN-ATT-036-GREEN-YELLOW","JN-XL-62-223"],
   ["JN-ATT-036-SILVER","JN-XL-63-224"],
 ] as const;
-export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:string,library?:CostLibrary):Entry[] {
+export function catalogSources(items:PriceRecord[]) {
   const groups=priceGroups(items);
   const rates=new Map<string,PriceRecord>();
   const linked=new Set<string>();
@@ -227,8 +227,13 @@ export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:st
     rates.set(model.id,rate);
     linked.add(rate.id);
   }
-  return items.filter(p=>!linked.has(p.id)&&(groups.get(p.id)?.head.id??p.id)===p.id)
-    .map(p=>{
+  const models=items.filter(p=>!linked.has(p.id)&&(groups.get(p.id)?.head.id??p.id)===p.id);
+  return {models,rates,groups};
+}
+
+export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:string,library?:CostLibrary):Entry[] {
+  const {models,rates,groups}=catalogSources(items);
+  return models.map(p=>{
       const group=groups.get(p.id);
       if(group?.paired)return kitEntry(group,info,scope,library);
       const model=describe(p,info,scope,library,group);

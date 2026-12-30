@@ -193,7 +193,7 @@ export function modelPriceRows(items: PriceRecord[], library?: CostLibrary) {
     const rule = selectedRule(library, p.costRule?.rule);
     const material = p.costRule?.material || p.material || "";
     const original = p.costRule?.cabinet ?? {};
-    const archive = { p, spec: specificationLabel(p) || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
+    const archive = { p, dims: undefined as Dimensions | undefined, spec: specificationLabel(p) || p.name, material, sale: p.salesPrice, issue: p.facePriceIssue };
     if (!rule) return [archive];
     const sizes = new Map<string, FacePrice[]>();
     for (const face of currentFaces(p, rule)) {
@@ -206,7 +206,7 @@ export function modelPriceRows(items: PriceRecord[], library?: CostLibrary) {
       const sale = matches.length === 1 && validSale(face.sale) ? face.sale : undefined;
       const issue = sale ? undefined : "规格面价有重复或金额待核";
       if (sameDims(rule, face.dims, original)) Object.assign(archive, { sale, issue });
-      else rows.push({ p, material, sale, issue,
+      else rows.push({ p, dims:face.dims, material, sale, issue,
         spec: rule.dimensions.map(k => k + " " + face.dims[k]).join(" × ") + " mm" });
     }
     return rows;

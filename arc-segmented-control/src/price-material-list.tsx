@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { SearchX } from "lucide-react";
 import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
-import { modelPriceRows, specificationCategory, specificationLabel } from "./material-cost";
+import { boundCost, modelPriceRows, sameDims, selectedRule, validSale, specificationCategory, specificationLabel } from "./material-cost";
 import { amount, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
 import { Actions, GridCard, Identity, ScopeTags, Rule } from "./price-list-cells";
 import { CatalogTools, Filters } from "./price-list-filters";
+import {familyAnchor,matchesDisplay} from "./material-detail-data";
+import { MaterialGallery } from "./material-gallery";
 import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
@@ -39,7 +41,7 @@ export function MaterialCatalogView(props:Props) {
 }
 
 const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
-function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:string;info:MaterialCatalog}){
+function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,storage}:Props&{storage:string;info:MaterialCatalog}){
   const [scope]=useCabinetScope(false);
   const manage=!!data.canManage;
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
@@ -125,6 +127,28 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   }).map(r=>r.p);
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true);
   const structureOf=(p:PriceRecord)=>parents.get(p.id)?.kind==="auxiliary"?parents.get(p.id)!:p;
+  const display=useMemo(()=>{
+    const sizes=new Map<string,{spec:string;price:number;face:number}>();
+    const result=new Map<string,string>();
+    if(!data.displayDefaults)return {ids:result,sizes};
+    for(const [key,items] of specificationGroups(models,specificationKey)){
+      const saved=data.displayDefaults[familyAnchor(items)];
+      const match=saved&&items.find(p=>!p.priceHidden&&matchesDisplay(p,saved));
+      if(!match||!saved)continue;
+      if(saved.dims){
+        const rule=selectedRule(library,match.costRule?.rule);
+        if(!rule)continue;
+        const archived=modelPriceRows([match],library).find(row=>row.dims&&sameDims(rule,row.dims,saved.dims!));
+        if(archived){
+          const trial=boundCost(match,library,archived.dims);
+          if(trial.total===null||!validSale(trial.sale)||trial.faceIssue)continue;
+          sizes.set(match.id,{spec:archived.spec,price:trial.total,face:Number(trial.sale)});
+        }else if(!sameDims(rule,match.costRule?.cabinet??{},saved.dims))continue;
+      }
+      result.set(key,saved.id);
+    }
+    return {ids:result,sizes};
+  },[models,data.displayDefaults,specificationKey,library]);
   const families=useMemo(()=>{
     const members=specificationPrices(catalog.map(row=>row.p),specificationKey);
     return new Map([...members].map(([key,items])=>[key,modelPriceRows(items,library)]));
@@ -140,23 +164,24 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   // A purchased specification supplies the prices, while the model owns the
   // thumbnail, assembly approval, cabinet types and batch actions.
   const activeRates=new Map<string,Entry>();
+  const showStandardSize=(p:PriceRecord)=>!selectedSpecs[specificationKey(p)]&&!words.length?display.sizes.get(p.id):undefined;
   const entries=Array.from(groups,([key,items])=>{
     const head=parents.get(items[0].id);
     if(head?.kind==="auxiliary"){
       const choices=orderedSpecifications(purchaseRates.get(head.id)!,key);
       const hits=choices.filter(p=>items.includes(p));
       const available=hits.length ? hits : choices;
-      const rate=available.find(p=>p.id===selectedSpecs[key])??available[0];
+      const rate=available.find(p=>p.id===selectedSpecs[key])??available.find(p=>p.id===display.ids.get(key))??available[0];
       const priceRow=byId.get(rate.id)!;
       activeRates.set(head.id,priceRow);
       return {...byId.get(head.id)!,price:priceRow.price,face:priceRow.face,spec:priceRow.spec,
         assembly:verdicts.get(head.id)!.label};
     }
     const p=items.find(item=>item.id===selectedSpecs[key])??
-      items.find(parentDrawing)??items[0];
+      items.find(p=>p.id===display.ids.get(key))??items.find(parentDrawing)??items[0];
     const entry=byId.get(p.id)!;
     if(entry.linkedRate)activeRates.set(p.id,entry.linkedRate);
-    return {...entry,assembly:verdicts.get(p.id)!.label};
+    return {...entry,...showStandardSize(p),assembly:verdicts.get(p.id)!.label};
   });
   const visible=new Set(entries.map(row=>row.id));
   function specPicker({p,name}:Entry){
@@ -165,7 +190,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
     if(purchaseRates.has(p.id))p=activeRates.get(p.id)?.p??p;
     if(!options||options.length<2)return null;
     const count=pricesFor(p)?.length??options.length;
-    const spec=specificationLabel(p)||p.code;
+    const spec=showStandardSize(p)?.spec||specificationLabel(p)||p.code;
     const material=p.costRule?.material||p.material;
     const suffix=material?" · "+material:"";
     const size=suffix&&spec.endsWith(suffix)?spec.slice(0,-suffix.length):spec;
@@ -198,6 +223,19 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
   const ids=rows.map(r=>r.id);
+  useLayoutEffect(()=>{
+    if(visibleOrder)visibleOrder.current=ids;
+    if(!preferredSpecs)return;
+    const active=new Map<string,string>();
+    for(const row of ordered){
+      const key=specificationKey(row.p);
+      const rate=activeRates.get(row.id)?.p??row.p;
+      // Keep explicit SKU and exact search hits ahead of the family preference.
+      if(selectedSpecs[key]===rate.id||words.length&&groups.get(key)?.length===1)
+        active.set(row.id,rate.id);
+    }
+    preferredSpecs.current=active;
+  },[ids,visibleOrder,preferredSpecs,ordered,activeRates,groups,selectedSpecs,specificationKey,words]);
   // A pair has no single editable price, assignment or configuration.
   const actionRows=ordered.filter(r=>!r.group?.paired).map(r=>r.p);
   const editableRows=ordered.map(row=>activeRates.get(row.id)??row).filter(r=>!r.group?.paired&&!r.formula&&!r.reason&&editable(r.p));
@@ -348,10 +386,10 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:stri
               const p=rows.find(v=>v.id===id);
               if(p)manager.batch&&actionRows.includes(p)?manager.toggle(id):open(p,trigger);
             }}/>:
-          <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={libraryName}>
-            {ordered.map(r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} evidence={badge(r)}
-              rate={rate(r,"cost")} face={rate(r,"faces")}/>)}
-          </div></div>}
+          <MaterialGallery host={grid} rows={ordered} caption={libraryName} top={memory.current.scope===scope?memory.current.top:0}
+            remember={top=>{memory.current.top=top;}} pin={trial?.id||parents.get(price)?.id||price}
+            render={r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} evidence={badge(r)}
+              rate={rate(r,"cost")} face={rate(r,"faces")}/>}/>}
       </div>
     </div>
     <Preview item={preview} close={()=>show(undefined)}/>

@@ -108,7 +108,14 @@ export type PriceRecord = {
   supplyCondition?: string;
 };
 
+export type DisplayDefault = {
+  id:string;dims:Record<string,number>|null;ruleVersion:string;unit:string;
+  specification:string;material:string;generation:number;
+};
+
 export type PriceList = {
+  displayDefaults?:Record<string,DisplayDefault>;
+  canChooseDisplay?:boolean;
   costLibrary?: CostLibrary;
   canMaintainFaces?: boolean;
   items: PriceRecord[];
@@ -239,6 +246,11 @@ export function loadPriceHistory(id: string, signal: AbortSignal) {
 
 export function loadFaceHistory(id: string, signal: AbortSignal) {
   return read<{ rows: FacePrice[] }>(base + "/face-prices?" + new URLSearchParams({ id }), { signal });
+}
+
+export function chooseDisplay(record:PriceRecord,anchor:string,generation:number,dims?:Record<string,number>,faceRevision=0){
+  return write<DisplayDefault>(base+"/face-display","POST",{id:record.id,revision:record.revision,anchor,
+    generation,dims,ruleVersion:record.costRuleVersion||"",faceRevision});
 }
 
 export function saveFacePrices(rows: FacePriceEntry[]) {

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { SortState, DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import { deferMaterialImages } from "./material-scroll";
 import DirectoryTable from "./directory-table";
 import { columnNames, minimum, type Layout, type Entry } from "./price-list-data";
 
@@ -40,6 +41,7 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
         left=scroll.scrollLeft;
         root.querySelector<HTMLElement>(".pc-rails")?.style.setProperty("--pc-pan",-left+"px");
       }
+      deferMaterialImages(scroll);
       onScroll(scroll.scrollTop);
     };
     const watch=new ResizeObserver(update);
@@ -65,7 +67,7 @@ export function PriceTable({rows,columns,layout,arrange,sort,onSort,caption,top,
       const trigger=entry?.querySelector<HTMLElement>(".md-name");
       if(entry?.dataset.item&&trigger)onOpen(entry.dataset.item,trigger);
     }}>
-    <DirectoryTable rows={rows} columns={resolved} caption={caption}
+    <DirectoryTable buffered rows={rows} columns={resolved} caption={caption}
       defaultSort={sort} onSortChange={onSort} top={top} pin={pin} onRestore={onScroll} />
     <div className="pc-rails">
       {resolved.filter(c=>c.key!=="actions").map(({key:id,width,label})=>

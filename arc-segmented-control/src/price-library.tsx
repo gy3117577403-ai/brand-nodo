@@ -5,11 +5,14 @@ import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import Segments from "./arc/segmented-control/segmented-control";
 import { drawingReview, groupName, priceGroups } from "./price-material-groups";
-import { costLabel, kitEntry } from "./price-list-data";
+import { kitEntry, specificationKeys } from "./price-list-data";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
+import {detailFamily,detailIndex} from "./material-detail-data";
+import {MaterialSummary,MaterialActions,type Panel} from "./material-summary";
+import {readMaterialMesh} from "./engineering-cabinet-mesh";
 import { MaterialDetail } from "./material-management";
 import { notifyMaterialsChanged } from "./material-events";
 import {MountReviewLibrary} from "./mount-review-library";
@@ -84,7 +87,12 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   const catalog = loaded;
   const groups = useMemo(() => priceGroups(loaded.items), [loaded.items]);
   const present = useIsPresent();
-  const [item, setItem] = useState<PriceRecord>();
+  const [origin, setItem] = useState<PriceRecord>();
+  const [variant,selectVariant]=useState("");
+  const [panel,setPanel]=useState<Panel>("summary");
+  const [quick,setQuick]=useState<"cost"|"sale">();
+  const visibleOrder=useRef<string[]>([]);
+  const preferredSpecs=useRef(new Map<string,string>());
   const [opened, setOpened] = useState(false);
   const [session, setSession] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -102,13 +110,39 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   const handledTarget = useRef("");
   const reduced = useReducedMotion();
   const model = isModelKind(kind);
+  const selected=(origin&&loaded.items.find(row=>row.id===origin.id))??(model&&opened?undefined:origin);
+  const directory=useMemo(()=>model&&origin&&catalog.materialCatalog?detailIndex(loaded.items):undefined,
+    [model,!!origin,loaded.items,catalog.materialCatalog]);
+  const family=useMemo(()=>selected&&directory?detailFamily(selected,directory,catalog.costLibrary,catalog.displayDefaults):undefined,
+    [selected,directory,catalog.costLibrary,catalog.displayDefaults]);
+  const chosen=variant?family?.lines.find(row=>row.key===variant):undefined;
+  const explicit=selected&&preferredSpecs.current.get(selected.id);
+  const focused=target&&target.id===selected?.id?family?.base:
+    explicit?family?.lines.find(l=>l.p.id===explicit&&l.original):undefined;
+  const line=chosen??focused??family?.standard??family?.base;
+  const item=line?.p??selected;
+  const geometry=line?.model??selected;
+  const blocked=editing||!!quick||busy||!!discard;
   const group = item && groups.get(item.id);
   const kit = group?.paired && catalog.materialCatalog && !group.parts.some(p=>p.priceHidden)
     ? kitEntry(group,catalog.materialCatalog,"",catalog.costLibrary) : undefined;
   const configTarget = group?.paired && item?.standard?.rules.find(rule=>rule.tree && item.standard?.trees?.[rule.target])?.target;
   const configTree = configTarget && item?.standard?.trees?.[configTarget];
   const review = item && drawingReview(group?.paired ? group.head : item);
-  const index = item ? order.indexOf(group?.head.id ?? item.id) : -1;
+  const primary=selected&&(groups.get(selected.id)?.head.id??selected.id);
+  const index=primary?order.indexOf(primary):-1;
+  const next=index>=0?order[index+1]:undefined;
+  useEffect(()=>{
+    const row=next&&loaded.items.find(p=>p.id===next);
+    if(!opened||!row||!row.meshUrl||blocked||traveling||document.hidden)return;
+    const request=new AbortController();
+    const timer=window.setTimeout(()=>{
+      if(!document.hidden)void readMaterialMesh(row,request.signal,true).catch(()=>{});
+    },450);
+    return ()=>{window.clearTimeout(timer);request.abort();};
+  },[next,opened,loaded.items,blocked,traveling]);
+  function resetPanel(){setPanel("summary");setQuick(undefined);selectVariant("");}
+
 
   useEffect(() => () => flight.current?.cancel(), []);
 
@@ -129,6 +163,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
     setTraveling(waiting);
     trigger.current = from ?? null;
     setItem(row);
+    resetPanel();
     setOrder(ids);
     setSession((value) => value + 1);
     setNotice("");
@@ -156,11 +191,19 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
       return;
     }
     const visible = catalog.items.filter(p => (groups.get(p.id)?.head.id ?? p.id) === p.id);
-    open(undefined, record, visible.sort(comparePriceRecords).map(row => row.id));
+    const ids=visibleOrder.current;
+    const head=groups.get(record.id)?.head.id??record.id;
+    const familyOf=specificationKeys(visible);
+    const byId=new Map(visible.map(p=>[p.id,p]));
+    const key=(id:string)=>byId.has(id)?familyOf(byId.get(id)!):id;
+    const pos=ids.findIndex(id=>id===head||key(id)===key(head));
+    const navigation=pos<0?visible.sort(comparePriceRecords).map(row=>row.id):
+      ids.map((id,i)=>i===pos?head:id);
+    open(undefined, record, navigation);
   }, [catalog.busy, catalog.error, catalog.items, loaded.items, groups, model, open, present, target]);
 
-  const viewingId = opened && model ? item?.id : undefined;
-  const viewingVersion = item?.version ?? null;
+  const viewingId = opened && model ? selected?.id : undefined;
+  const viewingVersion = selected?.version ?? null;
   useEffect(() => {
     if (!viewingId || document.documentElement.dataset.workspaceRole !== "engineering") return;
     let active = true;
@@ -173,8 +216,10 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   function end(intent: "edit" | "close") {
     setDiscard(undefined);
     setDirty(false);
+    setQuick(undefined);
     if (intent === "edit") {
       setEditing(false);
+      setPanel("summary");
     } else {
       if (!opened) return;
       const from = flight.current?.currentBounds() ?? stage.current?.getBoundingClientRect();
@@ -204,7 +249,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
     catalog.store(row);
     if (model || kind === "sheet" || kind === "freight") notifyMaterialsChanged();
     setNotice("已保存 " + groupName(row,groups.get(row.id)) + "。");
-    if (model) setItem(row);
+    if (model&&origin?.id===row.id) setItem(row);
     end(model ? "edit" : "close");
   }
   function archived(id: string) {
@@ -216,25 +261,40 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
 
   const editorProps = { kind: item?.kind ?? kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
   function showRecord(id: string) {
-    if (editing || busy) return;
+    if (blocked) return;
     const record = loaded.items.find(row => row.id === id);
     if (!record || record.id === item?.id) return;
     flight.current?.cancel();
     if (source.current) source.current.waiting = false;
     setTraveling(false);
+    resetPanel();
     setItem(record);
   }
-  const title = item ? groupName(item,group) : "新建" + priceLabels[kind];
+  const title = item ? groupName(geometry??item,group) : "新建" + priceLabels[kind];
   const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
-  const cover = source.current?.itemId === item?.id ? source.current?.card?.url : undefined;
+  const cover = source.current?.itemId === geometry?.id ? source.current?.card?.url : undefined;
+  const mainPanel=panel==="summary"&&!editing&&!!family;
+  const directoryView=useMemo(()=><PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
+    visibleOrder={visibleOrder} preferredSpecs={preferredSpecs} onOpen={(row,ids,from)=>open(from,row,ids)} onCreate={from=>open(from)}/>,
+    [kind,catalog,present,toolbarHost,open]);
 
   return <>
     {targetError && <p className="price-target-error" role="status">{targetError}</p>}
-    <PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
-      onOpen={(row, ids, from) => open(from, row, ids)} onCreate={(from) => open(from)} />
+    {directoryView}
     <PriceDetailDialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}
-      model={model} title={title} description={description}
+      model={model} title={title} description={description} closeLabel="关闭"
+      className={model?"ms-modal"+(mainPanel?" ms-reading":""):undefined}
+      onKeyDown={event=>{
+        if(!model||blocked||event.defaultPrevented||event.nativeEvent.isComposing||event.altKey||event.ctrlKey||
+          event.metaKey||event.shiftKey||event.repeat||index<0||!(event.target instanceof Element)||
+          event.target.closest("input,textarea,select,[contenteditable=true],[role=slider],[role=menu],[role=listbox],canvas")||
+          event.target.closest('[role="dialog"]')!==event.currentTarget)return;
+        const delta=event.key==="ArrowLeft"?-1:event.key==="ArrowRight"?1:0;
+        if(delta&&order[index+delta]){event.preventDefault();showRecord(order[index+delta]);}
+      }}
       onEscapeKeyDown={(event) => {
+        if(quick){event.preventDefault();if(!busy&&!event.isComposing)end("edit");return;}
+        if(panel!=="summary"&&!editing&&!busy){event.preventDefault();setPanel("summary");return;}
         if (event.target instanceof Element && event.target.closest(
           ".price-field-date:has([aria-expanded=true]), .price-delete[data-state=confirming]",
         )) event.preventDefault();
@@ -245,33 +305,35 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
           document.querySelector<HTMLElement>("#price-library .price-toolbar input");
         element?.focus({ preventScroll: true });
       }}>
-      {model && item ? <>
+      {model&&!item?<p role="status">该物料当前不可用，请关闭后从目录重新选择。</p>:model && item ? <>
         <div className="pc-record-nav">
-          {group?.paired && <Segments label={group.name+"分件"} value={item.id} onValueChange={showRecord}
-            options={group.parts.map((part,i)=>({value:part.id,label:group.labels[i],title:part.code,disabled:editing||busy}))}/>}
-          {configTree && <Button size="sm" variant="ghost" disabled={editing||busy} onClick={()=>{
-            requestEnd("close");
-            window.dispatchEvent(new CustomEvent("nodo:open-standard",{detail:{target:configTree,item:item.id}}));
-          }}>查看配置<ArrowUpRight size={14}/></Button>}
-          <ModelNavigation index={index} length={order.length} disabled={editing||busy}
+          {panel!=="summary"&&!editing&&<Button size="sm" variant="ghost" onClick={()=>setPanel("summary")}>返回详情</Button>}
+          {group?.paired&&<Segments label={group.name+"分件"} value={item.id} onValueChange={showRecord}
+            options={group.parts.map((part,i)=>({value:part.id,label:group.labels[i],title:part.code,disabled:blocked}))}/>}
+          <ModelNavigation index={index} length={order.length} disabled={blocked}
             step={delta=>showRecord(order[index+delta])}/>
+          <MaterialActions editable={item.editable} disabled={blocked} activate={mode=>{
+            if(mode==="edit"){setPanel("archive");setEditing(true);}
+            else setPanel(mode);
+          }}/>
         </div>
-        <PriceModelDetail item={item} cover={cover} viewportRef={setStage} traveling={traveling}>
-          {review && <p className="pc-review-note">{review}</p>}
-          {group?.paired && <div className="pc-pair-note">
-            <strong>1 套 · {group.labels.join("、")}各 1 根</strong>
-            {kit && <div className="pc-kit-rates">
-              <span>每套{costLabel(item.kind)}{kit.price!==null&&group.parts.some(p=>p.basis==="参考价")?"（参考）":""} <b>{amount(kit.price)}</b></span>
-              <span>每套面价 <b>{amount(kit.face)}</b></span>
-            </div>}
-          </div>}
-          <PriceEditor key={session + ":" + item.id} {...editorProps}
-            modelView={{ editing, onEdit: () => setEditing(true),
-              recent: <>
-                {!editing && <MaterialDetail key={item.id} item={item} data={catalog} done={text => { setNotice(text); end("close"); }} />}
-                <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} />
-              </> }}
-            onCancel={() => requestEnd("edit")} />
+        <PriceModelDetail item={geometry??item} cover={cover} viewportRef={setStage} traveling={traveling}
+          detailKey={item.id+panel+String(editing)} fixedSize={line?.trialSize}>
+          {mainPanel&&family?
+            <MaterialSummary family={family} item={item} line={line} change={selectVariant} custom={!!chosen||!!focused}
+              kit={kit} choose={!!catalog.canChooseDisplay} allowFaces={!!catalog.canMaintainFaces}
+              quick={quick} edit={setQuick} dirty={setDirty} busy={busy} lock={setBusy}/>:
+            panel==="assembly"?<>
+              {review&&<p className="pc-review-note">{review}</p>}
+              {configTree&&<Button size="sm" variant="ghost" disabled={blocked} onClick={()=>{
+                requestEnd("close");
+                window.dispatchEvent(new CustomEvent("nodo:open-standard",{detail:{target:configTree,item:item.id}}));
+              }}>查看配置<ArrowUpRight size={14}/></Button>}
+              <MaterialDetail key={item.id} item={geometry??item} data={catalog} done={text=>{setNotice(text);end("close");}}/>
+            </>:<PriceEditor key={session+":"+item.id} {...editorProps}
+              modelView={{editing,onEdit:()=>setEditing(true),recent:editing?null:
+                <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)}/>}}
+              onCancel={()=>requestEnd("edit")}/>}
         </PriceModelDetail>
       </> : item && !item.editable ?
         <div className="price-rate-overview"><PriceFacts item={item} /></div> :

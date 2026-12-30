@@ -148,6 +148,64 @@ def attach(db, company, items, readable, editable):
     return dict(costLibrary=catalog, canMaintainFaces=editable) if readable else dict(costLibrary=catalog)
 
 
+def display_defaults(db, company):
+    """Preferences are directory-only. No price, quote, assembly or costing reads this table."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='material_display_defaults'").fetchone():
+        return {}
+    return {row["anchor"]: dict(json.loads(row["selection"]), generation=row["generation"])
+            for row in db.execute("SELECT anchor,selection,generation FROM material_display_defaults WHERE company=?",
+                                  (company,))}
+
+
+def choose_display(db, company, data, actor):
+    import price_library
+    need(db.in_transaction and isinstance(data, dict), "请选择一个标准展示规格。")
+    anchor, key = string(data.get("anchor"), 120), string(data.get("id"), 120)
+    head = price_library.find(db, company, anchor)
+    row = price_library.find(db, company, key)
+    need(head["kind"] == row["kind"] and row["kind"] in price_library.MODEL_KINDS, "请核对物料来源。")
+    price_library.check_revision(row, data)
+    meta = price_library.metadata_for(row)
+    need(meta.get("selectable") and not meta.get("kitId"), "该物料不能设置展示规格。")
+    version, size = "", None
+    if row["kind"] == "accessory":
+        catalog, bindings = library(db, company)
+        info = resolve(dict(meta, id=key), bindings.get(key), catalog)
+        need(not info.get("facePriceIssue"), "请先核对规格面价。", 409)
+        version = info.get("costRuleVersion") or ""
+        need(data.get("ruleVersion") == version, "公式已更新，请重新选择规格。", 409)
+        if version:
+            selection = info["costRule"]
+            rule = next(r for r in catalog["rules"] if r["id"] == selection["rule"])
+            dims = dimensions(data.get("dims"), rule)
+            size = json.loads(dims)
+            face = db.execute("""SELECT revision FROM material_face_prices
+                WHERE company=? AND item=? AND rule_version=? AND material=? AND dims=? AND unit=?
+                ORDER BY revision DESC LIMIT 1""",
+                (company, key, version, selection.get("material", ""), dims, meta["unit"])).fetchone()
+            need(data.get("faceRevision") == (face[0] if face else 0), "规格面价已更新，请重新选择。", 409)
+            need(face or (size == (selection.get("cabinet") or {}) and price_library.sales_price(meta)),
+                 "该规格尚无面价。", 409)
+    if not version:
+        need(data.get("dims") is None and price_library.sales_price(meta), "该规格尚无面价。", 409)
+    choice = dict(id=key, dims=size, ruleVersion=version, unit=meta["unit"],
+                  specification=meta["specification"], material=meta.get("material") or "")
+    # Lazily create only on an explicit administrator action. The catalog remains read-only.
+    db.execute("""CREATE TABLE IF NOT EXISTS material_display_defaults(
+        company TEXT NOT NULL, anchor TEXT NOT NULL, selection TEXT NOT NULL,
+        generation INTEGER NOT NULL, actor TEXT NOT NULL, PRIMARY KEY(company,anchor))""")
+    old = db.execute("SELECT generation FROM material_display_defaults WHERE company=? AND anchor=?",
+                     (company, anchor)).fetchone()
+    generation = old[0] if old else 0
+    need(type(data.get("generation")) is int and data["generation"] == generation,
+         "标准展示规格已更新，请重新打开。", 409)
+    db.execute("""INSERT INTO material_display_defaults(company,anchor,selection,generation,actor)
+        VALUES(?,?,?,?,?) ON CONFLICT(company,anchor) DO UPDATE SET selection=excluded.selection,
+        generation=excluded.generation,actor=excluded.actor""",
+        (company, anchor, encoded(choice), generation + 1, actor))
+    return dict(choice, generation=generation + 1)
+
+
 def history(db, company, key, allowed):
     import price_library
     need(allowed is True, "当前岗位无权查看规格面价。", 403)

@@ -5140,6 +5140,22 @@ class Handler(BaseHTTPRequestHandler):
             source = ROOT / "arc-segmented-control/src/price-experience-data.json"
             rows = json.loads(source.read_text(encoding="utf-8-sig"))["rows"]
             return self.reply(200, encoded({"rows": rows}).encode())
+        if path == base + "/face-display":
+            need(self.command == "POST" and not route.query, "仅支持设置标准展示规格。", 405)
+            need(role == "admin" and material_face_prices.can_write(role, office, maintain),
+                 "仅管理员可设置标准展示规格。", 403)
+            need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
+                 "请求来源无效。", 403)
+            length = int(self.headers.get("Content-Length", 0))
+            need(0 < length <= 8192, "规格数据过大或为空。", 413)
+            data = json.loads(self.rfile.read(length))
+            with closing(self.connect_workspace()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                result = material_face_prices.choose_display(db, COMPANY, data,
+                                                             self.principal.name if office else role)
+                if office:
+                    accounts.audit(db, self.owner, "设置物料展示规格", result["id"])
+            return self.reply(200, encoded(result).encode())
         if path == base + "/face-prices":
             need(self.command in {"GET", "POST"}, "不支持此操作。", 405)
             if read:

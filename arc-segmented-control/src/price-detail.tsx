@@ -3,6 +3,7 @@ import { Dialog, DialogContent, type DialogContentProps } from "./arc/dialog/dia
 import { UnitPrice } from "./price-catalog";
 import { specificationLabel } from "./material-specification";
 import { assetUrl, modelStatus, type PriceRecord } from "./price-library-api";
+import type {TrialSize} from "./trial-part-preview";
 import { ModelViewer } from "./price-model-viewer";
 import "./price-library.css";
 
@@ -15,9 +16,11 @@ export function PriceDetailDialog({ open, onOpenChange, model, className, descri
   </Dialog>;
 }
 
-export function PriceModelDetail({ item, cover, viewportRef, traveling, children }: {
+export function PriceModelDetail({ item, cover, viewportRef, traveling, children, detailKey, fixedSize }: {
   item: PriceRecord;
   cover?: string;
+  detailKey?: string;
+  fixedSize?: TrialSize;
   viewportRef?: Ref<HTMLDivElement>;
   traveling?: boolean;
   children: ReactNode;
@@ -25,8 +28,8 @@ export function PriceModelDetail({ item, cover, viewportRef, traveling, children
   const thumbnail = item.image2x || item.imageUrl;
   const poster = cover || (thumbnail ? assetUrl(thumbnail) : undefined);
   return <div className="price-detail-columns">
-    <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={viewportRef} poster={poster} traveling={traveling} inspect />
-    <section className="price-detail-info" aria-label="型号与报价">{children}</section>
+    <ModelViewer key={item.id} item={item} fixedSize={fixedSize} viewportRef={viewportRef} poster={poster} traveling={traveling} inspect />
+    <section key={detailKey} className="price-detail-info" aria-label="型号与报价">{children}</section>
   </div>;
 }
 

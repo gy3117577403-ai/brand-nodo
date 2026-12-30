@@ -471,6 +471,9 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
                           canManage=manager and not ctx)
         if (kind == "accessory" and picking is None and not scoped and not assembly
                 and not (office and role == "engineering")):
+            if material_face_prices.can_read(role, office):
+                management.update(displayDefaults=material_face_prices.display_defaults(db, company),
+                                  canChooseDisplay=role == "admin" and editable)
             management.update(material_face_prices.attach(
                 db, company, rows, material_face_prices.can_read(role, office),
                 material_face_prices.can_write(role, office, maintain)))

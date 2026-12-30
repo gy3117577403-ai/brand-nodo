@@ -63,6 +63,8 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
     configured: current?.configured,
     canMaintain: current?.canMaintain,
     canMaintainFaces: current?.canMaintainFaces,
+    displayDefaults: current?.displayDefaults,
+    canChooseDisplay: current?.canChooseDisplay,
     costLibrary: current?.costLibrary,
     canManage: current?.canManage,
     canInspect: current?.canInspect,
@@ -95,6 +97,8 @@ export type CatalogProps = {
   kind: PriceKind;
   data: ReturnType<typeof usePriceCatalog>;
   cabinetPicker?: { selectedId?: string };
+  visibleOrder?: React.RefObject<string[]>;
+  preferredSpecs?: React.RefObject<Map<string,string>>;
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
   onCreate?: (element: HTMLElement) => void;
   toolbarHost?: HTMLDivElement | null;

@@ -126,7 +126,15 @@ body [data-side]:has(>.pc-tip){max-width:min(340px,90vw);border-radius:11px;
   touch-action:none;pointer-events:auto;user-select:none}
 .pc-rails>span::after{content:"";position:absolute;inset:10px 4px;background:var(--border)}
 .pc-rails>span:is(:hover,:active,:focus-visible)::after{inset:4px 3px;background:var(--focus);border-radius:5px}
-.pc-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:16px}
+.pc-scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:16px;scrollbar-gutter:stable}
+.pc-gallery{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.pc-gallery>.price-grid{gap:14px;grid-template-columns:repeat(var(--pc-columns),minmax(0,1fr))}
+.pc-library [data-panning=true] :is(.price-card,.md-thumb,tbody tr,tbody td){transition:none;animation:none}
+.pc-library [data-panning=true] .price-card{box-shadow:none}
+.pc-table .md-window div:has(>table){scrollbar-gutter:stable}
+@media(max-width:620px){
+  .pc-table .md-window tbody tr{content-visibility:auto;contain-intrinsic-block-size:auto 260px}
+}
 .pc-empty{display:grid;place-items:center;align-content:center;gap:10px;flex:1;min-height:140px;color:var(--md-dim)}
 .pc-empty strong{font-weight:500}
 

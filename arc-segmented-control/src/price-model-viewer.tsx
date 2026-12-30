@@ -7,7 +7,7 @@ import { Box, PanelsTopLeft, RotateCcw } from "lucide-react";
 import Button from "./arc/button/button";
 import { modelStatus, viewerUrl, type PriceRecord } from "./price-library-api";
 import type { CabinetMesh } from "./engineering-board-geometry";
-import { readCabinetMesh } from "./engineering-cabinet-mesh";
+import { materialMeshKey, readMaterialMesh, readCabinetMesh } from "./engineering-cabinet-mesh";
 type DoorInspection = {
   id: number;
   camera: {
@@ -93,20 +93,21 @@ function loadViewer(): Promise<AEViewer> {
   return engine;
 }
 
-export function ModelViewer({ item, viewportRef, poster, traveling = false, inspect = false }: {
+export function ModelViewer({ item, viewportRef, poster, traveling = false, inspect = false, fixedSize }: {
   item: PriceRecord;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
   traveling?: boolean;
   inspect?: boolean;
+  fixedSize?: TrialSize;
 }) {
   const [size, setSize] = useState<TrialSize>(trialDefault);
   const plate = inspect && item.meshUrl && trialKind(item) === "plate";
   const caption = inspect && item.meshUrl && previewCaption(item);
-  return <MeshViewport name={item.name} meshUrl={item.meshUrl} record={item} trialSize={plate ? size : undefined}
+  return <MeshViewport name={item.name} meshUrl={item.meshUrl} record={item} trialSize={fixedSize ?? (plate ? size : undefined)}
     emptyLabel={missingPreview(item) || modelStatus[item.modelStatus] || "暂无三维"}
-    viewportRef={viewportRef} poster={catalogCover(item, plate ? size : undefined) ?? poster} traveling={traveling}>
-    {plate ? <PricePlateControls size={size} apply={setSize}/> : caption && <span className="pc-model-caption">{caption}</span>}
+    viewportRef={viewportRef} poster={catalogCover(item, fixedSize ?? (plate ? size : undefined)) ?? poster} traveling={traveling}>
+    {!fixedSize&&plate ? <PricePlateControls size={size} apply={setSize}/> : caption && <span className="pc-model-caption">{caption}</span>}
   </MeshViewport>;
 }
 
@@ -135,6 +136,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
   const controls = useRef<CabinetControls>({ doorsOpen, inspectDoor, selectedPart, onPartPick });
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
+  const identity = record && materialMeshKey(record);
   const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
@@ -148,7 +150,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
     const previous = preview.current;
     preview.current = {record, trialSize};
     const model = live.current;
-    if (model?.original && record && record.id === previous.record?.id && trialSize && trialSize !== previous.trialSize) {
+    if (model?.original && record && record.id === previous.record?.id && trialSize !== previous.trialSize) {
       model.mesh = catalogMesh(model.original, record, trialSize);
       model.reset++;
       updateViewer(model, controls.current);
@@ -165,12 +167,12 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       try {
         const [runtime, original] = await Promise.all([
           loadViewer(),
-          suppliedMesh ?? readCabinetMesh(meshUrl, request.signal),
+          suppliedMesh ?? (record?.meshUrl===meshUrl ? readMaterialMesh(record,request.signal) : readCabinetMesh(meshUrl, request.signal)),
         ]);
         if (request.signal.aborted) return;
         const mesh = suppliedMesh ?? catalogMesh(original, preview.current.record, preview.current.trialSize);
         const viewer = runtime.mount(element);
-        live.current = { viewer, mesh, reset: 0, original: preview.current.trialSize ? original : undefined };
+        live.current = { viewer, mesh, reset: 0, original: preview.current.record ? original : undefined };
         updateViewer(live.current, controls.current);
         setState({ busy: false });
       } catch (error) {
@@ -185,7 +187,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       live.current?.viewer.dispose();
       live.current = null;
     };
-  }, [url, retry, suppliedMesh]);
+  }, [url, retry, suppliedMesh, identity]);
 
   return <div className="price-model-block">
     {children}
