@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import material_catalog as catalog
+from price_changes import unit_basis
 import ae_fixings as fix
 import ae_inner_door as inner
 from workspace_common import encoded, need, string
@@ -164,7 +165,8 @@ def inventory(db, company):
         item = json.loads(row["metadata"])
         if not item.get("selectable"):
             continue
-        item.update(id=row["id"], kind=row["kind"], price=row["price"], revision=row["revision"], basis=row["basis"])
+        item.update(id=row["id"], kind=row["kind"], price=row["price"], revision=row["revision"],
+                    basis=unit_basis(row["kind"], row["price"], row["basis"]))
         result[row["id"]] = attach(catalog.describe(item, states), rules)
     link_plates(result.values(), result)
     return result

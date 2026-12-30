@@ -5,19 +5,19 @@ import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
-import { boundCost, modelPriceRows, sameDims, selectedRule, validSale, specificationCategory, specificationLabel } from "./material-cost";
+import { boundCost, modelPriceRows, sameDims, selectedRule, validSale, specificationLabel } from "./material-cost";
 import { amount, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
 import { Actions, GridCard, Identity, ScopeTags, Rule } from "./price-list-cells";
 import { CatalogTools, Filters } from "./price-list-filters";
-import {familyAnchor,matchesDisplay} from "./material-detail-data";
+import {facts,familyAnchor,matchesDisplay} from "./material-detail-data";
 import { MaterialGallery } from "./material-gallery";
 import { PriceTable } from "./price-list-table";
-import { Rate, TrialAmount } from "./price-list-rate";
+import { Rate, canWrite, useReceipt, type Field, type PriceCell } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, specificationParents, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, jpPanelFamily, editable, emptyQuery, listProgress, matchingPart, normalize, preferences,
+import { categoryOf, costLabel, catalogEntries, specificationParents, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, editable, emptyQuery, listProgress, matchingPart, normalize, preferences,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
@@ -41,7 +41,7 @@ export function MaterialCatalogView(props:Props) {
 }
 
 const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
-function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,storage}:Props&{storage:string;info:MaterialCatalog}){
+function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,reflectSpec,info,storage}:Props&{storage:string;info:MaterialCatalog}){
   const [scope]=useCabinetScope(false);
   const manage=!!data.canManage;
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
@@ -67,6 +67,9 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
   const [last,mark]=useState(resume.last);
   const [list,showList]=useState(true);
   const [price,edit]=useState("");
+  const [field,setField]=useState<Field>("cost");
+  const [writing,lock]=useState(false);
+  const receipt=useReceipt();
   const [preview,show]=useState<PriceRecord>();
   const [trial,setTrial]=useState<Trial>();
   const [manageFace,setManageFace]=useState<FaceEdit>();
@@ -107,7 +110,44 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
     return {key,confirmed:cells.filter(c=>c?.done).length,total:cells.length};
   }),[scope,query.hand,masters,info,verdicts]);
   const matchedItems=new Map<string,PriceRecord>();
+  const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
+  const [selectedSizes,setSelectedSizes]=useState<Record<string,string>>({});
+  const variants=useMemo(()=>{
+    const sizes=new Map<string,{spec:string;price:number|null;face:number|null;key:string;override?:FacePrice}[]>();
+    for(const {p} of catalog){
+      if(p.priceHidden||!p.facePrices?.length)continue;
+      const rule=selectedRule(library,p.costRule?.rule);
+      if(!rule)continue;
+      const options=[];
+      for(const {dims,spec} of modelPriceRows([p],library)){
+        if(!dims)continue;
+        const trial=boundCost(p,library,dims);
+        if(!trial.face||trial.faceIssue||!validSale(trial.sale))continue;
+        options.push({spec,price:trial.total,face:Number(trial.sale),override:trial.face,
+          key:JSON.stringify([p.id,rule.dimensions.map(d=>dims[d])])});
+      }
+      if(options.length)sizes.set(p.id,options);
+    }
+    return sizes;
+  },[catalog,library]);
+  const specFamilies=useMemo(()=>specificationGroups(models,specificationKey),[models,specificationKey]);
+  const sizeHits=new Map<string,NonNullable<ReturnType<typeof variants.get>>[number]>();
+  const eligible=new Set<string>();
   const candidates=catalog.filter(r=>{
+    if(purchaseRates.has(r.id)&&(query.rate||query.face))return false;
+    const sizes=variants.get(r.id);
+    if(sizes){
+      const preferred=data.displayDefaults?.[familyAnchor(specFamilies.get(specificationKey(r.p))??[r.p])];
+      const rule=selectedRule(library,r.p.costRule?.rule);
+      const exact=sizes.filter(v=>matchingPart({...r,...v,text:r.text+" "+normalize(v.spec)},query,words));
+      for(const v of exact)eligible.add(v.key);
+      if(matchingPart(r,query,words))eligible.add(r.id);
+      const selected=selectedSizes[r.id];
+      const choice=exact.find(v=>v.key===selected)??(!selected&&preferred?.dims&&matchesDisplay(r.p,preferred)&&rule?
+        exact.find(v=>sameDims(rule,v.override!.dims,preferred.dims!)):undefined);
+      const hit=choice??(!matchingPart(r,query,words)?exact[0]:undefined);
+      if(hit){sizeHits.set(r.id,hit);r={...r,...hit,text:r.text+" "+normalize(hit.spec)};}
+    }
     const match=matchingPart(r,query,words);
     if(!match)return false;
     if(r.group?.paired)matchedItems.set(r.id,match.p);
@@ -128,27 +168,17 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true);
   const structureOf=(p:PriceRecord)=>parents.get(p.id)?.kind==="auxiliary"?parents.get(p.id)!:p;
   const display=useMemo(()=>{
-    const sizes=new Map<string,{spec:string;price:number;face:number}>();
+
     const result=new Map<string,string>();
-    if(!data.displayDefaults)return {ids:result,sizes};
-    for(const [key,items] of specificationGroups(models,specificationKey)){
+    if(!data.displayDefaults)return result;
+    for(const [key,items] of specFamilies){
       const saved=data.displayDefaults[familyAnchor(items)];
       const match=saved&&items.find(p=>!p.priceHidden&&matchesDisplay(p,saved));
       if(!match||!saved)continue;
-      if(saved.dims){
-        const rule=selectedRule(library,match.costRule?.rule);
-        if(!rule)continue;
-        const archived=modelPriceRows([match],library).find(row=>row.dims&&sameDims(rule,row.dims,saved.dims!));
-        if(archived){
-          const trial=boundCost(match,library,archived.dims);
-          if(trial.total===null||!validSale(trial.sale)||trial.faceIssue)continue;
-          sizes.set(match.id,{spec:archived.spec,price:trial.total,face:Number(trial.sale)});
-        }else if(!sameDims(rule,match.costRule?.cabinet??{},saved.dims))continue;
-      }
       result.set(key,saved.id);
     }
-    return {ids:result,sizes};
-  },[models,data.displayDefaults,specificationKey,library]);
+    return result;
+  },[specFamilies,data.displayDefaults]);
   const families=useMemo(()=>{
     const members=specificationPrices(catalog.map(row=>row.p),specificationKey);
     return new Map([...members].map(([key,items])=>[key,modelPriceRows(items,library)]));
@@ -156,7 +186,6 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
   // Independent purchased models keep their own face-price editor when grouped.
   const pricesFor=(item:PriceRecord)=>item.kind==="auxiliary"&&!parents.has(item.id)
     ?undefined:families.get(specificationKey(item));
-  const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   // Filter first so an exact code or size search selects that archive, even in a collapsed family.
   const groups=specificationGroups(manager.rows.filter(p=>inArea(structureOf(p),query.category)),specificationKey);
   // Keep the family in place when switching from a priced variant to an unpriced one.
@@ -164,62 +193,66 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
   // A purchased specification supplies the prices, while the model owns the
   // thumbnail, assembly approval, cabinet types and batch actions.
   const activeRates=new Map<string,Entry>();
-  const showStandardSize=(p:PriceRecord)=>!selectedSpecs[specificationKey(p)]&&!words.length?display.sizes.get(p.id):undefined;
   const entries=Array.from(groups,([key,items])=>{
     const head=parents.get(items[0].id);
     if(head?.kind==="auxiliary"){
       const choices=orderedSpecifications(purchaseRates.get(head.id)!,key);
       const hits=choices.filter(p=>items.includes(p));
       const available=hits.length ? hits : choices;
-      const rate=available.find(p=>p.id===selectedSpecs[key])??available.find(p=>p.id===display.ids.get(key))??available[0];
+      const rate=available.find(p=>p.id===selectedSpecs[key])??available.find(p=>p.id===display.get(key))??available[0];
       const priceRow=byId.get(rate.id)!;
       activeRates.set(head.id,priceRow);
       return {...byId.get(head.id)!,price:priceRow.price,face:priceRow.face,spec:priceRow.spec,
         assembly:verdicts.get(head.id)!.label};
     }
     const p=items.find(item=>item.id===selectedSpecs[key])??
-      items.find(p=>p.id===display.ids.get(key))??items.find(parentDrawing)??items[0];
+      items.find(p=>p.id===display.get(key))??items.find(parentDrawing)??items[0];
     const entry=byId.get(p.id)!;
     if(entry.linkedRate)activeRates.set(p.id,entry.linkedRate);
-    return {...entry,...showStandardSize(p),assembly:verdicts.get(p.id)!.label};
+    return {...entry,...sizeHits.get(p.id),assembly:verdicts.get(p.id)!.label};
   });
   const visible=new Set(entries.map(row=>row.id));
+  function labelFor(p:PriceRecord,raw?:string){
+    const {spec,metal}=facts(p,raw||specificationLabel(p),p.costRule?.material||p.material||"");
+    return [spec,metal].filter(v=>v&&v!=="—").join(" · ")||"—";
+  }
   function specPicker({p,name}:Entry){
     const key=specificationKey(p);
-    const options=purchaseRates.get(p.id)??groups.get(key);
+    const possible=purchaseRates.get(p.id);
+    const matches=groups.get(key);
+    const priced=possible?.filter(item=>matches?.includes(item));
+    const options=priced?.length?priced:possible??matches;
     if(purchaseRates.has(p.id))p=activeRates.get(p.id)?.p??p;
-    if(!options||options.length<2)return null;
-    const count=pricesFor(p)?.length??options.length;
-    const spec=showStandardSize(p)?.spec||specificationLabel(p)||p.code;
-    const material=p.costRule?.material||p.material;
-    const suffix=material?" · "+material:"";
-    const size=suffix&&spec.endsWith(suffix)?spec.slice(0,-suffix.length):spec;
-    const caption=size.replaceAll(name+"宽","宽").replaceAll(name+"高","高").replaceAll(name+"深","深");
-    const optionsByMaterial=new Map<string,PriceRecord[]>();
-    for(const item of orderedSpecifications(options,key)){
-      const label=key===jpPanelFamily?(item.costRule?.material||item.material||""):"";
-      if(!optionsByMaterial.has(label))optionsByMaterial.set(label,[]);
-      optionsByMaterial.get(label)!.push(item);
-    }
-    const option=(item:PriceRecord)=><option key={item.id} value={item.id} title={item.code}>
-      {specificationLabel(item)||item.code}
-    </option>;
+    if(!options)return null;
+    const choices=orderedSpecifications(options,key).flatMap(item=>[
+      {item,id:item.id,label:labelFor(item)},
+      ...(variants.get(item.id)??[]).map(v=>({item,id:v.key,label:labelFor(item,v.spec)})),
+    ]).filter(c=>!variants.has(c.item.id)||eligible.has(c.id));
+    if(choices.length<2)return null;
+    const current=sizeHits.get(p.id)?.key??p.id;
     return <label className="pc-size-picker">
-      <select value={p.id} aria-label={name+"规格"} title={spec}
-        disabled={manager.batch && manager.selected.includes(p.id)}
+      <select value={current} aria-label={name+"规格"} title={choices.find(c=>c.id===current)?.label}
+        disabled={writing||!!price||manager.batch}
         onChange={event=>{
-          const id=event.currentTarget.value;
+          const choice=choices.find(c=>c.id===event.currentTarget.value);
+          if(!choice)return;
+          const id=choice.item.id;
           setSelectedSpecs(old=>({...old,[key]:id}));
+          setSelectedSizes(old=>({...old,[id]:choice.id}));
           mark(parents.get(id)?.kind==="auxiliary"?parents.get(id)!.id:id);
         }}>
-        {"HTMLSelectedContentElement" in window&&<button type="button">{caption}</button>}
-        {Array.from(optionsByMaterial,([label,items])=>label
-          ?<optgroup key={label} label={label}>{items.map(option)}</optgroup>
-          :items.map(option))}
+        {choices.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
       </select>
-      <small>{[material,count+" 个规格"].filter(Boolean).join(" · ")}</small>
     </label>;
   }
+  useLayoutEffect(()=>{
+    if(!reflectSpec)return;
+    reflectSpec.current=(item,key)=>{
+      setSelectedSpecs(old=>({...old,[specificationKey(item)]:item.id}));
+      setSelectedSizes(old=>({...old,[item.id]:key}));
+    };
+    return ()=>{reflectSpec.current=null;};
+  },[reflectSpec,specificationKey]);
   const ordered=sortDataTableRows(entries,sort??null);
   const rows=ordered.map(r=>r.p);
   const ids=rows.map(r=>r.id);
@@ -231,14 +264,23 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
       const key=specificationKey(row.p);
       const rate=activeRates.get(row.id)?.p??row.p;
       // Keep explicit SKU and exact search hits ahead of the family preference.
-      if(selectedSpecs[key]===rate.id||words.length&&groups.get(key)?.length===1)
-        active.set(row.id,rate.id);
+      const size=sizeHits.get(rate.id);
+      if(size||selectedSpecs[key]===rate.id||words.length||query.rate||query.face||query.formula)
+        active.set(row.id,size?.key??rate.id);
     }
     preferredSpecs.current=active;
   },[ids,visibleOrder,preferredSpecs,ordered,activeRates,groups,selectedSpecs,specificationKey,words]);
   // A pair has no single editable price, assignment or configuration.
   const actionRows=ordered.filter(r=>!r.group?.paired).map(r=>r.p);
-  const editableRows=ordered.map(row=>activeRates.get(row.id)??row).filter(r=>!r.group?.paired&&!r.formula&&!r.reason&&editable(r.p));
+  function cellFor(row:Entry,kind:Field):PriceCell{
+    const entry=activeRates.get(row.id)??row;
+    const {p,formula,reason,faceIssue}=entry;
+    const face=kind==="sale"&&formula&&p.facePrices?.length?
+      sizeHits.get(p.id)?.override??boundCost(p,library).face:undefined;
+    return {key:p.id+"/"+kind,p,field:kind,face,label:row.name+" "+labelFor(p,sizeHits.get(p.id)?.spec),
+      value:kind==="cost"?entry.price:entry.face,issue:kind==="cost"?reason:faceIssue,
+      locked:manager.batch||!!row.group?.paired||!!(formula&&(kind==="cost"||!data.canMaintainFaces))};
+  }
   const picked=manager.selected.filter(k=>visible.has(k));
 
   function resetTop(){
@@ -246,6 +288,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
     if(grid.current)grid.current.scrollTop=0;
   }
   function update(patch:Partial<Query>){
+    if(patch.origin==="auxiliary")patch={...patch,formula:""};
     resetTop();setQuery(old=>({...old,...patch}));edit("");
   }
   function arrange(partial:Partial<Layout>){
@@ -255,9 +298,9 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
   function reset(){
     setQuery({...emptyQuery,origin:query.origin,hand:query.hand});edit("");resetTop();manager.batchMode(false);
   }
-  function open(p:PriceRecord,trigger:HTMLElement){
+  function open(p:PriceRecord,trigger:HTMLElement,editArchive=false){
     mark(p.id);
-    onOpen(matchedItems.get(p.id)??p,ids,trigger);
+    onOpen(matchedItems.get(p.id)??p,ids,trigger,editArchive);
   }
   function common(row:Entry){
     return {row,info,manager,manage,launch,open,preview:(p:PriceRecord)=>{
@@ -276,37 +319,31 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
   }
   function rate(row:Entry,mode:Trial["mode"]){
     if(hidden)return null;
-    const model=row.p;
-    row=activeRates.get(model.id)??row;
-    const item=row.p;
+    const kind=mode==="cost"?"cost":"sale";
+    const cell=cellFor(row,kind);
     if(row.group?.paired){
-      const cost=mode==="cost",value=cost?row.price:row.face;
-      const text=amount(value)+(value===null?"":" / 套");
-      const reference=cost&&row.group.parts.some(p=>p.basis==="参考价");
-      const summary=row.partFilters?.map((r,i)=>row.group!.parts[i].name+" "+amount(cost?r.price:r.face)).join(" + ");
-      return <button type="button" className="pc-rate pc-inspect-price" title={summary}
-        aria-label={["分件查看",row.name,cost?costLabel(item.kind):"面价",text].join(" ")}
-        onClick={e=>{e.stopPropagation();open(item,e.currentTarget);}}>
-        <span className="pc-money">
-          <span className={value===null?"pc-pending":undefined}>{text}</span>
-          {value!==null&&reference&&<small className="pc-reference">参考价</small>}
-        </span>
-      </button>;
+      const total=cell.value;
+      return <button type="button" className="mr-price" title="查看套件分件"
+        onClick={e=>open(row.p,e.currentTarget)}><span className="mr-value" data-empty={total==null||undefined}>
+          {total==null?(kind==="sale"?"无":"—"):amount(total)+" / 套"}</span></button>;
     }
-    const variants=pricesFor(item);
-    if(mode==="faces"&&variants?.length&&!manager.batch){
-      const only=variants.length===1 && variants[0].p.id!==item.id ? variants[0].p : undefined;
-      const source=only && byId.get(only.id);
-      return <TrialAmount row={source??row} mode={mode} readOnly={false}
-        show={(_,mode,origin)=>inspect(model,mode,origin)} familyCount={variants.length}/>;
-    }
-    if(mode==="faces"||row.formula||row.reason)return <TrialAmount row={row} mode={mode} readOnly={manager.batch} show={inspect}/>;
-    const index=editableRows.findIndex(entry=>entry.id===item.id);
-    return <Rate row={row} open={price===item.id} select={id=>{edit(id);if(id)mark(id);}} readOnly={manager.batch}
-      next={index>=0?editableRows[index+1]:undefined} done={manager.notice}/>;
+    return <Rate cell={cell} editing={price===cell.p.id&&field===kind} busy={writing||receipt.undoing}
+      start={()=>{mark(row.id);setField(kind);edit(cell.p.id);}} lock={lock} report={receipt.set}
+      inspect={manager.batch?undefined:el=>inspect(cell.p,mode,el)}
+      close={direction=>{
+        if(direction){
+          const index=ordered.findIndex(r=>r.id===row.id);
+          for(let i=index+direction;i>=0&&i<ordered.length;i+=direction){
+            const next=cellFor(ordered[i],kind);
+            if(canWrite(next)){mark(ordered[i].id);edit(next.p.id);return;}
+          }
+        }
+        edit("");
+      }}/>;
   }
   useEffect(()=>{
     if(scope!==memory.current.scope){resetTop();edit("");}
+    if(scope&&sort?.key==="cabinet")sortBy(undefined);
     if(query.firstCategory&&!firstCategories.includes(query.firstCategory))update({firstCategory:""});
   },[categories,firstCategories,scope,query.category,query.firstCategory]);
   useEffect(()=>{
@@ -334,14 +371,18 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
     tryCost:library?.rules.length&&library.materials.length?(origin:HTMLButtonElement)=>setTrial({mode:"cost",origin}):undefined,
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
     canMaintain:!!data.canMaintain&&!hidden&&actionRows.some(editable),list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
+  function rowSpec(row:Entry){
+    const p=activeRates.get(row.id)?.p??row.p;
+    return row.group?.paired?row.spec:labelFor(p,sizeHits.get(p.id)?.spec);
+  }
   const columns:DataColumn<Entry>[]=[{key:"name",label:"物料名称 / 型号",render:(_,row)=>
-    <><Identity {...common(row)} code={!layout.hidden.includes("code")}
+    <><Identity {...common(row)}
       selected={manager.batch?picked.includes(row.id):last===row.id}/>{layout.hidden.includes("spec")&&specPicker(row)}</>}];
   if(!layout.hidden.includes("spec"))columns.push({key:"spec",label:"规格 / 材质",render:(_,r)=>specPicker(r)??
-    <span className="pc-spec" title={[r.spec,r.p.material,specificationCategory(r.p)].filter(Boolean).join(" · ")}>
-      {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{specificationCategory(r.p)&&<small>{r.firstCategory}</small>}
+    <span className="pc-spec" title={rowSpec(r)}>
+      {rowSpec(r)}
     </span>});
-  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:query.origin==="all"?"价格":costLabel(controls.kind),numeric:true,render:(_,r)=>
+  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:"单价",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">{costLabel(r.p.kind)}</small>{rate(r,"cost")}</>});
   if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});
@@ -357,8 +398,8 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
       }}/>;
   }
   if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:scope==="AE"?"左开　右开　双开":"装配状态",render:(_,r)=>badge(r)});
+  if(!scope)columns.push({key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)}/>});
   columns.push(
-    {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)}/>},
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)} matched={matchedItems.get(r.id)}/>},
     {key:"actions",label:"操作",sortable:false,render:(_,r)=><Actions {...common(r)}/>});
 
@@ -392,6 +433,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,info,
               rate={rate(r,"cost")} face={rate(r,"faces")}/>}/>}
       </div>
     </div>
+    {receipt.notice}
     <Preview item={preview} close={()=>show(undefined)}/>
     {trial&&(library||current)&&(!trial.id||current)&&<MaterialCostTrial library={library} item={current} initial={current?.costRule}
       modelPrices={current?pricesFor(current):undefined} mode={trial.mode} origin={trial.origin} close={closeTrial}

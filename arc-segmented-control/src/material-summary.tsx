@@ -1,148 +1,21 @@
 import {useEffect,useRef,useState} from "react";
 import * as Popover from "@radix-ui/react-popover";
-import {Check,ChevronDown,Ellipsis,History,Layers,Pencil,Star,X} from "lucide-react";
-import {amount,chooseDisplay,materialRequest,PriceRequestError,saveFacePrices,savePrice,type PriceRecord} from "./price-library-api";
-import {editable,type Entry} from "./price-list-data";
-import {validSale} from "./material-cost";
+import {ChevronDown,Copy,Ellipsis,History,Layers,Pencil,Search,Star} from "lucide-react";
+import {amount,chooseDisplay,PriceRequestError,type PriceRecord} from "./price-library-api";
+import {type Entry} from "./price-list-data";
+import {Rate,canWrite,useReceipt,type Field,type PriceCell} from "./price-list-rate";
 import type {DetailFamily,DetailLine} from "./material-detail-data";
 import {notifyMaterialsChanged} from "./material-events";
 import {errorText} from "./standard-config";
 import "./material-summary.css";
 
-type Field="cost"|"sale";
+
 type Props={
   family:DetailFamily;line?:DetailLine;item:PriceRecord;kit?:Entry;
-  change:(key:string)=>void;custom:boolean;choose:boolean;allowFaces:boolean;
-  quick?:Field;edit:(v?:Field)=>void;dirty:(v:boolean)=>void;
+  change:(key:string)=>void;choose:boolean;allowFaces:boolean;
+  quick?:string;edit:(v?:string)=>void;dirty:(v:boolean)=>void;
   busy:boolean;lock:(v:boolean)=>void;
 };
-
-function RateEditor({field,line,dirty,busy,lock,finish}:Pick<Props,"dirty"|"busy"|"lock">&{
-  field:Field;line:DetailLine;finish:(message?:string)=>void
-}){
-  // Pin the original revision throughout editing. A refresh must not silently rebase a draft.
-  const [original]=useState(line);
-  const {p,dims,trial}=original;
-  const cost=field==="cost";
-  const initial=(cost?p.price:original.sale)??"";
-  const [value,setValue]=useState(initial);
-  const [basis,setBasis]=useState(p.basis);
-  const [note,setNote]=useState("");
-  const [issue,warn]=useState("");
-  const sending=useRef(false);
-  const input=useRef<HTMLInputElement>(null);
-  const source=useRef<HTMLInputElement>(null);
-  const changed=value.trim()!==initial||note!==""||basis!==p.basis;
-  const stale=p.id!==line.p.id||p.revision!==line.p.revision||p.costRuleVersion!==line.p.costRuleVersion||
-    trial?.face?.revision!==line.trial?.face?.revision;
-  useEffect(()=>{dirty(changed);},[changed,dirty]);
-  useEffect(()=>{input.current?.select();},[]);
-  async function save(){
-    if(busy||stale||sending.current)return;
-    const price=value.trim();
-    if(!validSale(price)){warn("金额须大于零，最多四位小数");input.current?.select();return;}
-    if(!changed||(!cost&&Number(price)===Number(initial))){finish();return;}
-    if(cost&&!note.trim()){warn("请填写取价依据");source.current?.focus();return;}
-    sending.current=true;lock(true);
-    try{
-      if(cost){
-        await materialRequest("rates",{rows:[{id:p.id,revision:p.revision,price,basis,note:note.trim()}]});
-      }else if(trial?.face&&dims&&p.costRuleVersion){
-        const face=trial.face;
-        await saveFacePrices([{id:p.id,revision:p.revision,rule:face.rule,ruleVersion:p.costRuleVersion,
-          material:face.material,unit:face.unit,dims,sale:price,faceRevision:face.revision}]);
-      }else{
-        if(!original.original||trial?.face)throw new Error("规格已变化，请重新选择。");
-        await savePrice(p.kind,{price:p.price??"",basis:p.basis,note:p.note,details:{salesPrice:price}},p);
-      }
-      notifyMaterialsChanged();
-      finish((cost?"成本价":"面价")+"已保存");
-    }catch(e){
-      if(e instanceof PriceRequestError&&e.status===409)notifyMaterialsChanged();
-      warn(errorText(e));
-    }finally{sending.current=false;lock(false);}
-  }
-  return <form className="ms-editor" onSubmit={e=>{e.preventDefault();void save();}}
-    onKeyDown={e=>{if(e.key==="Escape"&&!busy&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();finish();}}}>
-    <div><input autoFocus ref={input} aria-label={cost?"成本价":"面价"} placeholder="金额" inputMode="decimal"
-      maxLength={15} value={value} disabled={busy} onChange={e=>{setValue(e.target.value);warn("");}}/>
-      <span>元/{p.unit}</span>
-      <button type="button" disabled={busy} onClick={()=>finish()} aria-label="取消改价" title="取消 · Esc"><X size={16}/></button>
-      <button type="submit" disabled={busy||stale} aria-label="保存价格" title="保存 · Enter"><Check size={17}/></button>
-    </div>
-    {cost&&<div>
-      <select aria-label="价格性质" value={basis} disabled={busy} onChange={e=>setBasis(e.target.value as PriceRecord["basis"])}>
-        <option>业务价</option><option>参考价</option>{p.basis==="试算参考价"&&<option>试算参考价</option>}
-      </select>
-      <input ref={source} aria-label="取价依据" disabled={busy} placeholder="取价依据" value={note} maxLength={240}
-        onChange={e=>{setNote(e.target.value);warn("");}}/>
-    </div>}
-    {(stale||issue)&&<small role="alert">{stale?"价格已更新，请取消后重新核对":issue}</small>}
-  </form>;
-}
-
-function FacePicker({family,line,change,choose,busy,lock,feedback,disabled}:Pick<Props,"family"|"line"|"change"|"choose"|"busy"|"lock">&{
-  feedback:(s:string)=>void;disabled:boolean
-}){
-  const [open,toggle]=useState(false);
-  const [pending,confirm]=useState<DetailLine>();
-  const [error,warn]=useState("");
-  const submitting=useRef(false);
-  const list=useRef<HTMLDivElement>(null);
-  function flip(value:boolean){if(!busy){toggle(value);confirm(undefined);warn("");}}
-  async function apply(row:DetailLine){
-    if(submitting.current||busy||!choose||!row.sale)return;
-    submitting.current=true;lock(true);
-    try{
-      await chooseDisplay(row.p,family.anchor,family.saved?.generation??0,row.dims,row.trial?.face?.revision);
-      change(row.key);toggle(false);confirm(undefined);
-      feedback("已设为标准展示规格");notifyMaterialsChanged();
-    }catch(e){
-      warn(errorText(e));
-      if(e instanceof PriceRequestError&&e.status===409)notifyMaterialsChanged();
-    }finally{lock(false);submitting.current=false;}
-  }
-  const count=family.lines.filter(l=>l.sale).length;
-  return <Popover.Root open={open} onOpenChange={flip}>
-    <Popover.Trigger className="ms-pick" disabled={disabled||busy} title="切换查看规格与面价">
-      {count>1?count+" 档面价":family.lines.length+" 个规格"}<ChevronDown size={14}/>
-    </Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Content className="ms-choices" align="end" sideOffset={7} collisionPadding={12}
-        aria-label="规格与面价" onOpenAutoFocus={e=>{
-          e.preventDefault();
-          const target=list.current?.querySelector<HTMLElement>('[aria-pressed="true"]')??list.current?.querySelector("button");
-          target?.focus({preventScroll:true});target?.scrollIntoView({block:"nearest"});
-        }}>
-        <div className="ms-option-list" ref={list} onKeyDown={e=>{
-          if(e.key!=="ArrowDown"&&e.key!=="ArrowUp")return;
-          const options=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(".ms-option"));
-          const index=options.indexOf(e.target as HTMLButtonElement);
-          if(index<0)return;
-          e.preventDefault();options[(index+(e.key==="ArrowDown"?1:-1)+options.length)%options.length]?.focus();
-        }}>
-          {family.lines.map(v=><div key={v.key}>
-            <button className="ms-option" type="button" aria-pressed={v.key===line?.key} disabled={busy}
-              onClick={()=>{change(v.key);flip(false);}}>
-              <span>{v.key===line?.key&&<Check size={14}/>}</span>
-              <span>{v.spec} {v.metal!=="—"&&v.metal}{v===family.standard&&<em>标准</em>}</span>
-              <b>{v.faceIssue?"待核对":amount(v.sale)}{v.sale&&<small> / {v.p.unit}</small>}</b>
-            </button>
-            {choose&&v!==family.standard&&editable(v.p)&&v.sale&&<button type="button" className="ms-star"
-              disabled={busy} title="设为标准展示规格" aria-label={"设为标准展示规格 "+v.spec+" "+v.metal}
-              onClick={()=>{confirm(v);warn("");}}><Star size={14}/></button>}
-          </div>)}
-        </div>
-        {pending&&<div className="ms-confirm">
-          <span>将 {pending.spec} {pending.metal!=="—"?pending.metal:""} 设为默认展示规格？仅影响展示。</span>
-          <button disabled={busy} onClick={()=>{warn("");confirm(undefined);}}>取消</button>
-          <button disabled={busy} onClick={()=>void apply(pending)}>设为标准</button>
-        </div>}
-        {error&&<small role="alert">{error}</small>}
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
-}
 
 const format=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:5});
 function Formula({line}:{line:DetailLine}){
@@ -167,76 +40,132 @@ function Formula({line}:{line:DetailLine}){
   </details>;
 }
 
-export function MaterialSummary(props:Props){
-  const {family,item,line,kit,custom,quick,edit,dirty,busy,lock,allowFaces}=props;
-  const [feedback,tell]=useState("");
-  const {p=item,trial}=line??{};
-  const multi=!kit&&family.lines.length>1;
-  const many=family.lines.filter(l=>l.sale).length>1;
-  const unresolved=!custom&&!family.standard&&(!!family.saved||multi&&family.lines.some(l=>l.sale));
-  const hidden=item.priceHidden||p.priceHidden;
-  const pending=!line||!!line.reason;
-  const reference=kit?kit.partFilters?.some(r=>r.p.basis!=="业务价"):!trial&&p.basis!=="业务价";
+export function MaterialSummary({family,item,line,kit,change,choose,allowFaces,quick,edit,dirty,busy,lock}:Props){
+  const [search,filter]=useState("");
+  const receipt=useReceipt();
+  const list=useRef<HTMLDivElement>(null);
+  const pending=useRef(false);
+  const hidden=!!item.priceHidden;
+  const locked=busy||receipt.undoing;
+  const multi=family.lines.length>1&&!kit;
+  const q=search.trim().toLowerCase();
+  const rows=family.lines.filter(row=>!q||[row.spec,row.metal,row.p.code].join(" ").toLowerCase().includes(q));
+  const active=line?.key;
   useEffect(()=>{
-    if(!feedback)return;
-    const timer=window.setTimeout(()=>tell(""),2200);
-    return ()=>window.clearTimeout(timer);
-  },[feedback]);
-  function finish(message=""){
-    dirty(false);edit(undefined);tell(message);
+    const host=list.current;
+    const target=host?.querySelector<HTMLElement>('[data-current="true"]');
+    if(!host||!target||search)return;
+    const slot=target.getBoundingClientRect(),box=host.getBoundingClientRect();
+    if(slot.top<box.top||slot.bottom>box.bottom)host.scrollTop+=slot.top-box.top-6;
+  },[active,search]);
+  function select(row:DetailLine){
+    if(!quick&&!locked&&row.key!==active)change(row.key);
   }
-  function block(field:Field){
+  async function mark(row:DetailLine){
+    if(pending.current||quick||locked||!choose||!row.sale)return;
+    pending.current=true;lock(true);
+    try{
+      await chooseDisplay(row.p,family.anchor,family.saved?.generation??0,row.dims,row.trial?.face?.revision);
+      change(row.key);
+      receipt.set({text:"已设为标准展示规格"});
+      notifyMaterialsChanged();
+    }catch(e){
+      receipt.set({text:errorText(e),error:true});
+      if(e instanceof PriceRequestError&&e.status===409)notifyMaterialsChanged();
+    }finally{lock(false);pending.current=false;}
+  }
+  function cellFor(row:DetailLine,field:Field):PriceCell{
     const cost=field==="cost";
-    const title=cost?"成本价":"面价";
-    const value=kit?(cost?kit.price:kit.face):cost?line?.price:line?.sale;
-    const issue=!kit&&(cost?pending:!!line?.faceIssue);
-    const text=!cost&&unresolved?(family.saved?"标准待核":"待设标准"):issue?"待核对":amount(value??null);
-    const canChange=!kit&&line&&editable(p)&&!issue&&(cost?!trial:
-      !unresolved&&(!trial||allowFaces)&&(!p.price||!!p.note||!!trial?.face));
-    return <div className={cost?"ms-cost":"ms-sale"}>
-      <div className="ms-label">
-        <span>{title}</span>
-        {cost&&value!=null&&reference&&<em>参考</em>}
-        {!cost&&multi&&line===family.standard&&<em>标准</em>}
-        {canChange&&<button className="ms-pencil" type="button" aria-label={"编辑"+title} title={"编辑"+title}
-          disabled={!!quick||busy} onClick={()=>edit(field)}><Pencil size={13}/></button>}
-        {!cost&&multi&&many&&<FacePicker {...props} disabled={!!quick} feedback={tell}/>}
-      </div>
-      {quick===field&&line?<RateEditor field={quick} {...{line,dirty,busy,lock,finish}}/>:
-        <div className="ms-amount" key={line?.key} title={issue?(cost?line?.reason:line?.faceIssue):undefined}
-          data-missing={value==null||issue||(!cost&&unresolved)||undefined}>
-          <strong>{text}</strong>
-          {value!=null&&!issue&&(cost||!unresolved)&&<small>/ {kit?"套":p.unit}</small>}
-          {kit&&line&&<small>当前分件 {amount((cost?line.price:line.sale)??null)}</small>}
-        </div>}
-    </div>;
+    return {p:row.p,field,key:row.key+"/"+field,label:[row.p.name,row.spec,row.metal].filter(v=>v!=="—").join(" "),
+      value:cost?row.price:row.sale,face:row.trial?.face,issue:cost?row.reason:row.faceIssue,
+      locked:cost?!!row.trial:!!(row.trial&&!allowFaces)||(!row.original&&!row.trial?.face)};
+  }
+  function price(row:DetailLine,field:Field,index:number){
+    const cell=cellFor(row,field);
+    return <Rate cell={cell} compact editing={quick===cell.key} busy={locked||!!quick&&quick!==cell.key}
+      start={()=>{change(row.key);edit(cell.key);}} lock={lock} dirty={dirty} report={receipt.set}
+      close={direction=>{
+        if(direction){
+          for(let i=index+direction;i>=0&&i<rows.length;i+=direction){
+            const next=cellFor(rows[i],field);
+            if(canWrite(next)){change(rows[i].key);edit(next.key);return;}
+          }
+        }
+        edit();
+      }}/>;
   }
   return <div className="ms-overview">
-    <dl className="ms-spec">
-      <div><dt>规格</dt><dd>{line?.spec??(item.specification||"—")}
-        {multi&&!many&&!hidden&&<FacePicker {...props} disabled={!!quick} feedback={tell}/>}</dd></div>
-      <div><dt>材质</dt><dd>{line?.metal??(item.material||"—")}</dd></div>
-    </dl>
-    {!hidden&&<>
-      <div className="ms-prices">{block("cost")}{block("sale")}</div>
-      {line?.trial&&<Formula key={line.key} line={line}/>}
+    <div className="ms-heading">
+      <h3>{hidden?"规格材质":"规格与价格"}</h3>
+      {!hidden&&<span>元 / {line?.p.unit||item.unit}</span>}
+      {family.lines.length>5&&<label><Search size={13}/><input value={search} type="search" disabled={!!quick||locked}
+        onChange={e=>filter(e.target.value)} aria-label="筛选规格材质" placeholder="规格或材质"/></label>}
+    </div>
+    {hidden?<dl className="ms-spec">
+      <div><dt>规格</dt><dd>{item.specification||"—"}</dd></div>
+      <div><dt>材质</dt><dd>{item.material||"—"}</dd></div>
+    </dl>:<>
+      {kit&&<div className="ms-kit"><span>整套单价 <b>{kit.price==null?"—":amount(kit.price)}</b></span>
+        <span>整套面价 <b>{kit.face==null?"无":amount(kit.face)}</b></span></div>}
+      <div className="ms-matrix" data-many={multi||undefined} data-star={multi&&choose||undefined}>
+        <div className="ms-head"><span>规格</span><span>材质</span><span>单价</span><span>面价</span></div>
+        <div className="ms-options" ref={list}>
+          {rows.map((v,i)=>{
+            const current=active===v.key,standard=family.standard===v;
+            return <div className="ms-row" key={v.key} data-current={current} onClick={e=>{
+              if(!(e.target as Element).closest("button,input"))select(v);
+            }}>
+              <button className="ms-variant" type="button" disabled={!multi||!!quick||locked} aria-pressed={current}
+                aria-label={v.spec+" "+v.metal} onClick={()=>select(v)}>
+                <span>{v.spec}</span><span>{v.metal}</span>
+              </button>
+              {price(v,"cost",i)}{price(v,"sale",i)}
+              {multi&&choose&&<button className="ms-star" type="button" data-default={standard||undefined}
+                disabled={!!quick||locked||standard||!v.sale} onClick={()=>void mark(v)}
+                aria-label={standard?"标准规格":"设为标准规格"} title={standard?"标准规格":!v.sale?"录入面价后可设为标准":"设为标准规格"}>
+                <Star size={13} fill={standard?"currentColor":"none"}/></button>}
+            </div>;
+          })}
+          {!rows.length&&<div className="ms-empty">{q?"没有匹配的规格":"暂无可用规格"}</div>}
+        </div>
+      </div>
+      {line?.trial&&<Formula line={line}/>}
+      {line?.faceIssue&&line.faceIssue!==line.reason&&<small role="status">{line.faceIssue}</small>}
     </>}
-    {feedback&&<span role="status" className="ms-toast">{feedback}</span>}
+    {receipt.notice}
   </div>;
 }
 
 export type Panel="summary"|"archive"|"assembly";
-export function MaterialActions({editable,disabled,activate}:{
+export function MaterialActions({editable,disabled,activate,code}:{
+  code?:string;
   editable:boolean;disabled:boolean;activate:(value:Panel|"edit")=>void
 }){
   const [open,toggle]=useState(false);
+  const [copied,copy]=useState("");
+  const label=useRef<HTMLSpanElement>(null);
+  async function copyCode(){
+    if(!code)return;
+    try{await navigator.clipboard.writeText(code);copy("已复制");}
+    catch{
+      const range=document.createRange(),selection=window.getSelection();
+      if(!selection||!label.current){copy("请手动复制");return;}
+      range.selectNodeContents(label.current);
+      selection.removeAllRanges();selection.addRange(range);
+      try{
+        if(document.execCommand("copy")){selection.removeAllRanges();copy("已复制");return;}
+      }catch{/* Preserve the selection for Ctrl+C on HTTP intranets. */}
+      copy("按 Ctrl+C 复制");
+    }
+  }
   function select(value:Panel|"edit"){toggle(false);activate(value);}
-  return <Popover.Root open={open} onOpenChange={toggle}>
+  return <Popover.Root open={open} onOpenChange={value=>{toggle(value);copy("");}}>
     <Popover.Trigger type="button" disabled={disabled} className="ms-more" title="更多操作" aria-label="更多操作">
       <Ellipsis size={18}/>
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="ms-menu" aria-label="物料操作" align="end" sideOffset={6}>
+        {code&&<button className="ms-code" type="button" title="复制物料编码" onClick={copyCode}><Copy size={14}/><span ref={label} style={{userSelect:"text"}}>{code}</span>{copied}</button>}
         {editable&&<button onClick={()=>select("edit")}><Pencil size={15}/>编辑资料</button>}
         <button onClick={()=>select("assembly")}><Layers size={15}/>装配与管理</button>
         <button onClick={()=>select("archive")}><History size={15}/>档案与价格记录</button>

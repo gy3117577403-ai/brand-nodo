@@ -22,11 +22,11 @@ export function matchesDisplay(p:PriceRecord,choice:DisplayDefault){
     (p.material||"")===choice.material&&(p.costRuleVersion||"")===choice.ruleVersion;
 }
 
-function facts(p:PriceRecord,label:string,material:string){
+export function facts(p:PriceRecord,label:string,material:string){
   // Older lifting eyes describe the thread on their model, and the steel in the specification.
   const steel=/^(不锈钢|普钢|碳钢)配置$/.exec(label)?.[1];
   const thread=p.modelNote?.match(/(?:^|[·\s])(M\d+(?:[×x]\d+(?:\.\d+)?)?)\s*吊环(?:\s|·|$)/)?.[1];
-  const metal=material||steel||"";
+  const metal=(steel||material||"").replace(/^(不锈钢|普钢|碳钢)配置$/,"$1");
   let spec=steel?(thread||""):label;
   if(metal&&spec.endsWith(" · "+metal))spec=spec.slice(0,-metal.length-3);
   return {spec:spec||"—",metal:metal||"—"};

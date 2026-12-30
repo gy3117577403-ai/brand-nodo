@@ -59,15 +59,13 @@ function Summary({ cost, unit, trial }: { cost: CostResult; unit: string; trial:
   return <div className="pctrial-result" role="status" aria-atomic="true">
     <div><span>试算成本{unit && " / " + unit}</span>
       <strong>{cost.total === null ? "—" : money(cost.total)}</strong></div>
-    {!trial && <div><span>{cost.face ? "规格面价" : cost.sale ? "档案面价" : "当前面价"}</span>
-      <strong>{cost.sale ? money(cost.sale) : cost.faceIssue ? "待核" : "—"}</strong></div>}
-    <div><span>参考面价{cost.reference && " / " + cost.reference.unit}</span>
-      <strong>{cost.reference ? money(cost.reference.sale) : "—"}</strong></div>
+    {!trial && <div><span>面价</span>
+      <strong>{cost.sale ? money(cost.sale) : "无"}</strong></div>}
   </div>;
 }
 
 function Breakdown({ rule, cost }: { rule: CostRule; cost: CostResult }) {
-  const { rate, reference } = cost;
+  const { rate } = cost;
   const sprayed = rule.steps.some(s => s.label === "喷塑面积" && s.expression !== "0");
   return <>
     {rate && <div className="pctrial-rates">
@@ -85,7 +83,6 @@ function Breakdown({ rule, cost }: { rule: CostRule; cost: CostResult }) {
     </table>
     <div className="pctrial-notes">
       <span>公式法报价第 {rule.id} 行 · 各项金额取到分后合计</span>
-      {reference && <span>{reference.model} · 快速报价第 {reference.row} 行</span>}
     </div>
   </>;
 }
@@ -108,14 +105,14 @@ function SpecList({ rows, rule, dims, material, query, search, choose, manage, t
     <div className="pctrial-tools">
       <SearchField label="筛选规格" placeholder="型号、尺寸或材质" value={query} onValueChange={search} clearLabel="清空规格搜索" />
       {manage && <Button size="sm" type="button" onClick={() => manage(undefined,
-        complete(rule, dims) ? { material, dims } : undefined)}><Plus size={15} aria-hidden="true" />维护面价</Button>}
+        complete(rule, dims) ? { material, dims } : undefined)}><Plus size={15} aria-hidden="true" />录入面价</Button>}
     </div>
     <div className="pctrial-specs">
       <div className="pctrial-heading">
         <span>{fields ? fields + "（mm）" : "规格"}</span>
-        {!trial && <span>面价</span>}<span>参考面价</span>{manage && <span>维护</span>}
+        <span>{trial?"试算成本":"面价"}</span>{manage && <span>维护</span>}
       </div>
-      {!visible.length && <p className="pctrial-empty" role="status">{query ? "没有匹配的规格" : "暂无已维护或参考面价"}</p>}
+      {!visible.length && <p className="pctrial-empty" role="status">{query ? "没有匹配的规格" : "暂无规格"}</p>}
       {visible.map(({ dims: size, cost, model }) => {
         const label = fields ? rule.dimensions.map(k => size[k]).join(" × ") : "成品";
         const active = sameDims(rule, size, dims);
@@ -123,13 +120,11 @@ function SpecList({ rows, rule, dims, material, query, search, choose, manage, t
           <button type="button" aria-pressed={active} onClick={() => choose(size)}>
             <span className="pctrial-dim">{active && <Check size={15} aria-hidden="true" />}
               <span>{label}<small>{[model, material].filter(Boolean).join(" · ")}</small></span></span>
-            {!trial && <span>{cost.sale ? money(cost.sale) : cost.faceIssue ? "待核" : "—"}
-              {cost.sale && <small>{cost.face ? "已维护" : "档案"}</small>}</span>}
-            <span>{cost.reference ? money(cost.reference.sale) : cost.referenceIssue ? "待核" : "—"}</span>
+            <span>{trial?(cost.total===null?"—":money(cost.total)):cost.sale?money(cost.sale):"无"}</span>
           </button>
           {manage && <Button type="button" variant="ghost" size="sm" disabled={!!cost.faceIssue || !!cost.reason}
-            aria-label={label + (cost.face ? " 编辑面价" : " 新增面价")}
-            onClick={() => manage(cost.face, { material, dims: size })}>{cost.face ? "编辑" : "新增"}</Button>}
+            aria-label={label + (cost.sale ? " 编辑面价" : " 新增面价")}
+            onClick={() => manage(cost.face, { material, dims: size })}>{cost.sale ? "编辑" : "新增"}</Button>}
         </div>;
       })}
     </div>
@@ -148,7 +143,7 @@ function ModelPriceList({ rows }: {rows: ReturnType<typeof modelPriceRows>}) {
         <thead><tr><th>材质</th><th>规格型号</th><th>物料编码</th><th>面价 / 单位</th></tr></thead>
         <tbody>{visible.map(({p,spec,material,sale,issue})=><tr key={p.id+":"+spec}>
           <td>{material||"—"}</td><td>{spec}</td><td>{p.code}</td>
-          <td title={issue}>{validSale(sale)?(issue?"原价 ":"")+money(sale)+" / "+p.unit:issue?"待核对":"待补面价"}</td>
+          <td title={issue}>{validSale(sale)&&!issue?money(sale)+" / "+p.unit:"无"}</td>
         </tr>)}</tbody>
       </table>
       {!visible.length && <p className="pctrial-empty" role="status">没有匹配的规格</p>}
@@ -174,9 +169,8 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage, modelPri
   const manage = item?.costRuleVersion && !pending && item.costRule?.rule === rule.id && material === startMaterial ?
     onManage : undefined;
   const rows = specificationRows(library, rule, material, item);
-  const count = modelPrices?.length || rows.length;
   const guide = invalid ? "尺寸须大于 0 且不超过 100000 mm，最多三位小数" :
-    cost.reason || cost.faceIssue || cost.referenceIssue;
+    cost.reason || cost.faceIssue;
   const restore = () => { setInputs(asText(startDims)); setMaterial(startMaterial); search(""); };
   return <>
     <div className="pctrial-row">
@@ -205,8 +199,8 @@ function Trial({ library, initial, item, rule, mode = "cost", onManage, modelPri
     </>}
     <Segments label="查看核价依据" value={tab} onValueChange={setTab} options={[
       { value: "cost", label: "成本明细" },
-      { value: "faces", label: count ? "多规格面价（" + count + "）" : "多规格面价" },
-      ...(modelPrices?.length && (manage || rows.length) ? [{value:"spec",label:"当前档案面价"}] : []),
+      { value: "faces", label: trial?"规格试算":"规格面价" },
+      ...(modelPrices?.length && (manage || rows.length) ? [{value:"spec",label:"尺寸录入"}] : []),
     ]} />
     <div className="pctrial-panel" data-trial={trial || undefined} data-manage={!!manage || undefined}>
       {tab === "cost" ? <Breakdown rule={rule} cost={cost} /> :
@@ -232,7 +226,7 @@ export function MaterialCostTrial(props: Props) {
     return "calc(50% + " + x + "px) calc(50% + " + y + "px)";
   });
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogContent title={(item ? item.name + " · " : "") + (mode === "faces" ? "多规格面价" : "成本试算")}
+    <DialogContent title={(item ? item.name + " · " : "") + (mode === "faces" ? "规格面价" : "成本试算")}
       closeLabel="关闭" aria-describedby={undefined} style={{ transformOrigin: anchor }}
       className="arc-workbench-theme price-modal pctrial-dialog"
       onCloseAutoFocus={e => {

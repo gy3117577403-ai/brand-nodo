@@ -59,9 +59,9 @@ function PriceFilters({query:q,update,kind}:Props){
     </fieldset>;
   }
   return <Menu title="价格状态" active={!!count} trigger={<span>价格状态{count?" "+count:""}</span>}>
-    {field("rate",q.origin==="all"?"价格":costLabel(kind),["已定价","待定价",...self?["公式价"]:[],"业务价","参考价"])}
-    {self&&field("formula","成本公式",["已匹配","待匹配"])}
-    {field("face","面价",["已定面价","待补面价","待核对"])}
+    {field("rate","单价",["已有","未填"])}
+    {field("face","面价",["已有","未填"])}
+    {self&&field("formula","成本公式",["已匹配","未匹配"])}
     <footer><Button size="sm" variant="ghost" onClick={()=>update({rate:"",formula:"",face:""})}>清空</Button>
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
@@ -75,7 +75,7 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
   return <Menu title="更多筛选" active={!!n} trigger={<><SlidersHorizontal size={15}/><span>筛选{n?" "+n:""}</span></>}>
     <strong>目录排序</strong>
     <Segments label="目录排序" value={order} onValueChange={v=>orderBy(v==="code")}
-      options={[...hidden?[]:[{value:"priced",label:"已定价优先"}],{value:"code",label:"按型号排序"}]}/>
+      options={[...hidden?[]:[{value:"priced",label:"有单价优先"}],{value:"code",label:"按型号排序"}]}/>
     <label className="pc-class-filter">原档分类
       <select value={q.firstCategory} onChange={e=>update({firstCategory:e.target.value})}>
         <option value="">全部分类</option>
@@ -86,7 +86,7 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
     <Segments label="模型状态" value={q.mesh} onValueChange={mesh=>update({mesh})}
       options={["","有三维","暂无三维",...(kind==="accessory"?["待核"]:[])].map(value=>({value,label:value||"全部"}))}/>
     <strong>完善状态</strong>
-    {progressOptions.filter(v=>!hidden||(v!=="待定价"&&v!=="已完成")).map(v=>
+    {progressOptions.filter(v=>v!=="待定价"&&(!hidden||v!=="已完成")).map(v=>
       <Checkbox key={v} label={v} checked={q.progress.includes(v)} onCheckedChange={on=>check(v,!!on)}/>
     )}
     <footer><Button size="sm" variant="ghost" onClick={()=>update({progress:[],mesh:"",firstCategory:""})}>清空</Button>
@@ -95,7 +95,7 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
 }
 
 function Columns({layout,arrange,hidden,manage,kind}:Props){
-  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price",costLabel(kind)],["face","面价"]],...manage?[["assembly","装配状态"]]:[]];
+  const choices=[["spec","规格 / 材质"],...hidden?[]:[["price",costLabel(kind)],["face","面价"]],...manage?[["assembly","装配状态"]]:[]];
   return <Menu title="列设置" icon align="end" trigger={<Columns3 size={16}/>}>
     <strong>显示列</strong>
     {choices.map(([id,label])=><Checkbox key={id} label={label} checked={!layout.hidden.includes(id)}

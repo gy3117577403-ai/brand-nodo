@@ -9,6 +9,7 @@ import { kitEntry, specificationKeys } from "./price-list-data";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { comparePriceRecords, ModelNavigation, PriceCatalog, usePriceCatalog } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
+import { PriceTrail } from "./material-pricing";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import {detailFamily,detailIndex} from "./material-detail-data";
 import {MaterialSummary,MaterialActions,type Panel} from "./material-summary";
@@ -90,8 +91,9 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   const [origin, setItem] = useState<PriceRecord>();
   const [variant,selectVariant]=useState("");
   const [panel,setPanel]=useState<Panel>("summary");
-  const [quick,setQuick]=useState<"cost"|"sale">();
+  const [quick,setQuick]=useState<string>();
   const visibleOrder=useRef<string[]>([]);
+  const reflectSpec=useRef<((item:PriceRecord,key:string)=>void)|null>(null);
   const preferredSpecs=useRef(new Map<string,string>());
   const [opened, setOpened] = useState(false);
   const [session, setSession] = useState(0);
@@ -118,8 +120,8 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   const chosen=variant?family?.lines.find(row=>row.key===variant):undefined;
   const explicit=selected&&preferredSpecs.current.get(selected.id);
   const focused=target&&target.id===selected?.id?family?.base:
-    explicit?family?.lines.find(l=>l.p.id===explicit&&l.original):undefined;
-  const line=chosen??focused??family?.standard??family?.base;
+    explicit?family?.lines.find(l=>l.key===explicit||l.p.id===explicit&&l.original):undefined;
+  const line=chosen??focused??family?.standard??family?.base??family?.lines[0];
   const item=line?.p??selected;
   const geometry=line?.model??selected;
   const blocked=editing||!!quick||busy||!!discard;
@@ -155,7 +157,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
       () => setTraveling(false));
   }, []);
 
-  const open = useCallback((from?: HTMLElement, row?: PriceRecord, ids: string[] = []) => {
+  const open = useCallback((from?: HTMLElement, row?: PriceRecord, ids: string[] = [], editArchive=false) => {
     flight.current?.cancel();
     const card = model && row && from ? readPriceCover(from) : undefined;
     const waiting = Boolean(card && !reduced);
@@ -171,7 +173,9 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
     setDirty(false);
     setBusy(false);
     setDiscard(undefined);
-    setEditing(false);
+    const edit=!!(model&&editArchive&&row?.editable);
+    if(edit)setPanel("archive");
+    setEditing(edit);
     setOpened(true);
   }, [model, reduced]);
 
@@ -231,6 +235,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
       if (from && card && destination) {
         flight.current = flyPriceCover(card.url, from, destination, "return");
       }
+      reflectChoice();
       setOpened(false);
       if (target && !targetError) {
         const url = new URL(location.href);
@@ -260,6 +265,9 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   }
 
   const editorProps = { kind: item?.kind ?? kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
+  function reflectChoice(){
+    if(chosen&&!group?.paired)reflectSpec.current?.(chosen.p,chosen.original?chosen.p.id:chosen.key);
+  }
   function showRecord(id: string) {
     if (blocked) return;
     const record = loaded.items.find(row => row.id === id);
@@ -267,15 +275,16 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
     flight.current?.cancel();
     if (source.current) source.current.waiting = false;
     setTraveling(false);
+    reflectChoice();
     resetPanel();
     setItem(record);
   }
   const title = item ? groupName(geometry??item,group) : "新建" + priceLabels[kind];
-  const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
+  const description = item&&!model?(item.code&&item.code!==item.name?item.code:priceLabels[kind]):undefined;
   const cover = source.current?.itemId === geometry?.id ? source.current?.card?.url : undefined;
   const mainPanel=panel==="summary"&&!editing&&!!family;
   const directoryView=useMemo(()=><PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
-    visibleOrder={visibleOrder} preferredSpecs={preferredSpecs} onOpen={(row,ids,from)=>open(from,row,ids)} onCreate={from=>open(from)}/>,
+    visibleOrder={visibleOrder} preferredSpecs={preferredSpecs} reflectSpec={reflectSpec} onOpen={(row,ids,from,edit)=>open(from,row,ids,edit)} onCreate={from=>open(from)}/>,
     [kind,catalog,present,toolbarHost,open]);
 
   return <>
@@ -312,15 +321,15 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
             options={group.parts.map((part,i)=>({value:part.id,label:group.labels[i],title:part.code,disabled:blocked}))}/>}
           <ModelNavigation index={index} length={order.length} disabled={blocked}
             step={delta=>showRecord(order[index+delta])}/>
-          <MaterialActions editable={item.editable} disabled={blocked} activate={mode=>{
+          <MaterialActions code={item.code} editable={item.editable} disabled={blocked} activate={mode=>{
             if(mode==="edit"){setPanel("archive");setEditing(true);}
             else setPanel(mode);
           }}/>
         </div>
         <PriceModelDetail item={geometry??item} cover={cover} viewportRef={setStage} traveling={traveling}
-          detailKey={item.id+panel+String(editing)} fixedSize={line?.trialSize}>
+          detailKey={(mainPanel?selected?.id:item.id)+panel+String(editing)} fixedSize={line?.trialSize}>
           {mainPanel&&family?
-            <MaterialSummary family={family} item={item} line={line} change={selectVariant} custom={!!chosen||!!focused}
+            <MaterialSummary key={session} family={family} item={item} line={line} change={selectVariant}
               kit={kit} choose={!!catalog.canChooseDisplay} allowFaces={!!catalog.canMaintainFaces}
               quick={quick} edit={setQuick} dirty={setDirty} busy={busy} lock={setBusy}/>:
             panel==="assembly"?<>
@@ -332,7 +341,8 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
               <MaterialDetail key={item.id} item={geometry??item} data={catalog} done={text=>{setNotice(text);end("close");}}/>
             </>:<PriceEditor key={session+":"+item.id} {...editorProps}
               modelView={{editing,onEdit:()=>setEditing(true),recent:editing?null:
-                <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)}/>}}
+                <><PriceTrail item={item} done={text=>{setNotice(text);end("edit");}}/>
+                <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)}/></>}}
               onCancel={()=>requestEnd("edit")}/>}
         </PriceModelDetail>
       </> : item && !item.editable ?

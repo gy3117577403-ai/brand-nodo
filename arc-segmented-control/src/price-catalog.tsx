@@ -99,7 +99,8 @@ export type CatalogProps = {
   cabinetPicker?: { selectedId?: string };
   visibleOrder?: React.RefObject<string[]>;
   preferredSpecs?: React.RefObject<Map<string,string>>;
-  onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;
+  reflectSpec?: React.RefObject<((item:PriceRecord, key:string)=>void)|null>;
+  onOpen: (item: PriceRecord, order: string[], element: HTMLElement, edit?:boolean) => void;
   onCreate?: (element: HTMLElement) => void;
   toolbarHost?: HTMLDivElement | null;
 };

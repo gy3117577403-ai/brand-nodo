@@ -84,6 +84,7 @@ export type PriceRecord = {
   version: number | null;
   effectiveFrom: string;
   modelCode: string;
+  previewAsset?: string;
   previewKind?: "post03" | "post0301" | "plate" | "jk" | "gd60" | "gd100";
   modelNote?: string;
   material?: string;
@@ -229,7 +230,7 @@ export async function recordPriceView(id: string, version: number | null) {
   window.dispatchEvent(new Event(recentPriceViewsEvent));
 }
 
-export function savePrice(kind: PriceKind, change: PriceChange | Pick<PriceChange, "price" | "details"> |
+export function savePrice(kind: PriceKind, change: PriceChange | (Pick<PriceChange, "details"> & {price?:string}) |
   { freight: FreightEdit }, record?: PriceRecord) {
   return record
     ? write<PriceRecord>(recordUrl(record.id), "PUT", { ...change, revision: record.revision })

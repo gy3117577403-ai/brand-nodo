@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, History, Pencil, Plus, X } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
+import {notifyMaterialsChanged} from "./material-events";
 import { amount, materialRequest, type PriceRecord } from "./price-library-api";
 import { adjustedPrice, errorText, pricing, rateModes, splitColumn, titleOf, validPrice, type Pricing } from "./standard-config";
 import "./material-pricing.css";
@@ -12,7 +13,7 @@ type Stamp = { salesPrice?: string | null; price: string | null; pricing: Pricin
 type Change = { revision: number; actor: string; created: string; before: Stamp; after: Stamp };
 type Line = { id: string; revision: number; price?: string; note?: string; basis?: PriceRecord["basis"]; restore?: number; pricing?: Pricing; confirmUnit?: boolean };
 
-export function notifyLibrary() { window.dispatchEvent(new Event("nodo-materials-changed")); }
+export function notifyLibrary() { notifyMaterialsChanged(); }
 export async function persist(rows: Line[]) {
   const result = await materialRequest<{ count: number }>("rates", { rows });
   notifyLibrary();
@@ -24,12 +25,10 @@ export function QuickPrice({ item, children, done }: {
 }) {
   const [edit, setEdit] = useState(false);
   const [value, setValue] = useState("");
-  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const revision = useRef(item.revision);
   const priceField = useRef<HTMLInputElement>(null);
-  const noteField = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (edit) { priceField.current?.focus({ preventScroll: true }); priceField.current?.select(); }
@@ -41,10 +40,9 @@ export function QuickPrice({ item, children, done }: {
   async function save() {
     if (busy) return;
     if (!validPrice(value)) { setError("单价须大于零，最多四位小数"); priceField.current?.focus(); return; }
-    if (!note.trim()) { setError("请填写取价依据"); noteField.current?.focus(); return; }
     setBusy(true);
     try {
-      await persist([{ id: item.id, revision: revision.current, price: value.trim(), note }]);
+      await persist([{ id: item.id, revision: revision.current, price: value.trim() }]);
       done(item.name + " 单价已更新为 " + amount(value) + " / " + item.unit);
       finish();
     } catch (e) { setError(errorText(e)); }
@@ -52,7 +50,7 @@ export function QuickPrice({ item, children, done }: {
   }
   if (!edit) return <button type="button" className="rate-link" ref={trigger}
     aria-label={"录入单价 " + titleOf(item) + " " + amount(item.price)} title="点击编辑单价"
-    onClick={e => { e.stopPropagation(); revision.current = item.revision; setValue(item.price || ""); setNote(""); setError(""); setEdit(true); }}>
+    onClick={e => { e.stopPropagation(); revision.current = item.revision; setValue(item.price || ""); setError(""); setEdit(true); }}>
     {item.price == null ? <><Plus size={15}/>输入价格</> : <>{children}<Pencil size={13}/></>}
   </button>;
   return <div className="rate-quick" onClick={e => e.stopPropagation()} onKeyDown={e => {
@@ -64,8 +62,6 @@ export function QuickPrice({ item, children, done }: {
       maxLength={15} disabled={busy} placeholder={"元/" + item.unit} onChange={e => {setValue(e.target.value); setError("");}}/>
       <button type="button" aria-label="保存单价" disabled={busy} onClick={save}><Check size={16}/></button>
       <button type="button" aria-label="取消录价" disabled={busy} onClick={finish}><X size={16}/></button></div>
-    <input ref={noteField} maxLength={240} aria-label="取价依据" placeholder="取价依据" disabled={busy}
-      value={note} onChange={e => {setNote(e.target.value); setError("");}}/>
     {error && <span role="alert" className="mat-warning">{error}</span>}
   </div>;
 }
@@ -98,10 +94,11 @@ export function PriceTrail({ item, done }: { item: PriceRecord; done: (text: str
     <summary><History size={14}/> 调价记录 · {rateModes[pricing(item)]}</summary>
     {error ? <p className="mat-warning" role="alert">{error}</p> : !history ? "正在读取…" : !history.length ? "暂无调价记录" :
       history.map(r => <section key={r.revision}>
-        {r.before.salesPrice !== r.after.salesPrice && <div>档案面价 {amount(r.before.salesPrice ?? null)} → {amount(r.after.salesPrice ?? null)}</div>}
-        <strong>{amount(r.before.price)} / {r.before.unit} → {amount(r.after.price)} / {r.after.unit}</strong>
+        {r.before.salesPrice !== r.after.salesPrice && <div>面价 {r.before.salesPrice?amount(r.before.salesPrice):"无"} → {r.after.salesPrice?amount(r.after.salesPrice):"无"}</div>}
+        {(r.before.price!==r.after.price||r.before.unit!==r.after.unit)&&
+          <strong>单价 {r.before.price?amount(r.before.price)+" / "+r.before.unit:"—"} → {r.after.price?amount(r.after.price)+" / "+r.after.unit:"—"}</strong>}
         <div>{new Date(r.created).toLocaleString("zh-CN")} · {r.actor}</div>
-        <div>{r.after.basis}　{r.after.note}</div>
+        {r.after.note&&<div>{r.after.note}</div>}
         {(r.before.pricing !== r.after.pricing || r.before.specification !== r.after.specification) &&
           <div>{rateModes[r.before.pricing]} · {r.before.specification || "—"} → {rateModes[r.after.pricing]} · {r.after.specification || "—"}</div>}
         {restore === r.revision ? <>
@@ -116,10 +113,9 @@ export function PriceTrail({ item, done }: { item: PriceRecord; done: (text: str
 export function BulkRates({ items, close, done }: {
   items: PriceRecord[]; close: () => void; done: (text: string) => void;
 }) {
-  const [rows] = useState(() => items.filter(i => i.editable && i.selectable !== false && !i.priceHidden));
+  const [rows] = useState(() => items.filter(i => i.editable && i.selectable !== false && !i.priceHidden && !i.costRule && !i.facePriceIssue));
   const [values, setValues] = useState(() => rows.map(() => ""));
   const [modes, setModes] = useState(() => rows.map(pricing));
-  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [adjust, setAdjust] = useState("");
@@ -130,7 +126,6 @@ export function BulkRates({ items, close, done }: {
   const [confirm, setConfirm] = useState(false);
   const fields = useRef<(HTMLInputElement | null)[]>([]);
   const focus = useRef(document.activeElement as HTMLElement);
-  const noteField = useRef<HTMLInputElement>(null);
   const table = useRef<HTMLDivElement>(null);
   const dirty = rows.map((item,i) => modes[i] !== pricing(item) || !!values[i].trim() &&
     (item.price === null || !validPrice(values[i]) || Number(values[i]) !== Number(item.price)));
@@ -145,7 +140,7 @@ export function BulkRates({ items, close, done }: {
   function cancel() {
     if (busy) return;
     if (review) { setReview(false); resetAlert(); return; }
-    if (!changes.length && !note) close(); else setDiscard(true);
+    if (!changes.length) close(); else setDiscard(true);
   }
   function adjustVisible() {
     const ratio = Number(adjust);
@@ -166,7 +161,7 @@ export function BulkRates({ items, close, done }: {
       requestAnimationFrame(()=>fields.current[bad]?.focus());
       return;
     }
-    if (!note.trim()) { setError("请填写本批取价依据。"); noteField.current?.focus(); return; }
+    if(!switching&&!adjust.trim()){void save();return;}
     setReview(true); table.current?.scrollTo(0,0);
   }
   async function save() {
@@ -174,18 +169,18 @@ export function BulkRates({ items, close, done }: {
     setBusy(true);
     try {
       const result = await persist(changes.map(i=>({id:rows[i].id, revision:rows[i].revision,
-        price:values[i].trim(), note, pricing:modes[i], confirmUnit:confirm})));
+        price:values[i].trim(), pricing:modes[i], confirmUnit:confirm})));
       done("已保存 " + result.count + " 条物料单价。");
     } catch(e) { setError(errorText(e)); }
     finally { setBusy(false); }
   }
   return <Dialog open onOpenChange={open=>{if(!open)cancel();}}>
     <DialogContent className="arc-workbench-theme mat-dialog rate-bulk" title={review?"核对调价":"批量录价"}
-      closeLabel="关闭" description={review ? "取价依据 · "+note : "可粘贴 Excel 单价列，回车换行，空白保留原价。"}
+      closeLabel="关闭" description={review ? "共 "+changes.length+" 项" : "可粘贴 Excel 单价列，回车换行，空白保留原价。"}
       onCloseAutoFocus={e=>{if(focus.current?.isConnected){e.preventDefault();focus.current.focus({preventScroll:true});}}}>
       {!review && <div className="rate-tool">
         <input type="search" placeholder="搜索名称、规格或图号" aria-label="筛选录价物料" value={search} onChange={e=>setSearch(e.target.value)}/>
-        <label><input type="checkbox" checked={missing} onChange={e=>setMissing(e.target.checked)}/>仅待定价</label>
+        <label><input type="checkbox" checked={missing} onChange={e=>setMissing(e.target.checked)}/>仅未填单价</label>
         {adjustable.length > 0 && <div><input aria-label="涨跌百分比" placeholder="± %" inputMode="decimal" value={adjust} onChange={e=>setAdjust(e.target.value)}/>
           <Button variant="secondary" size="sm" type="button" onClick={adjustVisible}>按原价调整 {adjustable.length} 项</Button></div>}
       </div>}
@@ -217,14 +212,12 @@ export function BulkRates({ items, close, done }: {
                 }}
                 onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing){
                   e.preventDefault(); const k=visible[j+(e.shiftKey?-1:1)];
-                  if(k==null) noteField.current?.focus(); else {fields.current[k]?.focus();fields.current[k]?.select();}
+                  if(k!=null) {fields.current[k]?.focus();fields.current[k]?.select();}
                 }}}/> / {unit(i)}</label>}</td>
           </tr>;
         })}</tbody></WorkbenchTable>
         {!visible.length && <p className="rate-empty">没有符合条件的物料</p>}
       </div>
-      {!review && <label className="rate-note">取价依据<input ref={noteField} value={note} placeholder="本批共用，如供应商报价编号或调价说明"
-        maxLength={240} onChange={e=>{resetAlert();setNote(e.target.value);}}/></label>}
       {review && switching && <label className="rate-note"><input type="checkbox" checked={confirm}
         onChange={e=>setConfirm(e.target.checked)}/>已核对计件与按米的单位变化、新单价及用量</label>}
       {error && <p role="alert" className="mat-warning">{error}</p>}
@@ -234,7 +227,7 @@ export function BulkRates({ items, close, done }: {
         <><span className="mat-count" role="status">已改 {changes.length} 项</span>
           <Button size="sm" variant="secondary" disabled={busy} onClick={cancel}>{review?"返回修改":"取消"}</Button>
           <Button size="sm" disabled={!changes.length||busy||(review&&switching&&!confirm)} onClick={review?save:inspect}>
-            {review?busy?"保存中…":"确认保存":"预览调价"}{!review&&<ArrowRight size={15}/>}</Button></>}
+            {review?busy?"保存中…":"确认保存":switching||adjust.trim()?"预览调价":"保存"}{!review&&<ArrowRight size={15}/>}</Button></>}
       </div>
     </DialogContent>
   </Dialog>;

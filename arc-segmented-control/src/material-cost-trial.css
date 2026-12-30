@@ -98,10 +98,9 @@
 .pctrial-tools > div { flex: 1 1 150px; }
 .pctrial-tools > button { align-self: end; min-height: var(--control-height-md); }
 .pctrial-panel {
-  --pctrial-amounts: minmax(0, 1fr) minmax(0, 1fr);
+  --pctrial-amounts: minmax(0, 1fr);
   --pctrial-edit: 0px;
 }
-.pctrial-panel[data-trial] { --pctrial-amounts: minmax(0, 1fr); }
 .pctrial-panel[data-manage] { --pctrial-edit: 4.5rem; }
 .pctrial-specs {
   max-height: clamp(180px, 34dvh, 375px);

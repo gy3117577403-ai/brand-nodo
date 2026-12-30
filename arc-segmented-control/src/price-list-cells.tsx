@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react";
-import { BookOpenCheck, Box, CircleAlert, Ellipsis, FileText, Folder, History, MoveRight, Settings2 } from "lucide-react";
+import { BookOpenCheck, Box, Factory, ShoppingBag, CircleAlert, Ellipsis, FileText, Folder, History, MoveRight } from "lucide-react";
 import { Badge } from "./arc/badge/badge";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import Tooltip from "./arc/tooltip/tooltip";
@@ -12,16 +12,15 @@ import type { MaterialCatalog, PriceRecord } from "./price-library-api";
 import { titleOf } from "./standard-config";
 import { specificationCategory, specificationLabel } from "./material-cost";
 import { MaterialProgress } from "./material-zone-controls";
-import { MaterialTags } from "./material-management";
 
 import type {Layer} from "./material-hub";
 import {isAE,sourceLabel} from "./material-hub-data";
 type RowProps={launch?:(layer:Layer)=>void;row:Entry;manager:Manager;manage:boolean;info:MaterialCatalog};
-type Detail={open:(p:PriceRecord,trigger:HTMLElement)=>void;preview:(p:PriceRecord)=>void};
+type Detail={open:(p:PriceRecord,trigger:HTMLElement,edit?:boolean)=>void;preview:(p:PriceRecord)=>void};
 const tones:Record<string,string>={"标配":"green","条件标配":"sky","选配":"violet","仅参考":"gray","待设置":"amber"};
 const listedCode=(p:PriceRecord,group?:Entry["group"])=>group?.paired?"1 套 · 2 根":p.code||p.modelCode;
-export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<RowProps,"info"|"row">&Detail&{
-  row:Pick<Entry,"p"|"warnings">&Partial<Pick<Entry,"name"|"review"|"group">>;code:boolean;selected:boolean;
+export function Identity({row,manager:m,manage,open,preview,selected,code}:Omit<RowProps,"info"|"row">&Detail&{
+  row:Pick<Entry,"p"|"warnings">&Partial<Pick<Entry,"name"|"review"|"group">>;selected:boolean;code?:boolean;
 }){
   const {p,warnings,group,name=p.name}=row;
   const target=useRef<HTMLButtonElement>(null);
@@ -33,8 +32,12 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
     <Thumbnail key={posterKey(p)} item={name===p.name?p:{...p,name}}
       preview={()=>group?.paired&&target.current?open(p,target.current):preview(p)}/>
     <button ref={target} type="button" className="md-name" title={title} aria-label={"查看 "+title} onClick={e=>open(p,e.currentTarget)}>
-      <strong>{name}</strong><small>{sourceLabel(p)}{(code||group?.paired)&&caption?" · "+caption:""}</small>
+      <strong>{name}</strong>
+      {(group?.paired||code)&&<small>{caption}</small>}
     </button>
+    <span className="mr-source" title={sourceLabel(p)} aria-label={sourceLabel(p)} role="img">
+      {p.kind==="auxiliary"?<ShoppingBag size={13}/>:<Factory size={13}/>}
+    </span>
     {!!warnings.length&&<Tooltip content={<span className="pc-tip">{warnings.join(" · ")}</span>}>
       <button type="button" className="md-alert" aria-label={warnings.join("、")} onClick={e=>open(p,e.currentTarget)}>
         {row.review?<span className="pc-review">待核</span>:<CircleAlert/>}
@@ -45,7 +48,7 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
 
 export function ScopeTags({row,info,manager:m,manage,trial}:RowProps&{trial?:string}){
   const {p}=row;
-  const targets=p.targets?.length?p.targets:trial?[]:[""];
+  const targets=p.targets?.length?Array.from(new Set(p.targets.map(k=>isAE(k)?"AE":k))):trial?[]:[""];
   const caption=[targets.length?row.cabinet:"",trial].filter(Boolean).join(" · ");
   // On a resized column show at most two readable pills. The tooltip always contains the whole scope.
   const active=manage&&!m.batch&&!row.group?.paired;
@@ -81,44 +84,39 @@ export function Rule({row,manager:m,manage,matched}:RowProps&{matched?:PriceReco
     </button>
   </Tooltip>;
 }
-export function Actions({row,manager:m,manage,open,preview,info,launch}:RowProps&Detail){
+export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail){
   const p=row.p;
   const target=useRef<HTMLDivElement>(null);
   const disabled=m.batch;
   function details(){
     const node=target.current?.closest("tr")?.querySelector<HTMLElement>(".md-name")??target.current;
-    if(node)open(p,node);
+    if(node)open(p,node,!row.group?.paired&&!disabled&&p.editable);
   }
-  const title=row.group?.name??titleOf(p);
+  const title=row.group?.name??row.name;
   if(row.group?.paired)return <div className="pc-more" ref={target}>
     <button className="md-icon" type="button" aria-label={"查看"+title+"分件"} title="查看分件" onClick={details}><FileText size={16}/></button>
   </div>;
   return <div className="pc-more" ref={target}>
     <Menu title={"管理 "+title} icon align="end" trigger={<Ellipsis size={17}/>}>
       <strong>{title} · {sourceLabel(p)}</strong>
-      <Command onClick={details}><FileText/>物料详情</Command>
-      {p.meshUrl&&<Command onClick={()=>preview(p)}><Box/>预览模型</Command>}
+      <Command onClick={details}><FileText/>{!disabled&&p.editable?"编辑资料":"物料详情"}</Command>
       {manage&&!disabled&&<>
-        {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>查看装配</Command>}
+        {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配与规则</Command>}
         <Command onClick={()=>launch?.({mode:"classify",items:[p]})}><Folder/>结构分类</Command>
         {m.active&&!p.targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出当前柜型</Command>}
-        <Command onClick={()=>m.edit("scope",p)}><Settings2/>适用柜型</Command>
-        {p.selectable!==false&&<Command onClick={()=>m.edit("standards",p)}><Settings2/>配置规则</Command>}
-        <Command onClick={()=>m.edit("category",p)}><Folder/>用途分类</Command>
         <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
         {!m.filter&&info.canRetire&&!p.targets?.length&&!p.kitId&&p.selectable!==false&&
           <Command onClick={()=>launch?.({mode:"retire",items:[p]})}><Folder/>停用物料</Command>}
       </>}
-      <MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)} full/>
     </Menu>
   </div>;
 }
 
-export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
+export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial,manage,launch,preview}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p,group,name}=row;
   const batch=m.batch&&!group?.paired;
-  const caption=[listedCode(p,group),group?.paired?"":row.spec].filter(Boolean).join(" · ");
+  const caption=group?.paired?listedCode(p,group):specPicker?sourceLabel(p):row.spec;
   return <Card className="price-card" title={name} description={caption}
     media={<div className="price-cover">
       <GridPoster key={posterKey(p)} item={p}/>
@@ -131,11 +129,12 @@ export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,
       <div><small>{costLabel(p.kind)}</small>{rate}</div>
       <div><small>面价</small>{face}</div>
     </div>}
-    <div className="zone-card-row">{evidence}<MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)}/></div>
-    <MaterialTags item={p} info={info}/>{trial&&<small className="ae-trial-scope">{trial}</small>}{!group?.paired&&m.badge(p)}
+    <div className="zone-card-row">{evidence}<MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter).filter(value=>value!=="待定价")}/></div>
+    {!m.filter&&<ScopeTags row={row} manager={m} manage={manage} info={info}/>}{trial&&<small className="ae-trial-scope">{trial}</small>}{!group?.paired&&m.badge(p)}
     <button type="button" className="price-card-target" aria-label={(batch?"选择 ":"查看 ")+name+" "+caption}
       aria-pressed={batch?m.selected.includes(p.id):undefined}
       onClick={e=>batch?m.toggle(p.id):open(p,e.currentTarget)}/>
-    {!group?.paired&&m.action(p)}
+    {!group?.paired&&(batch?m.action(p):<Actions row={row} manager={m} manage={manage} info={info}
+      launch={launch} open={open} preview={preview}/>)}
   </Card>;
 }

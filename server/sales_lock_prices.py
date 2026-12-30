@@ -7,7 +7,7 @@ import price_library
 
 
 def unit_rate(db, company, row):
-    # Only assembly-resolved locks and their two AE rods have a reference fallback.
+    # Only assembly-resolved locks and their matched AE rods can fall back to unit cost.
     code = row["code"]
     models = material_standards.APPROVED_LOCKS.get(code)
     if not models and code not in material_standards.AE_RODS:
@@ -24,7 +24,9 @@ def unit_rate(db, company, row):
     if sales is not None:
         return sales, "catalog"
     reference = str(record["price"] or "")
-    if record["basis"] == "参考价" and price_library.MONEY.fullmatch(reference) and Decimal(reference) > 0:
+    if (price_library.price_changes.unit_basis("auxiliary", reference, record["basis"]) == "业务价"
+            and price_library.MONEY.fullmatch(reference) and Decimal(reference) > 0):
+        # Preserve the source key used by existing private difference snapshots.
         return Decimal(reference), "reference"
     return None, "pending"
 

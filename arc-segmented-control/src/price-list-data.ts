@@ -1,7 +1,7 @@
 import type { CostLibrary, MaterialCatalog, PriceRecord } from "./price-library-api";
 import { attachmentCategory } from "./attachment-categories";
 import { kitWords } from "./ae-kits";
-import { boundCost, specificationCount, specificationLabel, validSale } from "./material-cost";
+import { boundCost, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
 import type {Directory} from "./mount-directory-data";
@@ -13,8 +13,6 @@ export const categoryOf = (item:PriceRecord) => attachmentCategory(item);
 export const firstCategoryOf = (item:PriceRecord) => item.firstCategory?.trim() || "待分类";
 export const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").trim();
 export const editable = (p:PriceRecord) => p.editable && !p.priceHidden && p.selectable !== false;
-export const rateOf = (p:PriceRecord) => p.priceHidden ? "" : p.selectable === false ? "仅参考" :
-  p.price === null ? "待定价" : p.basis === "业务价" ? "业务价" : "参考价";
 export const otherScopes:Record<string,string> = {
   "*":"通用", pending:"柜型待分类", single:"单一柜型", multiple:"多柜型", noPurpose:"用途未分类", readonly:"参考模型"
 };
@@ -28,9 +26,9 @@ export type Query = {assembly?:string;hand?:string;automatic?:boolean;origin?:im
   affiliation?:string; eligibility?:string;text:string;category:string;firstCategory:string;config:string;rate:string;
   formula:string;face:string;mesh:string;progress:string[]};
 export const emptyQuery:Query = {assembly:"",text:"",category:"",firstCategory:"",config:"",rate:"",formula:"",face:"",mesh:"",progress:[]};
-export const costLabel=(kind:string)=>kind==="auxiliary"?"进价":"成本价";
-export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"成本价",face:"面价",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
-export const minimum:Record<string,number> = {name:178,spec:112,price:100,face:100,cabinet:128,config:94,assembly:126};
+export const costLabel=(_kind:string)=>"单价";
+export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"单价",face:"面价",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
+export const minimum:Record<string,number> = {name:178,spec:112,price:113,face:113,cabinet:128,config:94,assembly:126};
 export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,number>};
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
 export type Resume = {query:Query;sort?:SortState;scope:string;top:number;last:string;byCode:boolean};
@@ -51,12 +49,18 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
     const view=JSON.parse(sessionStorage.getItem(key)||"null");
     if (view?.scope===scope && Array.isArray(view.query?.progress) && typeof view.query.text==="string"){
       resume.query={...emptyQuery,...view.query};
+      const q=resume.query;
+      if(!["已有","未填"].includes(q.rate))q.rate="";
+      if(!["已有","未填"].includes(q.face))q.face="";
+      if(q.formula==="待匹配")q.formula="未匹配";
+      if(!["已匹配","未匹配"].includes(q.formula))q.formula="";
+      q.progress=q.progress.filter(v=>v!=="待定价");
       if(resume.query.assembly==="未匹配")resume.query.assembly="待适配";
       if(scope!=="AE-101")resume.query.hand="";
       resume.top=Number(view.top)||0;
       resume.last=view.last;
       resume.byCode=privatePrices||!!view.byCode;
-      if (columnNames[view.sort?.key] && !layout.hidden.includes(view.sort.key)) resume.sort=view.sort;
+      if (!(scope&&view.sort?.key==="cabinet") && columnNames[view.sort?.key] && !layout.hidden.includes(view.sort.key)) resume.sort=view.sort;
       if (privatePrices) {
         resume.query.rate="";
         resume.query.face="";
@@ -240,7 +244,7 @@ export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:st
       const rate=rates.get(p.id);
       if(!rate)return model;
       const linkedRate=describe(rate,info,scope,library);
-      return {...model,linkedRate,price:linkedRate.price,face:linkedRate.face,faceStatus:linkedRate.faceStatus,
+      return {...model,linkedRate,price:linkedRate.price,face:linkedRate.face,
         faceIssue:linkedRate.faceIssue,text:model.text+" "+normalize([rate.code,rate.name,rate.specification].join(" "))};
     });
 }
@@ -262,7 +266,7 @@ export function kitEntry(group:PriceGroup&{paired:true},info:MaterialCatalog,sco
     return total/10000;
   }
   const price=sum("price"),face=sum("face");
-  return {...row,partFilters,price,face,faceStatus:group.parts.some(p=>p.priceHidden)?"":face===null?"待补面价":"已定面价",
+  return {...row,partFilters,price,face,
     warnings:[...new Set(partFilters.flatMap(part=>part.warnings))]};
 }
 
@@ -298,15 +302,13 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   const faceIssue=reason||trial?.faceIssue||"";
   if(faceIssue)warnings.push("价格待核 · "+faceIssue);
   const price=p.priceHidden||paired||reason?null:formula?trial?.total??null:p.price===null?null:Number(p.price);
-  const faceCount=formula&&!faceIssue?specificationCount(p,library):0;
   // A reference from the formula workbook must never become a maintained face price.
   const sale=p.priceHidden||paired||faceIssue?null:formula?trial?.sale:p.salesPrice;
   const face=validSale(sale)?Number(sale):null;
-  const faceStatus=p.priceHidden?"":paired?"分件查看":faceIssue?"待核对":face!==null?"已定面价":p.selectable===false?"仅参考":"待补面价";
   const aliases=group?.parts.flatMap(part=>[part.name,part.name.replace(/\s/g,""),part.code,part.specification,kitWords(part.code)])??[];
-  return {p,id:p.id,name,spec,group,review,price,face,faceCount,faceStatus,formula,reason,rateIssue,faceIssue,firstCategory,
+  return {p,id:p.id,name,spec,group,review,price,face,formula,reason,rateIssue,faceIssue,firstCategory,
     cabinet,config:configs.join("、"),configs,details,warnings,
-    text:normalize([name,p.name,p.section,p.sectionGroup,p.code,p.modelCode,p.specification,p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,
+    text:normalize([name,p.name,p.section,p.sectionGroup,p.code,p.modelCode,p.specification,p.modelNote?.match(/M\d+(?:[×x]\d+)?\s*吊环/)?.[0],p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,
       ...aliases,paired?spec:"",review?"模型待核":"",review.split(" · ")[0],p.previewKind==="plate"?"AE03":""].join(" "))};
 }
 type PartEntry=ReturnType<typeof describe>;
@@ -327,14 +329,19 @@ export function listProgress(row:Entry,info:MaterialCatalog,scope:string):Return
 }
 function matchesPart(row:Entry,q:Query) {
   const p=row.linkedRate?.p??row.p;
-  return (!q.rate||(!p.priceHidden&&(q.rate==="已定价"?row.price!==null:
-      (row.formula?row.price===null?"待定价":"公式价":rateOf(p))===q.rate)))
-    && (!q.formula||(!p.priceHidden&&p.kind==="accessory"&&(row.formula?"已匹配":"待匹配")===q.formula))
-    && (!q.face||(!p.priceHidden&&row.faceStatus===q.face))
+  const match=(filter:string,value:number|null)=>!filter||(!p.priceHidden&&p.selectable!==false&&
+    (filter==="已有"?value!==null:value===null));
+  return match(q.rate,row.price)&&match(q.face,row.face)
+    && (!q.formula||(!p.priceHidden&&p.kind==="accessory"&&(row.formula?"已匹配":"未匹配")===q.formula))
     && (!q.config||row.configs.includes(q.config));
 }
 export function matchingPart(row:Entry,q:Query,words:string[],trial="") {
   // Match an exact code before its prefix (03 and 03.01) and keep filters on one real part.
+  // A kit qualifies only when every charged part has the requested price.
+  if(row.partFilters&&(q.rate||q.face)){
+    if(!matchesPart(row,{...q,formula:"",config:""}))return;
+    q={...q,rate:"",face:""};
+  }
   const parts=row.partFilters??[row];
   const exact=parts.find(part=>words.includes(normalize(part.p.code)));
   return (exact?[exact]:parts).find(part=>

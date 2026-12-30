@@ -91,6 +91,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   const massInput = useRef<HTMLInputElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const lastEditing = useRef(false);
+  const openedRevision=useRef(item?.revision);
   const sent = useRef(false);
   const feedback = useRef<number>(undefined);
   const model = isModelKind(kind);
@@ -120,6 +121,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
 
   function beginEdit() {
     const beginning = initialDraft(kind, item);
+    openedRevision.current=item?.revision;
     setInitial(beginning);
     setDraft(beginning);
     setIssue(undefined);
@@ -187,15 +189,20 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   function save() {
     return run("save", async () => {
       const { price, basis, note, salesPrice, density, freightMode, freightUnitKg, ...rest } = draft;
+      if(model&&item?.revision!==openedRevision.current)throw new Error("档案已更新，请重新打开后修改。");
       const freight = { freightMode, freightUnitKg: freightMode === "include" ? freightUnitKg.trim() : undefined };
       if (freightOnly) return { saved: await savePrice(kind, { freight }, item) };
       const details = kind === "sheet" ? sheetDetails(draft) : model
-        ? { ...rest, salesPrice: salesPrice.trim(), ...freight } : rest;
+        ? { ...rest, ...(salesPrice!==initial.salesPrice&&!item?.costRule?{salesPrice:salesPrice.trim()}:{}), ...freight } : rest;
       if (kind === "coating" || kind === "freight") {
         return { saved: await savePrice(kind, { price: price.trim(), details: { specification: draft.specification } }, item) };
       }
       if (model && switching && (!draft.confirmUnit || !price.trim())) throw new Error("切换单位请重新录价并确认。");
-      if ((price.trim() || !model) && !note.trim()) throw new Error("请填写取价依据。");
+      if (model) {
+        const changed=!item?.costRule&&(switching||price!==initial.price);
+        return { saved: await savePrice(kind, { ...(changed?{price:price.trim()}:{}), details }, item) };
+      }
+      if (!note.trim()) throw new Error("请填写取价依据。");
       return { saved: await savePrice(kind, { price: price.trim(), basis, note, details }, item) };
     });
   }
@@ -217,12 +224,12 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   const rateUnit = kind === "sheet" ? "kg" : kind === "coating" ? "㎡" : draft.unit.trim();
   const switching = model && (draft.pricing === "metre") !== (item?.measure === "metre");
   const unit = model ? (draft.pricing === "metre" ? "米" : item?.pieceUnit || (item?.measure === "metre" ? "件" : item?.unit)) : rateUnit;
-  const unitLabel = kind === "auxiliary" ? "进价" : kind === "accessory" ? "档案成本价" : "单价";
+  const unitLabel = "单价";
   const priceLabel = (kind === "coating" ? "喷涂参考单价" : unitLabel) + (unit ? "（元/" + unit + "）" : "（元）");
   const priceField = field("price", priceLabel, 15, true);
   const date = draft.effectiveFrom ? new Date(draft.effectiveFrom + "T00:00:00") : undefined;
   const terms = <>
-    {model && <div className="rate-method">
+    {model && !item?.costRule && <div className="rate-method">
       <label>计价方式<select value={draft.pricing} disabled={!!pending}
         onChange={e=>change("pricing", e.target.value as Pricing)}>
         {Object.entries(rateModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -236,7 +243,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
         onValueChange={mode => change("freightMode", mode as FreightMode)} />
       {draft.freightMode === "include" && field("freightUnitKg", "单件重量（kg）", 13, true)}
     </>}
-    {kind !== "coating" && kind !== "freight" && <div className="price-editor-basis-fields">
+    {!model && kind !== "coating" && kind !== "freight" && <div className="price-editor-basis-fields">
       {choice("basis", "价格性质", bases)}
       {field("note", "取价依据", 240)}
     </div>}
@@ -263,17 +270,18 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
       <div className="price-model-price">
         <motion.div key={editing ? "edit-amount" : "amount-" + item.revision} className="price-amount-slot"
           {...enter}>
-          {editing ? priceField : <><span className="price-facts-label">{unitLabel}</span><UnitPrice item={item} /></>}
+          {item.costRule ? null : editing ? priceField : !item.priceHidden&&<><span className="price-facts-label">{unitLabel}</span>
+            {item.price==null?"—":<UnitPrice item={item}/>}</>}
         </motion.div>
         {!editing && item.editable && <Button ref={editButton} type="button" size="sm" variant="secondary" onClick={beginEdit}>
           <Pencil size={14} aria-hidden="true" />编辑
         </Button>}
       </div>
       {!item.priceHidden && item.facePriceIssue && <p role="status" className="price-review-note">价格待核 · {item.facePriceIssue}</p>}
-      {!item.priceHidden && <div className="price-amount-slot">
-        {editing ? field("salesPrice", "档案面价（元/" + unit + "）", 15, true) : <>
-          <span className="price-facts-label">档案面价</span>
-          <UnitPrice item={{ price: item.salesPrice ?? null, unit: item.unit }} />
+      {!item.priceHidden && !item.costRule && <div className="price-amount-slot">
+        {editing ? field("salesPrice", "面价（元/" + unit + "）", 15, true) : <>
+          <span className="price-facts-label">面价</span>
+          {item.salesPrice?<UnitPrice item={{ price: item.salesPrice, unit: item.unit }} />:"无"}
         </>}
       </div>}
       <motion.div className="price-model-spec" layout={position}>

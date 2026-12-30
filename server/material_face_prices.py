@@ -234,6 +234,7 @@ def apply(db, company, data, actor, allowed):
     catalog, bindings = library(db, company)
     created = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
     pending = {}
+    originals = {}
     for entry in rows:
         need(isinstance(entry, dict), "规格面价格式无效。")
         key = string(entry.get("id"), 120)
@@ -251,13 +252,20 @@ def apply(db, company, data, actor, allowed):
              "公式、材质或计量单位与当前物料不一致。", 409)
         dims = dimensions(entry.get("dims"), rule)
         target = company, key, version, entry["material"], dims, rule["unit"]
-        need(target not in pending, "同一批次中存在重复规格。")
+        need(target not in pending and target not in originals, "同一批次中存在重复规格。")
         previous = db.execute("""SELECT coalesce(max(revision),0) FROM material_face_prices
             WHERE company=? AND item=? AND rule_version=? AND material=? AND dims=? AND unit=?""", target).fetchone()[0]
         need(type(entry.get("faceRevision")) is int and entry["faceRevision"] == previous,
              "规格面价已更新，请刷新后重新核对。", 409)
         sale = price_library.normalized_price(entry.get("sale"), False)
+        # A first write at the catalogue size belongs to that item's single sales price.
+        # Other sizes (and pre-existing dimension records) keep their own version checks.
+        if not previous and json.loads(dims) == (selection.get("cabinet") or {}):
+            originals[target] = dict(revision=row["revision"], details={"salesPrice": sale})
+            continue
         pending[target] = (*target, previous + 1, sale, rule["id"], row["revision"],
                            encoded(bindings[key]["identity"]), actor, created)
+    for target, change in originals.items():
+        price_library.update_price(db, company, target[1], change, actor=actor, allowed_kinds={"accessory"})
     db.executemany("INSERT INTO material_face_prices VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", pending.values())
-    return dict(count=len(pending))
+    return dict(count=len(pending) + len(originals))

@@ -1,5 +1,6 @@
 """Company-scoped price catalog and versioned quote-line selections."""
 
+import hashlib
 import json
 import re
 import uuid
@@ -277,6 +278,10 @@ def preview_links(key, meta, asset, *, root, covers, view, scope="", assembly=Fa
                  imageUrl=preview_url(key, "thumbnail", scope) if thumb else None,
                  image2x=preview_url(key, "thumbnail", scope, scale=2)
                  if thumb and asset_path(covers, asset, "thumbnail") else None)
+    if mesh and not assembly:
+        # Scope the identity to the authorized asset. Price-only revisions must not
+        # recreate a live directory viewer, and no local paths leave the server.
+        links["previewAsset"] = hashlib.sha256(f"{scope}|{mesh}".encode()).hexdigest()
     if assembly and mesh and not thumb:
         links["imageUrl"] = preview_url(key, "thumbnail", scope + "&project=1")
     if label:
@@ -312,7 +317,8 @@ def public_record(row, *, root, covers, view, editable, scope=""):
     if not view:
         meta.pop("modelNote", None)
     return dict(
-        meta, id=row["id"], kind=row["kind"], price=row["price"], basis=row["basis"],
+        meta, id=row["id"], kind=row["kind"], price=row["price"],
+        basis=price_changes.unit_basis(row["kind"], row["price"], row["basis"]),
         note=row["note"], revision=row["revision"], editable=editable, **links,
         modelStatus="restricted" if not view and meta["version"] else
         ("no_mesh" if meta["modelStatus"] in {"available", "pending"} and not links["meshUrl"] else meta["modelStatus"]),
@@ -652,9 +658,20 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         return find(db, company, key)
     aliases = _sheet_aliases(db, company, key) if kind == "sheet" else ()
     price_supplied = "price" in data
-    if kind in MODEL_KINDS and not price_supplied:
-        data = dict(data, price=row["price"])
-    amount, basis, note = price_terms(kind, data)
+    # A list-price-only edit does not resubmit or change a unit price.
+    if kind in MODEL_KINDS and (not price_supplied or restoring):
+        if restoring:
+            amount = normalized_price(data["price"], True)
+            basis, note = price_changes.unit_basis(kind, amount, data["basis"]), data["note"]
+        else:
+            amount, basis, note = row["price"], row["basis"], row["note"]
+    elif kind in MODEL_KINDS:
+        amount = normalized_price(data["price"], True)
+        basis = "业务价"
+        note = (string(data.get("note"), 240) or
+                (row["note"] if amount == row["price"] else "") or "物料总库录入")
+    else:
+        amount, basis, note = price_terms(kind, data)
     meta = metadata_for(row)
     need(kind not in MODEL_KINDS or meta.get("selectable"), "参考模型不能录价。")
     if "details" in data:
@@ -693,6 +710,9 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         meta.pop("thicknessMm", None)
         meta["specification"] = meta.get("supplyCondition", "")
         _archive_aliases(db, company, aliases)
+    if (kind in MODEL_KINDS and meta == metadata_for(row)
+            and (amount, basis, note) == (row["price"], row["basis"], row["note"])):
+        return row
     db.execute(
         "UPDATE price_catalog SET metadata=?,price=?,basis=?,note=?,revision=revision+1 WHERE company=? AND id=?",
         (encoded(meta), amount, basis, note, company, key),
@@ -798,7 +818,8 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembl
                 need(row["revision"] == revision, "目录单价已更新，请重新选用该型号后保存。", 409)
                 selected = {
                     **{field: meta[field] for field in ("code", "name", "unit", "measure", "specification", "version")},
-                    **{field: row[field] for field in ("id", "price", "basis", "note", "revision")},
+                    **{field: row[field] for field in ("id", "price", "note", "revision")},
+                    "basis": price_changes.unit_basis(row["kind"], row["price"], row["basis"]),
                 }
             quantity = str(candidate.get("perUnit", ""))
             need(QUANTITY.fullmatch(quantity) and 0 < Decimal(quantity) <= 10000 and

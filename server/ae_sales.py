@@ -13,6 +13,7 @@ import ae_rails
 import ae_inner_door
 import material_standards as standards
 import mount_editions
+from price_changes import unit_basis
 from workspace_common import need
 
 
@@ -57,7 +58,8 @@ def selection(items, db, company, spec, book, lift):
             continue
         if item.get("version") != active[key]["version"]:
             continue
-        item.update({k: row[k] for k in ("id","kind","price","revision","basis")})
+        item.update({k: row[k] for k in ("id","kind","price","revision")})
+        item["basis"] = unit_basis(row["kind"], row["price"], row["basis"])
         item.update(selectable=True, targets=[model], standard=dict(revision=0, rules=[]))
         items[key] = item
     def ready(role):

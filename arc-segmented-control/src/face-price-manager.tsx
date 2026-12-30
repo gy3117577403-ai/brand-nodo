@@ -80,7 +80,7 @@ function CheckTable({ result, rule }: { result: FaceCheck; rule: CostRule }) {
         <thead><tr><th>行</th><th>{rule.dimensions.length ? rule.dimensions.join(" × ")+"（mm）" : "规格"}</th>
           <th>原面价</th><th>新面价</th><th>变更</th></tr></thead>
         <tbody>{result.rows.map(r => <tr key={r.line} data-error={!!r.issue||undefined}>
-          <td>{r.line}</td><td>{r.spec}</td><td>{r.old ? amount(r.old) : "—"}{r.archive && <small>档案价</small>}</td>
+          <td>{r.line}</td><td>{r.spec}</td><td>{r.old ? amount(r.old) : "—"}</td>
           <td>{validSale(r.sale) ? amount(r.sale) : r.sale || "—"}</td><td>{r.issue || r.state}</td>
         </tr>)}</tbody>
       </table>
@@ -163,7 +163,7 @@ function Editor({item, initial, seed, rule, close, saved}: Props & {rule:CostRul
     finally { setBusy(false); }
   }
   async function submit() {
-    if (!review || !canReview || posting.current) return;
+    if (!canReview || posting.current) return;
     posting.current = true;
     setBusy(true); setMessage(""); setNotice("");
     try {
@@ -184,7 +184,7 @@ function Editor({item, initial, seed, rule, close, saved}: Props & {rule:CostRul
   const order = [...rule.dimensions, "面价"];
   const name = [record.name,record.code,material||record.material,"元 / "+record.unit].filter(Boolean).join(" · ");
   return <Dialog open={open} onOpenChange={v => { if (!v) dismiss(); }}>
-    <DialogContent title={review ? "核对面价" : "维护面价"} description={name} closeLabel="关闭面价维护"
+    <DialogContent title={review ? "核对面价" : "面价"} description={name} closeLabel="关闭面价维护"
       className="arc-workbench-theme price-modal fp-manager" style={{transformOrigin:anchor}}
       onOpenAutoFocus={e => { e.preventDefault(); saleInput.current?.focus({preventScroll:true}); }}
       onCloseAutoFocus={e => {
@@ -219,7 +219,7 @@ function Editor({item, initial, seed, rule, close, saved}: Props & {rule:CostRul
               const inputs = Array.from(e.currentTarget.querySelectorAll("input:not([readonly])"));
               const index = inputs.indexOf(e.target as HTMLInputElement);
               if (index>=0 && inputs[index+1]) (inputs[index+1] as HTMLInputElement).focus();
-              else if (canReview) setReview(true);
+              else if (canReview&&!e.repeat) void submit();
             }}>
               {rule.dimensions.map(key=><Input key={key} label={key+"（mm）"} value={fields[key]} inputMode="decimal"
                 readOnly={locked} disabled={busy||discard} onChange={e=>{setFields({...fields,[key]:e.currentTarget.value});changed();}}/>)}
@@ -227,10 +227,10 @@ function Editor({item, initial, seed, rule, close, saved}: Props & {rule:CostRul
                 inputMode="decimal" autoComplete="off" disabled={busy||discard}
                 onChange={e=>{setSale(e.currentTarget.value);changed();}}/>
             </div>
-            <p>{prior?.old ? (prior.archive?"档案面价 ":"当前规格面价 ")+amount(prior.old) : "当前规格暂无面价"} · 新面价最多四位小数</p>
+            <p>{prior?.old ? "面价 "+amount(prior.old) : "面价 无"} · 新面价最多四位小数</p>
           </>)}
           {(review || (pasted&&!!result.rows.length)) && <CheckTable result={result} rule={rule}/>}
-          {review && <p>只更新价格库的规格面价。自动报价仍按原规则取价，档案价和历史报价保持原值。</p>}
+          {review && <p>按规格保存，历史报价保持原值。</p>}
           {review && (pasted ? singleChanged : !!sheet.trim()) && <p className="fp-warn">另一录入方式下的输入不会保存。</p>}
           {!review && inputWarning && result.issue && <p className="fp-warn" role="alert">{result.issue}</p>}
           {notice && <p role="status">{notice}</p>}
@@ -250,7 +250,7 @@ function Editor({item, initial, seed, rule, close, saved}: Props & {rule:CostRul
               <Check size={14} aria-hidden="true"/>{busy&&!conflict?"保存中…":"确认保存 "+result.entries.length+" 项"}</Button>
           </> : <>
             <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={dismiss}>{mode==="history"?"关闭":"取消"}</Button>
-            {mode!=="history" && <Button type="button" size="sm" disabled={!canReview} onClick={()=>setReview(true)}>核对面价</Button>}
+            {mode!=="history" && <Button type="button" size="sm" disabled={!canReview} onClick={()=>mode==="single"?void submit():setReview(true)}>{mode==="single"?(busy?"保存中…":"保存"):"核对面价"}</Button>}
           </>}
         </footer>}
       </div>

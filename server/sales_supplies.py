@@ -265,7 +265,7 @@ def foam_rate(db, company, rule):
                          WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')
                          AND json_extract(metadata,'$.name') IN (?,?)""",
                       (company, rule["name"], rule["name"] + " " + rule["code"]))
-    catalog = {key: dict(json.loads(meta), kind=kind, price=price, basis=basis)
+    catalog = {key: dict(json.loads(meta), kind=kind, price=price, basis=price_library.price_changes.unit_basis(kind, price, basis))
                for key, kind, meta, price, basis in rows}
     matches = _match(selector, catalog, rate_only=True)
     if len(matches) != 1 or matches[0]["kind"] != "auxiliary":
@@ -417,7 +417,7 @@ def current_catalog(db, company, *, item=None):
     sql = ("SELECT id,kind,metadata,price,basis,revision FROM price_catalog "
            "WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')")
     rows = db.execute(sql + " AND id=?", (company, item)) if item else db.execute(sql, (company,))
-    return {key: dict(json.loads(meta), id=key, kind=kind, price=price, basis=basis, revision=version)
+    return {key: dict(json.loads(meta), id=key, kind=kind, price=price, basis=price_library.price_changes.unit_basis(kind, price, basis), revision=version)
             for key, kind, meta, price, basis, version in rows}
 
 

@@ -93,6 +93,28 @@ function loadViewer(): Promise<AEViewer> {
   return engine;
 }
 
+// Material records for different finishes can use one immutable mesh.
+export function previewKey(item:PriceRecord) {
+  return JSON.stringify([item.previewAsset || item.meshUrl || item.id, item.version,
+    item.previewKind, trialKind(item), item.fitting?.digest]);
+}
+
+// Keep native orbit controls in charge. Capture on the canvas, even if the
+// pointer leaves the dialog. Wheel events must not scroll the list behind it.
+function containGesture(host:HTMLElement, signal:AbortSignal) {
+  host.addEventListener("pointerdown",event=>{
+    const canvas=event.target;
+    if(!(canvas instanceof HTMLCanvasElement)||event.button>2)return;
+    if(!canvas.hasPointerCapture(event.pointerId))canvas.setPointerCapture(event.pointerId);
+    if(event.cancelable)event.preventDefault();
+  },{signal});
+  host.addEventListener("wheel",event=>{
+    if(event.cancelable)event.preventDefault();
+    event.stopPropagation();
+  },{signal,passive:false});
+  host.addEventListener("dragstart",event=>event.preventDefault(),{signal});
+}
+
 export function ModelViewer({ item, viewportRef, poster, traveling = false, inspect = false, fixedSize }: {
   item: PriceRecord;
   viewportRef?: Ref<HTMLDivElement>;
@@ -104,7 +126,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false, insp
   const [size, setSize] = useState<TrialSize>(trialDefault);
   const plate = inspect && item.meshUrl && trialKind(item) === "plate";
   const caption = inspect && item.meshUrl && previewCaption(item);
-  return <MeshViewport name={item.name} meshUrl={item.meshUrl} record={item} trialSize={fixedSize ?? (plate ? size : undefined)}
+  return <MeshViewport inspect={inspect} name={item.name} meshUrl={item.meshUrl} record={item} trialSize={fixedSize ?? (plate ? size : undefined)}
     emptyLabel={missingPreview(item) || modelStatus[item.modelStatus] || "暂无三维"}
     viewportRef={viewportRef} poster={catalogCover(item, fixedSize ?? (plate ? size : undefined)) ?? poster} traveling={traveling}>
     {!fixedSize&&plate ? <PricePlateControls size={size} apply={setSize}/> : caption && <span className="pc-model-caption">{caption}</span>}
@@ -113,7 +135,8 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false, insp
 
 export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, poster, traveling = false,
   doorsOpen = false, onToggleDoors, inspectDoor, selectedPart, onPartPick, mesh: suppliedMesh,
-  record, trialSize, children }: {
+  record, trialSize, children, inspect = false }: {
+  inspect?: boolean;
   name: string;
   meshUrl: string | null;
   emptyLabel: string;
@@ -136,7 +159,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
   const controls = useRef<CabinetControls>({ doorsOpen, inspectDoor, selectedPart, onPartPick });
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: Boolean(url) });
-  const identity = record && materialMeshKey(record);
+  const identity = inspect && record ? previewKey(record) : record ? materialMeshKey(record) : url;
   const covering = Boolean(poster && (traveling || state.busy || state.error || !url));
 
   useEffect(() => {
@@ -150,18 +173,21 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
     const previous = preview.current;
     preview.current = {record, trialSize};
     const model = live.current;
-    if (model?.original && record && record.id === previous.record?.id && trialSize !== previous.trialSize) {
+    if (model?.original && record && (record.id === previous.record?.id || (inspect && previous.record &&
+      previewKey(record)===previewKey(previous.record))) &&
+      (trialSize?.width!==previous.trialSize?.width || trialSize?.height!==previous.trialSize?.height)) {
       model.mesh = catalogMesh(model.original, record, trialSize);
       model.reset++;
       updateViewer(model, controls.current);
     }
-  }, [record, trialSize]);
+  }, [record, trialSize, inspect]);
 
   useEffect(() => {
     if (!url || !host.current) return;
     const meshUrl = url;
     const element = host.current;
     const request = new AbortController();
+    if(inspect)containGesture(element,request.signal);
     setState({ busy: true });
     async function mount() {
       try {
@@ -187,7 +213,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
       live.current?.viewer.dispose();
       live.current = null;
     };
-  }, [url, retry, suppliedMesh, identity]);
+  }, [inspect, retry, suppliedMesh, identity]);
 
   return <div className="price-model-block">
     {children}

@@ -4,7 +4,7 @@ import { UnitPrice } from "./price-catalog";
 import { specificationLabel } from "./material-specification";
 import { assetUrl, modelStatus, type PriceRecord } from "./price-library-api";
 import type {TrialSize} from "./trial-part-preview";
-import { ModelViewer } from "./price-model-viewer";
+import { ModelViewer, previewKey } from "./price-model-viewer";
 import "./price-library.css";
 
 export function PriceDetailDialog({ open, onOpenChange, model, className, description, ...content }:
@@ -28,7 +28,7 @@ export function PriceModelDetail({ item, cover, viewportRef, traveling, children
   const thumbnail = item.image2x || item.imageUrl;
   const poster = cover || (thumbnail ? assetUrl(thumbnail) : undefined);
   return <div className="price-detail-columns">
-    <ModelViewer key={item.id} item={item} fixedSize={fixedSize} viewportRef={viewportRef} poster={poster} traveling={traveling} inspect />
+    <ModelViewer key={previewKey(item)} item={item} fixedSize={fixedSize} viewportRef={viewportRef} poster={poster} traveling={traveling} inspect />
     <section key={detailKey} className="price-detail-info" aria-label="型号与报价">{children}</section>
   </div>;
 }
