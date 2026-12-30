@@ -3,7 +3,12 @@ import { catalogue, type Showcase } from "./sales-showcase";
 import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
 import type { Specs } from "./selection-api";
 
+export type ExhibitLine={
+  key:string; index:number; label:string; blocked:string; revision:number; fields:Specs;
+  load:()=>Promise<{model:SalesModel;proof:string}>;
+};
 export type SalesSource={
+  collection:ExhibitLine[];
   quote:string; line:string; revision:number; proof:string; actor:string; seller:string; customer:string; fields:Specs;
   studio:()=>Showcase;
 };

@@ -19,9 +19,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 if __package__:
-    from .schema import require, sanitize
+    from .schema import gallery, integers, require, sanitize
 else:
-    from schema import require, sanitize
+    from schema import gallery, integers, require, sanitize
 
 ROOT = Path(__file__).resolve().parent
 STATIC = {"/exhibit/": ("index.html", "text/html"), "/exhibit/hall.css": ("hall.css", "text/css"),
@@ -42,6 +42,11 @@ def initialize(db):
         id TEXT PRIMARY KEY, scope TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
         created INTEGER NOT NULL, until INTEGER NOT NULL, code TEXT NOT NULL, info TEXT NOT NULL,
         asset TEXT, revoked INTEGER, fails INTEGER DEFAULT 0, blocked INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS sections (
+        grant_id TEXT NOT NULL, slot INTEGER NOT NULL, piece INTEGER NOT NULL, asset TEXT NOT NULL,
+        PRIMARY KEY(grant_id,slot,piece));
+      CREATE INDEX IF NOT EXISTS sections_asset ON sections(asset);
+      CREATE TABLE IF NOT EXISTS activity (grant_id TEXT PRIMARY KEY, total TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS grants_scope ON grants(scope,created);
       CREATE INDEX IF NOT EXISTS grants_asset ON grants(asset);
       CREATE INDEX IF NOT EXISTS grants_until ON grants(until);
@@ -50,12 +55,45 @@ def initialize(db):
 
 def clean(db, now):
     db.execute("UPDATE grants SET asset=NULL WHERE asset IS NOT NULL AND until<=?", (now,))
-    db.execute("DELETE FROM assets WHERE NOT EXISTS (SELECT 1 FROM grants WHERE grants.asset=assets.hash)")
+    db.execute("DELETE FROM sections WHERE NOT EXISTS (SELECT 1 FROM grants WHERE id=grant_id AND asset IS NOT NULL)")
+    db.execute("""DELETE FROM assets WHERE NOT EXISTS (SELECT 1 FROM grants WHERE grants.asset=assets.hash)
+                  AND NOT EXISTS (SELECT 1 FROM sections WHERE sections.asset=assets.hash)""")
     db.execute("DELETE FROM grants WHERE COALESCE(revoked,until)<?", (now - 30 * DAY,))
+    db.execute("DELETE FROM activity WHERE NOT EXISTS (SELECT 1 FROM grants WHERE id=grant_id)")
 
 
 def code_hash(secret, ident, pin):
     return hmac.new(secret, (ident + "/" + pin).encode("ascii"), hashlib.sha256).hexdigest() if pin else ""
+
+
+def store(db, raw):
+    asset = hashlib.sha256(raw).hexdigest()
+    if not db.execute("SELECT 1 FROM assets WHERE hash=?", (asset,)).fetchone():
+        db.execute("INSERT INTO assets VALUES(?,?)", (asset, gzip.compress(raw, 3)))
+    return asset
+
+
+def empty_stats(count):
+    return dict(opens=0, last=0, seconds=0, door=0, explode=0, pdf=0, contact=0, views=[0] * count)
+
+
+def account(db, uid, now, count, events, opened):
+    # Only per-grant totals are retained, with no identity, device or event stream.
+    require(type(events) is dict and events.keys() <= {"seconds", "views", "door", "explode", "pdf", "contact"})
+    if not opened and not events:
+        return
+    row = db.execute("SELECT total FROM activity WHERE grant_id=?", (uid,)).fetchone()
+    stats = json.loads(row[0]) if row else empty_stats(count)
+    if opened:
+        stats["opens"] += 1
+        stats["last"] = now
+    for key in ("seconds", "door", "explode", "pdf", "contact"):
+        n = events.get(key, 0)
+        require(type(n) is int and 0 <= n <= 60)
+        stats[key] += n
+    for i, n in enumerate(integers(events.get("views", [0]*count), count, 0, 60)):
+        stats["views"][i] += n
+    db.execute("INSERT OR REPLACE INTO activity VALUES(?,?)", (uid, json.dumps(stats)))
 
 
 def manage(db, data, secret):
@@ -67,10 +105,21 @@ def manage(db, data, secret):
     if action == "create":
         require(data["days"] in (1, 7, 30) and re.fullmatch("[0-9a-f]{64}", data["grant"]))
         require(re.fullmatch("(?:[0-9]{6})?", data["pin"]))
-        model = sanitize(data["model"])
-        stamp = json.dumps({k: model[k] for k in ("size", "door")})
+        pieces = []
+        if "gallery" in data:
+            model, assets = gallery(data["gallery"], data["assets"])
+            require(re.fullmatch("[0-9a-f]{64}", data["edition"]))
+            model["thumbs"] = [s["thumb"] for s in assets]
+            first = model["products"][0]
+            stamp = json.dumps(dict(size=first["size"], door=first["door"],
+                                    count=len(model["products"]), edition=data["edition"]))
+            for slot, sheet in enumerate(assets):
+                for part, value in enumerate([sheet["mesh"], *sheet["views"]]):
+                    pieces.append((slot, part, json.dumps(value, separators=(",", ":"), sort_keys=True).encode()))
+        else:
+            model = sanitize(data["model"])
+            stamp = json.dumps({k: model[k] for k in ("size", "door")})
         binary = json.dumps(model, separators=(",", ":"), sort_keys=True).encode()
-        asset = hashlib.sha256(binary).hexdigest()
         code = code_hash(secret, uid, data["pin"])
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -79,8 +128,9 @@ def manage(db, data, secret):
             count = db.execute("SELECT COUNT(*) FROM grants WHERE scope=? AND asset IS NOT NULL", (scope,)).fetchone()[0]
             if count >= 30:
                 raise Deny(429)
-            if not db.execute("SELECT 1 FROM assets WHERE hash=?", (asset,)).fetchone():
-                db.execute("INSERT INTO assets VALUES(?,?)", (asset, gzip.compress(binary, 6)))
+            asset = store(db, binary)
+            for slot, part, raw in pieces:
+                db.execute("INSERT INTO sections VALUES(?,?,?,?)", (uid, slot, part, store(db, raw)))
             db.execute("""INSERT INTO grants(id,scope,digest,created,until,code,info,asset)
                           VALUES(?,?,?,?,?,?,?,?)""", (uid, scope, data["grant"], now, now + DAY * data["days"],
                                                         code, stamp, asset))
@@ -95,11 +145,16 @@ def manage(db, data, secret):
             clean(db, now)
         else:
             require(action == "list")
-        rows = db.execute("""SELECT id,created,until,code,info,revoked FROM grants WHERE scope=?
+        rows = db.execute("""SELECT id,created,until,code,info,revoked,total FROM grants
+                            LEFT JOIN activity ON grants.id=activity.grant_id WHERE scope=?
                             ORDER BY (asset IS NOT NULL) DESC,created DESC,rowid DESC LIMIT 50""", (scope,))
-        return {"links": [dict(id=uid, created=created, until=end, protected=bool(code),
-                         state="revoked" if revoked else "expired" if end <= now else "live", **json.loads(info))
-                          for uid, created, end, code, info, revoked in rows]}
+        links = []
+        for uid, created, end, code, info, revoked, total in rows:
+            stamp = json.loads(info)
+            links.append(dict(id=uid, created=created, until=end, protected=bool(code),
+                              stats=json.loads(total) if total else empty_stats(stamp.get("count", 1)),
+                              state="revoked" if revoked else "expired" if end <= now else "live", **stamp))
+        return {"links": links}
 
 
 def read(db, data, secret):
@@ -109,12 +164,12 @@ def read(db, data, secret):
     now = int(time.time())
     with db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("""SELECT id,asset,until,code,fails,blocked FROM grants
+        row = db.execute("""SELECT id,asset,until,code,fails,blocked,info FROM grants
                             WHERE digest=? AND revoked IS NULL AND until>? AND asset IS NOT NULL""",
                          (digest, now)).fetchone()
         if not row:
             raise Deny(404)
-        uid, asset, end, code, fails, blocked = row
+        uid, asset, end, code, fails, blocked, info = row
         if blocked > now:
             raise Deny(429)
         if code and not hmac.compare_digest(code_hash(secret, uid, pin), code):
@@ -125,10 +180,21 @@ def read(db, data, secret):
             raise Deny(401)
         if fails or blocked:
             db.execute("UPDATE grants SET fails=0,blocked=0 WHERE id=?", (uid,))
+        piece = data.get("piece")
+        stamp = json.loads(info)
+        if piece is not None:
+            require(check)
+            slot, part = integers(piece, 2, 0, 9)
+            require(part <= 4)
+            blob = db.execute("""SELECT content FROM assets JOIN sections ON assets.hash=sections.asset
+                                 WHERE grant_id=? AND slot=? AND piece=?""", (uid, slot, part)).fetchone()
+            require(blob)
+            return gzip.decompress(blob[0])
+        account(db, uid, now, stamp.get("count", 1), data.get("events", {}), not check)
         blob = None if check else db.execute("SELECT content FROM assets WHERE hash=?", (asset,)).fetchone()[0]
     raw = b'{"ttl":' + str(end-now).encode("ascii")
     if blob:
-        raw += b',"model":' + gzip.decompress(blob)
+        raw += (b',"gallery":' if "edition" in stamp else b',"model":') + gzip.decompress(blob)
     return raw + b'}'
 
 
@@ -148,7 +214,7 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow, noarchive")
         self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; "
-                         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; frame-ancestors 'none'; "
                          "base-uri 'none'; form-action 'none'")
         if len(data)>1024 and "gzip" in self.headers.get("Accept-Encoding", ""):
             data = gzip.compress(data, 3)
@@ -194,12 +260,12 @@ class Viewer(BaseHTTPRequestHandler):
             if self.headers.get("Origin") != self.server.origin or self.headers.get_content_type() != "application/json":
                 raise Deny(403)
         length = int(self.headers.get("Content-Length", "0"))
-        require(0 < length <= (5000000 if admin else 256))
+        require(0 < length <= (25000000 if admin else 1024))
         payload = self.rfile.read(length)
         if admin:
             with gzip.GzipFile(fileobj=io.BytesIO(payload)) as stream:
-                payload = stream.read(12000001)
-                require(len(payload)<=12000000)
+                payload = stream.read(48000001)
+                require(len(payload)<=48000000)
         data = json.loads(payload)
         require(type(data) is dict)
         with closing(sqlite3.connect(self.server.store)) as db:

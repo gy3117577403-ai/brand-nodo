@@ -14,7 +14,7 @@ import secrets
 import ssl
 import urllib.parse
 
-from ae_showroom.schema import sanitize
+from ae_showroom.schema import gallery, sanitize
 
 class ShareProblem(Exception):
     pass
@@ -55,8 +55,11 @@ def settings(db_path):
 
 
 def send(host, secret, local, message):
-    body = gzip.compress(json.dumps(message, separators=(",", ":"), allow_nan=False).encode(), 3)
-    if len(body) > 5_000_000:
+    raw = json.dumps(message, separators=(",", ":"), allow_nan=False).encode()
+    if len(raw) > 48_000_000:
+        raise ShareProblem("展厅资料过大，请分组分享。")
+    body = gzip.compress(raw, 3)
+    if len(body) > 25_000_000:
         raise ShareProblem("模型超出移动端展示范围，请使用视频分享。")
     conn = (http.client.HTTPConnection("127.0.0.1", host.port, timeout=12) if local else
             http.client.HTTPSConnection(host.hostname, host.port, timeout=18, context=ssl.create_default_context()))
@@ -86,14 +89,14 @@ def frame():
     page = (root / "index.html").read_text("utf-8")
     css = (root / "hall.css").read_text("utf-8")
     js = (root / "viewer.js").read_text("utf-8").replace("</script", "<\\/script")
-    csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+    csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; form-action 'none'; base-uri 'none'"
     page = page.replace('<link rel="stylesheet" href="/exhibit/hall.css">',
                         f'<meta http-equiv="Content-Security-Policy" content="{csp}"><style>{css}</style>')
     return page.replace('<script defer src="/exhibit/viewer.js"></script>', '').replace(
         '</body>', f'<script>{js}</script></body>')
 
 
-def manage(db_path, actor, qid, lid, data, revision):
+def manage(db_path, actor, qid, lid, data, revision, lookup=None):
     action = data.get("action")
     if action == "preview":
         return {"html": frame()}
@@ -107,25 +110,60 @@ def manage(db_path, actor, qid, lid, data, revision):
         return hmac.new(bytes.fromhex(secret), json.dumps([namespace, *values]).encode(), hashlib.sha256).hexdigest()
     scope = digest("scope", actor, qid, lid)
     msg = {"action": action, "scope": scope}
-    if action == "create":
+    # A package has an opaque edition for comparison, never a quote or line ID at the relay.
+    checks = data.get("checks")
+    edition = None
+    if isinstance(checks, list) and 1 <= len(checks) <= 10 and lookup:
+        verified, seen = [], set()
+        for row in checks:
+            if type(row) is not dict:
+                break
+            line, rev = row.get("line"), row.get("revision")
+            sig, ticket = row.get("signature"), row.get("proof")
+            if (type(line) is not str or len(line) > 80 or line in seen or type(rev) is not int
+                    or type(sig) is not str or not 1 <= len(sig) <= 256 or type(ticket) is not str
+                    or not ticket.isascii() or lookup(line) != rev
+                    or not hmac.compare_digest(proof(actor, qid, line, rev, sig), ticket)):
+                break
+            seen.add(line)
+            verified.append((line, rev, sig))
+        if len(verified) == len(checks):
+            edition = digest("edition", scope, verified)
+    multi = "gallery" in data or "assets" in data
+    if action == "create" and multi:
+        if not edition or data.get("approved") is not True:
+            raise ShareProblem("选型已变化或尚未确认展示范围，请刷新预览后核对。")
+        try:
+            info, assets = gallery(data["gallery"], data["assets"], clean=True)
+            if len(info["products"]) != len(checks):
+                raise ValueError()
+            for entry, check in zip(info["products"], checks):
+                if any(row["slot"] == entry["slot"] and proof_row["signature"] != check["signature"]
+                       for row, proof_row in zip(info["products"], checks)):
+                    raise ValueError()
+            msg.update(gallery=info, assets=assets, edition=edition)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise ShareProblem("请核对产品、展示图片和名片，移除价格或内部编号。") from exc
+    if action == "create" and not multi:
         if data.get("revision") != revision:
             raise ShareProblem("产品已更新，请刷新预览后再分享。")
         signature, ticket = data.get("signature"), data.get("proof")
         if (not isinstance(signature, str) or not isinstance(ticket, str) or not ticket.isascii()
                 or not hmac.compare_digest(proof(actor, qid, lid, revision, signature), ticket)):
             raise ShareProblem("预览凭据已更新，请刷新页面后重新分享。")
+        try:
+            msg["model"] = sanitize(data.get("model"))
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            raise ShareProblem("展示数据格式有误，请重新打开三维预览。") from exc
+    if action == "create":
         if type(data.get("days")) is not int or data["days"] not in (1, 7, 30):
             raise ShareProblem("请选择分享期限。")
         pin = data.get("pin", "")
         if not isinstance(pin, str) or (pin and not re.fullmatch("[0-9]{6}", pin)):
             raise ShareProblem("请填写 6 位数字访问码。")
-        try:
-            model = sanitize(data.get("model"))
-        except (ValueError, TypeError, KeyError, OverflowError) as exc:
-            raise ShareProblem("展示数据格式有误，请重新打开三维预览。") from exc
         uid = secrets.token_hex(16)
         grant = digest("view", scope, uid)[:48]
-        msg.update(id=uid, days=data["days"], model=model, pin=pin,
+        msg.update(id=uid, days=data["days"], pin=pin,
                    grant=hashlib.sha256(grant.encode("ascii")).hexdigest())
     elif action in ("revoke", "extend"):
         if not isinstance(data.get("id"), str) or not re.fullmatch("[a-f0-9]{32}", data["id"]):
@@ -142,5 +180,8 @@ def manage(db_path, actor, qid, lid, data, revision):
             raise ShareProblem("无法核对分享记录。")
         url = origin + "/exhibit/#" + digest("view", scope, r["id"])[:48]
         links.append({**{k: r[k] for k in ("id", "created", "until", "protected", "state", "size", "door")},
+                      "count": r.get("count", 1),
+                      "same": r["edition"] == edition if r.get("edition") and edition else None,
+                      "stats": r.get("stats", {"opens": 0, "views": []}),
                       "url": url if r["state"] == "live" else ""})
     return {"network": "office" if local else "public", "links": links, "selected": msg.get("id")}

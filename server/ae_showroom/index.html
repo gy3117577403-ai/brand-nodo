@@ -24,12 +24,23 @@
   </section>
   <section id="hall" hidden>
     <canvas id="stage" aria-label="三维柜体，单指旋转，双指缩放与移动，轻点部件查看局部"></canvas>
-    <header><div><small>AE &nbsp; / &nbsp; 系列机柜</small><h1 id="title"></h1><p id="outline"></p></div>
-      <div id="top"><button id="full" aria-label="全屏展示"></button><button id="reset" aria-label="还原视角"></button></div>
+    <div id="posterview" hidden><img alt="柜体展示图" id="poster"></div>
+    <header><div class="brand">
+        <div class="kicker"><img alt="" id="logo" hidden><small id="project">AE &nbsp; / &nbsp; 系列机柜</small><b id="order"></b></div>
+        <h1 id="title"></h1><p id="outline"></p>
+      </div>
+      <div id="top"><button id="help" hidden aria-label="操作导览">?</button><button id="full" aria-label="全屏展示"></button><button id="reset" aria-label="还原视角"></button></div>
     </header>
     <div id="labels" aria-hidden="true"></div>
     <div id="hint" role="status">单指旋转　双指缩放　轻点部件看细节</div>
+    <div id="mark" hidden></div>
+    <div id="guide" hidden>
+      <span aria-hidden="true"></span><b id="tip"></b><button id="next">下一步</button><button id="dismiss" aria-label="跳过导览">×</button>
+    </div>
     <div id="dock">
+      <div id="strip" hidden aria-label="滑动切换柜体"></div>
+      <div id="lite" hidden><div id="liteviews"></div><button id="restore">加载三维</button></div>
+      <div id="controls">
       <div id="secondary">
         <button id="play" aria-pressed="false"></button>
         <span id="chapter"></span>
@@ -43,8 +54,17 @@
         <button id="glass" aria-pressed="false"></button>
         <button id="size" aria-pressed="false"></button>
       </nav>
+      </div>
+      <div id="tools" hidden>
+        <button id="features">配置</button><button id="compare">对比</button>
+        <button id="sheets">方案资料</button><button id="reach">联系销售</button>
+      </div>
       <p id="foot">选型示意 · 以双方确认图纸为准</p>
     </div>
+    <dialog id="sheet" aria-labelledby="caption">
+      <div class="tray"><h2 id="caption"></h2><button id="shut" aria-label="关闭">×</button></div>
+      <div id="content"></div>
+    </dialog>
   </section>
 </main>
 </body></html>

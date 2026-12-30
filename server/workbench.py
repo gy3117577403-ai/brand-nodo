@@ -2848,7 +2848,11 @@ def manage_sales_exhibit(db, db_path, qid, lid, data):
     item = db.execute("SELECT revision FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()
     need(item, "产品已移除，请刷新。", 404)
     try:
-        return exhibit_office.manage(db_path, actor.id, qid, lid, data, item["revision"])
+        def revision(line_id):
+            row = db.execute("SELECT revision FROM lines WHERE quote_id=? AND id=?", (qid, line_id)).fetchone()
+            return row["revision"] if row else None
+
+        return exhibit_office.manage(db_path, actor.id, qid, lid, data, item["revision"], revision)
     except exhibit_office.ShareProblem as exc:
         need(False, str(exc), 409)
 

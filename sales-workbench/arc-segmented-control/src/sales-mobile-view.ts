@@ -1,5 +1,7 @@
 // Standalone entry point. No workspace imports, account, document or price requests.
 import * as T from "three";
+import {galleryPhone} from "./sales-gallery-phone";
+import type {ExhibitAsset} from "./sales-gallery";
 import type {MobileMesh} from "./sales-mobile-mesh";
 
 const by=(id:string)=>document.getElementById(id)!;
@@ -9,7 +11,12 @@ const pin=by("pin") as HTMLInputElement,slider=by("amount") as HTMLInputElement;
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const key=location.hash.slice(1);
 const clamp=T.MathUtils.clamp;
-const names=["箱体","左门板","右门板","安装板","内门","顶部组件","底座"];
+let gl:T.WebGLRenderer|undefined;
+const surfaces=new Map<MobileMesh["parts"][number],{flat:T.BufferGeometry;wire?:T.EdgesGeometry}>();
+function releaseScene(){
+  for(const {flat,wire} of surfaces.values()){flat.dispose();wire?.dispose();}
+  surfaces.clear();gl?.dispose();gl=undefined;
+}
 const icons:Record<string,string>={
   full:"M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15",
   reset:"M3 11a9 9 0 1 1 2 7 M3 4v7h7",
@@ -27,14 +34,16 @@ function icon(id:string,text="",path=id){
 }
 function press(id:string,on:boolean){btn(id).setAttribute("aria-pressed",String(on));}
 const axis=new T.Vector3(0,0,1);
-function show(data:MobileMesh){
+function show(data:MobileMesh,spots:number[][]=[],select?:(id:number)=>void){
+  const names=["箱体","左门板","右门板","安装板","内门","顶部组件","底座"];
   const [w,h,d]=data.size;
   const {door}=data, pair=door===2;
   if(!pair)names[door+1]="柜门";
   by("title").textContent=pair?"AE-202 · 双开门":door?"AE-101 · 右单门":"AE-101 · 左单门";
   by("outline").textContent=w+" × "+h+" × "+d+" mm";
   if(data.partial)by("foot").textContent="部分附件未展示 · 以确认图纸为准";
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:"low-power"});
+  if(gl?.getContext().isContextLost())releaseScene();
+  const renderer=gl??=new T.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:"low-power"});
   renderer.setClearColor(0,0);renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.1,100000);
   camera.up.copy(axis);
@@ -47,18 +56,24 @@ function show(data:MobileMesh){
   const parts:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[]=[];
   const edges:T.LineSegments<T.EdgesGeometry,T.LineBasicMaterial>[]=[];
   const paint=[0xb8cbd5,0x75919e,0x304451,0xb99560];
-  for(const [id,tone,positions,indices] of data.parts){
-    const geo=new T.BufferGeometry();
-    geo.setAttribute("position",new T.Float32BufferAttribute(positions,3));geo.setIndex(indices);
-    const flat=geo.toNonIndexed();geo.dispose();
-    flat.computeVertexNormals();flat.computeBoundingBox();
+  for(const chunk of data.parts){
+    const [id,tone,positions,indices]=chunk;
+    if(!surfaces.has(chunk)){
+      const geo=new T.BufferGeometry();
+      geo.setAttribute("position",new T.Float32BufferAttribute(positions,3));geo.setIndex(indices);
+      const flat=geo.toNonIndexed();geo.dispose();
+      flat.computeVertexNormals();flat.computeBoundingBox();
+      const wire=indices.length<180000&&tone!==2?new T.EdgesGeometry(flat,38):undefined;
+      surfaces.set(chunk,{flat,wire});
+    }
+    const {flat,wire}=surfaces.get(chunk)!;
     const material=new T.MeshStandardMaterial({color:paint[tone],metalness:tone===3?.31:.14,
       roughness:tone===2?.63:.42,side:T.DoubleSide,flatShading:true});
     const mesh=new T.Mesh(flat,material);
     mesh.userData.layer=id;mesh.userData.tone=tone;parts.push(mesh);
     groups[id].add(mesh);
-    if(indices.length<180000 && tone!==2){
-      const outline=new T.LineSegments(new T.EdgesGeometry(flat,38),new T.LineBasicMaterial({
+    if(wire){
+      const outline=new T.LineSegments(wire,new T.LineBasicMaterial({
         color:0x324f5e,transparent:true,opacity:.33,depthWrite:false}));
       outline.userData.layer=id;edges.push(outline);groups[id].add(outline);
     }
@@ -134,14 +149,15 @@ function show(data:MobileMesh){
   function stop(){
     playing=false;step=-1;by("chapter").textContent="";manual=true;note();
   }
+  let targetSpot:number[]|undefined;
   function overview(){
-    focus=-1;goal.zoom=1;goal.panX=goal.panY=0;
+    targetSpot=undefined;focus=-1;goal.zoom=1;goal.panX=goal.panY=0;
   }
   function reset(){
     stop();overview();Object.assign(goal,initial);details.hidden=true;slider.value="83";update();
   }
-  function inspect(i:number){
-    stop();overview();goal.dim=0;
+  function inspect(i:number,spot?:number[]){
+    stop();overview();goal.dim=0;targetSpot=spot;
     if(i>=0){
       focus=i;goal.glass=0;goal.spread=0;
       goal.open=Number(i===3||i===4);
@@ -224,6 +240,10 @@ function show(data:MobileMesh){
         .addScaledVector(vec(dx,dy,dz),now.spread);
       g.updateMatrix();
       tmp.copy(boxes[i]).applyMatrix4(g.matrix).applyMatrix4(basis);
+      if(targetSpot&&i===focus&&[0,1,5,7,9].includes(targetSpot[0])){
+        const center=vec(targetSpot[2],targetSpot[3],targetSpot[4]).applyMatrix4(g.matrix).applyMatrix4(basis);
+        tmp.setFromCenterAndSize(center,vec(1,1,1).multiplyScalar(Math.max(160,Math.max(h,w)*.33)));
+      }
       if(focus<0||focus===i)viewBox.union(tmp);
     }
     for(const p of [...parts,...edges]){
@@ -231,7 +251,7 @@ function show(data:MobileMesh){
       const fade=focus>=0&&focus!==id?.94:id<=2?now.glass*.79:0;
       const alpha=p instanceof T.Mesh?1:.34;
       const see=fade>0||alpha<1;
-      if(p.material.transparent!==see){
+      if(p.material.transparent!==see||p.material.depthWrite===see){
         p.material.transparent=see;p.material.depthWrite=!see;p.material.needsUpdate=true;
       }
       p.material.opacity=alpha*(1-fade);
@@ -298,88 +318,173 @@ function show(data:MobileMesh){
     if(!fingers.delete(e.pointerId)||moved||performance.now()-down>450)return;
     ray.setFromCamera(new T.Vector2(2*e.clientX/width-1,1-2*e.clientY/height),camera);
     const hit=ray.intersectObjects(parts,false).find(r=>(r.object as typeof parts[number]).material.opacity>.35);
-    if(hit){const n=hit.object.userData.layer;details.hidden=false;inspect(focus===n?-1:n);}
+    if(hit){
+      const n=hit.object.userData.layer;
+      if(select&&!targetSpot){
+        const nearby=spots.find(([id,layer,u,v,w])=>{
+          if(n!==layer||id>2)return false;
+          const q=vec(u,v,w).applyMatrix4(groups[layer].matrixWorld).project(camera);
+          return Math.hypot((q.x+1)*width/2-e.clientX,(1-q.y)*height/2-e.clientY)<23;
+        });
+        if(nearby){select(nearby[0]);return;}
+      }
+      details.hidden=false;inspect(focus===n?-1:n);
+    }
     else if(focus!==-1)reset();
   };
   canvas.onwheel=e=>{e.preventDefault();stop();goal.zoom=clamp(goal.zoom*Math.exp(-e.deltaY*.001),.63,5);update();};
   const resume=()=>{if(document.hidden){stop();cancelAnimationFrame(raf);raf=0;}else update();};
   document.addEventListener("visibilitychange",resume);
-  note("单指旋转　双指缩放　轻点部件看细节");update();
-  return ()=>{
+  if(by("tools").hidden)note("单指旋转　双指缩放　轻点部件看细节");
+  update();
+  function pause(){
+    stop();update();
+  }
+  // Use this scene's geometry and camera fitting for a recorded move. Keep
+  // labels, gestures and the customer's last orbit out of the recording.
+  const movieCamera=camera.clone();
+  const smooth=(x:number)=>T.MathUtils.smoothstep(x,0,1);
+  function draw(ctx:CanvasRenderingContext2D,t:number){
+    const opening=smooth((t-.82)/.62)*(1-smooth((t-1.68)/.51));
+    const distance=smooth((t-2.08)/.6);
+    const yaw=home*(1-.91*opening)+.32*Math.sin(2.35*t),elev=.26-.14*opening;
+    const look=vec(Math.sin(yaw)*Math.cos(elev),-Math.cos(yaw)*Math.cos(elev),Math.sin(elev));
+    const east=vec(0,0,0).crossVectors(axis,look).normalize();
+    const north=vec(0,0,0).crossVectors(look,east);
+    const matrix=new T.Matrix4().makeBasis(east,north,look).transpose(),box=new T.Box3();
+    for(const i of used){
+      const [u,v,turn,dx,dy,dz]=data.motion[i],g=groups[i],rotation=T.MathUtils.degToRad(turn)*opening;
+      g.rotation.z=rotation;
+      g.position.set(u,v,0).applyAxisAngle(axis,rotation).negate().add(vec(u,v,0)).addScaledVector(vec(dx,dy,dz),distance);
+      g.updateMatrix();box.union(tmp.copy(boxes[i]).applyMatrix4(g.matrix).applyMatrix4(matrix));
+    }
+    const mid=box.getCenter(vec(0,0,0)),extent=box.getSize(vec(0,0,0));
+    const target=east.multiplyScalar(mid.x).addScaledVector(north,mid.y).addScaledVector(look,mid.z);
+    const half=Math.max(extent.x*.75,extent.y)*.62;
+    movieCamera.position.copy(target).addScaledVector(look,Math.max(3200,radius*6));
+    movieCamera.lookAt(target);
+    Object.assign(movieCamera,{left:-half*4/3,right:half*4/3,top:half,bottom:-half});
+    movieCamera.updateProjectionMatrix();
+    dims.visible=false;shadow.material.opacity=.78*(1-distance);
+    for(const p of parts){p.material.opacity=1;p.material.depthWrite=true;}
+    for(const p of edges)p.material.opacity=.34;
+    renderer.render(scene,movieCamera);
+    ctx.drawImage(canvas,0,0,ctx.canvas.width,ctx.canvas.height);
+    request();
+  }
+  return {draw,inspect,pause,dispose:()=>{
     alive=false;watches.disconnect();window.removeEventListener("resize",resize);cancelAnimationFrame(raf);clearTimeout(timeout);
     document.removeEventListener("visibilitychange",resume);
-    scene.traverse(node=>{if(node instanceof T.Mesh||node instanceof T.Line){node.geometry.dispose();node.material.dispose();}});
-    tex.dispose();renderer.dispose();renderer.forceContextLoss();
+    scene.traverse(node=>{if(node instanceof T.Mesh||node instanceof T.Line){
+      if(node.userData.layer==null)node.geometry.dispose();node.material.dispose();
+    }});
+    tex.dispose();
+    for(const id of ["full","reset","focus","door","glass","size","explode","play"])btn(id).onclick=null;
+    slider.oninput=slider.onchange=null;
     canvas.onpointerdown=canvas.onpointerup=canvas.onpointermove=canvas.onpointercancel=canvas.onlostpointercapture=canvas.onwheel=null;
     by("labels").replaceChildren();details.replaceChildren();
-  };
+  }};
 }
 
-let dispose:(()=>void)|undefined, checking=false,expires=0;
+type MobileGallery=ReturnType<typeof galleryPhone>;
+let phone:MobileGallery|undefined,dispose:(()=>void)|undefined,checking=false,expires=0;
+let expiry=0,renewal=0,networkEpoch=0;
+function shutdown(){
+  networkEpoch++;
+  dispose?.();dispose=undefined;phone=undefined;
+  releaseScene();
+  clearTimeout(expiry);clearTimeout(renewal);
+}
 function unavailable(text:string,renew=false,password=false){
   by("hall").hidden=true;by("welcome").hidden=false;by("notice").textContent=text;
   by("access").hidden=!password;by("retry").hidden=!renew;
-  if(dispose){dispose();dispose=undefined;}
-  clearTimeout(expiry);clearTimeout(renewal);
+  shutdown();
 }
-let expiry=0,renewal=0;
-async function openView(){
-  if(checking)return;
-  if(!/^[a-f0-9]{48}$/.test(key))return unavailable("请从销售发来的完整链接或二维码进入。");
-  const check=!!dispose;
-  checking=true;
+async function post(options:Record<string,unknown>,keepalive=false){
   const controller=new AbortController(),timer=window.setTimeout(()=>controller.abort(),18000);
   try{
     const response=await fetch("/exhibit/open",{method:"POST",cache:"no-store",credentials:"omit",
-      referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({key,pin:pin.value,check}),signal:controller.signal});
-    if(response.status===401)return unavailable(pin.value?"访问码有误，请重新输入。":"请输入销售提供的访问码。",false,true);
-    if(response.status===429)return unavailable("操作频繁，请稍后再试。",true);
-    if(response.status===404||response.status===410)return unavailable("链接已过期或被撤销，请联系销售获取最新方案。");
-    if(!response.ok)throw new Error();
-    const reply=await response.json();
-    if(check&&!dispose)return;
+      referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json"},keepalive,
+      body:JSON.stringify({key,pin:pin.value,...options}),signal:controller.signal});
+    return {status:response.status,reply:response.ok?await response.json():undefined};
+  }finally{clearTimeout(timer);}
+}
+async function openView(){
+  if(checking)return;
+  if(!/^[a-f0-9]{48}$/.test(key))return unavailable("请从销售发来的完整链接或二维码进入。");
+  const check=!!dispose,id=networkEpoch;
+  checking=true;
+  try{
+    const {status,reply}=await post({check});
+    if(id!==networkEpoch)return;
+    if(status===401)return unavailable(pin.value?"访问码有误，请重新输入。":"请输入销售提供的访问码。",false,true);
+    if(status===429)return unavailable("操作频繁，请稍后再试。",true);
+    if(status===404||status===410)return unavailable("链接已过期或被撤销，请联系销售获取最新方案。");
+    if(!reply)throw new Error();
     const left=Number(reply.ttl);
     if(!(left>0&&left<=2592000))return unavailable("展示已到期，请联系销售。");
     expires=Date.now()+left*1000;
     if(!check){
       by("welcome").hidden=true;by("hall").hidden=false;
-      try{dispose=show(reply.model);}
-      catch{return unavailable("当前设备无法显示三维，请尝试用系统浏览器打开，或向销售索取视频。");}
+      if(reply.gallery){
+        phone=galleryPhone(reply.gallery,async(slot,piece)=>{
+          const r=await post({check:true,piece:[slot,piece]});
+          if(id!==networkEpoch)throw Error();
+          if([404,410,401].includes(r.status))unavailable("链接已失效，请联系销售获取最新方案。");
+          if(!r.reply||id!==networkEpoch)throw Error();
+          return r.reply;
+        },show,events=>{if(id===networkEpoch)void post({check:true,events},true).catch(()=>{});});
+        dispose=phone.dispose;
+      }else{
+        try{dispose=show(reply.model).dispose;}
+        catch{return unavailable("当前设备无法显示三维，请尝试用系统浏览器打开，或向销售索取视频。");}
+      }
     }
     clearTimeout(expiry);clearTimeout(renewal);
     const end=()=>{if(Date.now()>=expires)unavailable("展示已到期，请联系销售。");};
     if(left<=86400)expiry=window.setTimeout(end,left*1000+5);
     renewal=window.setTimeout(()=>void openView(),30000);
-  }catch{unavailable("连接中断，请检查网络后重新连接。",true);}
+  }catch{if(id===networkEpoch)unavailable("连接中断，请检查网络后重新连接。",true);}
   finally{
-    clearTimeout(timer);checking=false;
+    checking=false;
     if(dispose&&!document.hidden&&by("hall").hidden){
       by("hall").hidden=false;window.dispatchEvent(new Event("resize"));
     }
   }
 }
 if(window.parent!==window&&!key){
+  let assets:ExhibitAsset[]=[];
   window.addEventListener("message",event=>{
-    if(event.source!==window.parent||event.data?.type!=="nodo-appearance"||dispose)return;
-    by("welcome").hidden=true;by("hall").hidden=false;
-    btn("full").hidden=true;
-    try{dispose=show(event.data.model);}
-    catch{unavailable("当前设备无法显示三维，请改用视频或方案书。");}
+    if(event.source!==window.parent)return;
+    const packet=event.data;
+    if(packet?.type!=="nodo-gallery"&&packet?.type!=="nodo-appearance")return;
+    by("welcome").hidden=true;by("hall").hidden=false;btn("full").hidden=true;
+    try{
+      if(packet.type==="nodo-appearance"){
+        if(!dispose)dispose=show(packet.model).dispose;
+        return;
+      }
+      if(packet.assets)assets=packet.assets;
+      const meta={...packet.gallery,thumbs:assets.map(s=>s.thumb)};
+      if(phone&&!packet.assets){phone.revise(meta);return;}
+      if(dispose){dispose();releaseScene();}
+      phone=galleryPhone(meta,async(slot,n)=>n===0?assets[slot].mesh:assets[slot].views[n-1],show);
+      dispose=phone.dispose;
+    }catch{unavailable("请重新打开手机展厅。");}
   });
-  window.addEventListener("pagehide",()=>dispose?.(),{once:true});
+  window.addEventListener("pagehide",shutdown,{once:true});
 }else{
-by("access").onsubmit=e=>{e.preventDefault();void openView();};
-btn("retry").onclick=()=>location.reload();
-window.addEventListener("hashchange",()=>location.reload());
-document.addEventListener("visibilitychange",()=>{
-  if(!dispose)return;
-  by("hall").hidden=true;
-  if(!document.hidden){
-    if(Date.now()>=expires)unavailable("展示已到期，请联系销售。");
-    else void openView();
-  }
-});
-window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
-void openView();
+  by("access").onsubmit=e=>{e.preventDefault();void openView();};
+  btn("retry").onclick=()=>location.reload();
+  window.addEventListener("hashchange",()=>location.reload());
+  document.addEventListener("visibilitychange",()=>{
+    if(!dispose)return;
+    by("hall").hidden=true;
+    if(!document.hidden){
+      if(Date.now()>=expires)unavailable("展示已到期，请联系销售。");
+      else void openView();
+    }
+  });
+  window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
+  void openView();
 }

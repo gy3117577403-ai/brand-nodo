@@ -16,7 +16,7 @@ import { SalesShare, ExportStatus } from "./sales-output";
 
 type Layout = "inline" | "compare" | "show";
 type Props = {
-  quote: string; customer:string; seller:string; actor:string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
+  quote: string; lines:SelectionLine[]; customer:string; seller:string; actor:string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
   drawing: boolean; configure: () => void; children: ReactNode;
 };
 const sizes = (f: Specs) => [f.width, f.height, f.depth].join(" × ") + " mm";
@@ -112,7 +112,7 @@ function useController(props: Props, pool: ScenePool) {
     set(old => ({...old, spin:false, still:false, detail:undefined,...next}));
   }
   const configure = () => { setLayout("inline"); props.configure(); };
-  return { quote, proof:pool.shareProof(key), customer:props.customer, seller:props.seller, actor:props.actor, line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
+  return { quote, lines:props.lines, pool, proof:pool.shareProof(key), customer:props.customer, seller:props.seller, actor:props.actor, line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
     options, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
     sharing, openShare, closeShare:()=>share(undefined), retry: () => retry(n => n + 1) };
 }
@@ -365,7 +365,7 @@ function Divider({ ratio, resize }: { ratio: number; resize: (v: number) => void
 }
 
 export function SalesCanvas({ children }: {children: ReactNode}) {
-  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller, proof } = usePreview();
+  const { model, active, show, setLayout, layout, configure, fields, line, viewer, sharing, closeShare, quote, actor, customer, seller, proof, lines, pool } = usePreview();
   const [host] = useState(() => document.createElement("div"));
   const pane = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -431,7 +431,20 @@ export function SalesCanvas({ children }: {children: ReactNode}) {
             </div>
             <ModelTools/>
             {sharing && sharing===viewer && <SalesShare model={model!} capture={viewer.capture} close={closeShare}
-              source={{quote,line:line.key,revision:line.revision,proof,actor,customer,seller,fields,studio:viewer.showcase}}/>}
+              source={{quote,line:line.key,revision:line.revision,proof,actor,customer,seller,fields,studio:viewer.showcase,
+                collection:lines.map((row,index)=>{
+                  const current=row.key===line.key;
+                  const f=current?fields:row.fields;
+                  const prompt=current?null:guidance(f);
+                  return {key:row.key,index,label:row.name,revision:row.revision,fields:f,
+                    blocked:prompt?prompt[0]:"",
+                    async load(){
+                      if(current)return {model:model!,proof};
+                      const key=JSON.stringify([quote,geometryKey(row,f),0]);
+                      const other=await pool.load(key,quote,row.key,row.revision);
+                      return {model:other,proof:pool.shareProof(key)};
+                    }};
+                })}}/>}
             {presenting && <p className="sp-caption">{model!.missing.length ? "部分附件未展示 · 以确认图纸为准" : "效果示意 · 以确认图纸为准"}</p>}
             {!wide && <button className="sp-back" onClick={configure}><ChevronLeft/>返回选型</button>}
           </>}

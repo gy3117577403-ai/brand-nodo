@@ -2622,7 +2622,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           </div>
         )}
       </div>
-      <SalesPreview quote={id} customer={doc.customer} seller={doc.owner} actor={login?.id || ""} line={line} fields={f} active={activeTab === "preview"} enabled={!checkingData}
+      <SalesPreview quote={id} lines={doc.lines} customer={doc.customer} seller={doc.owner} actor={login?.id || ""} line={line} fields={f} active={activeTab === "preview"} enabled={!checkingData}
         draft={!!(buffer || migrated.has(line.key)) && !locked && !doc.hasOfficialVersion && !line.receipt}
         drawing={!!(line.files.length || stagedDrawings.length)}
         configure={() => { openWorkspaceTab("configuration"); if (compact) setSide("spec"); }}>
