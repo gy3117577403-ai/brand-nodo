@@ -50,7 +50,7 @@ function PhoneView({source,bundle}:{source:SalesSource;bundle:Packed}){
   },[mounted,has,bundle]);
   return <div className="sx-stage"><div className="sx-phone">
     {error?<span role="alert">{error}<button onClick={()=>{say("");show("");retry(n=>n+1);}}>重新载入</button></span>:html&&has?
-      <iframe sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" title="手机三维展厅预览" srcDoc={html}
+      <iframe ref={host} sandbox="allow-scripts allow-downloads" referrerPolicy="no-referrer" title="手机三维展厅预览" srcDoc={html}
         onLoad={()=>{prior.current=[];mark(n=>n+1);}}/>:
       <span role="status">{has?"正在准备手机画面…":"选择产品后在这里查看方案"}</span>}
   </div></div>;
