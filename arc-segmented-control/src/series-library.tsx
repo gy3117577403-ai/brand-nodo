@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
 import { ArrowLeft, BookOpen, Check, ChevronRight, CircleAlert, Ellipsis, GripVertical, Plus, RotateCw, Star } from "lucide-react";
 import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import { Select } from "./arc/select/select";
 import { doorNames, maintain, preference, useSeriesBook, type Book, type Change, type Family } from "./series-data";
 import { editData, SeriesDetail, SeriesEditor, type Order } from "./series-editor";
+import { motion, useReducedMotion } from "motion/react";
+import { LayoutMenu, useSeriesLayout } from "./series-layout";
 import { SeriesCover } from "./series-cover";
 import "./series-library.css";
 
@@ -17,6 +19,12 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:"操作未完成，请
 
 function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book;source:Source;guard:ExitGuard;picker?:Picker}) {
   const [mode,tab]=useState(0);
+  const {key,layout,update,arrange}=useSeriesLayout(book);
+  const reduced=useReducedMotion();
+  const [manage,setManage]=useState(false);
+  const shared=book.editable && manage;
+  const movable=!mode && (shared||layout.sort==="custom");
+  const positionKey=key && key+(picker?".picker.":".page.")+layout.view+"."+layout.sort+"."+mode;
   const [current,setCurrent]=useState(picker?.request||picker?.value||"");
   const [detail,show]=useState("");
   const [editor,edit]=useState<{start:Change;data:Change;copy:boolean;revision:string}>();
@@ -34,8 +42,10 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
   const selected=book.rows.find(r=>r.value===current);
   const target=book.rows.find(r=>r.value===warning);
   const visible=book.rows.filter(r=>book.editable || r.usable || r.value===picker?.value);
-  const rows=mode===0?visible:(mode===1?book.favorites:book.recent)
+  const filtered=mode===0?visible:(mode===1?book.favorites:book.recent)
     .flatMap(key=>visible.filter(r=>r.value===key));
+  const rows=arrange(filtered,shared);
+  const ordering=layout.view+"|"+JSON.stringify(rows.map(r=>r.value));
   const chosen=rows.find(r=>r.value===current);
   const dirty=editor && JSON.stringify(editor.data)!==JSON.stringify(editor.start);
   useEffect(()=>{
@@ -61,18 +71,32 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
     guard.current=go=>safe(go);
     return ()=>{guard.current=null;};
   });
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(sub) {
       area.current?.querySelector<HTMLElement>(editor?"input:not([type=hidden])":"button")?.focus({preventScroll:true});
-    } else if(list.current) {
-      list.current.scrollTop=scroll.current;
-      const card=list.current.querySelector<HTMLButtonElement>('[tabindex="0"]');
-      if (picker) card?.focus({preventScroll:true});
-      if (!scroll.current && picker) card?.scrollIntoView({block:"nearest"});
+      return;
     }
-  },[sub,mode]);
+    const grid=list.current;
+    if(!grid)return;
+    try {
+      scroll.current=positionKey && !shared ? Number(localStorage.getItem(positionKey))||0 : 0;
+    } catch {scroll.current=0;}
+    grid.scrollTop=scroll.current;
+    const card=grid.querySelector<HTMLButtonElement>('.sc-pick[tabindex="0"]');
+    if(picker)card?.focus({preventScroll:true});
+    if(chosen && card) {
+      const tile=card.parentElement!;
+      const y=tile.offsetTop;
+      if(y<grid.scrollTop || y+tile.offsetHeight>grid.scrollTop+grid.clientHeight)
+        grid.scrollTop=y-(grid.clientHeight-tile.offsetHeight)/2;
+    }
+    scroll.current=grid.scrollTop;
+    return ()=>{
+      try {if(positionKey && !shared)localStorage.setItem(positionKey,String(scroll.current));} catch { /* Optional. */ }
+    };
+  },[sub,positionKey,shared]);
   function changeMode(i:number) {
-    report("");scroll.current=0;tab(i);
+    report("");tab(i);
     const first=(i===1?book.favorites:i===2?book.recent:book.rows.map(r=>r.value))
       .find(v=>visible.some(r=>r.value===v));
     setCurrent(i===0&&visible.some(r=>r.value===picker?.value)?picker!.value:first||"");
@@ -126,8 +150,26 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
   }
   function reorder(key:string,anchor:string) {
     const index=(k:string)=>book.rows.findIndex(r=>r.value===k);
-    if(key&&key!==anchor)void save({key,anchor,after:index(key)<index(anchor)});
     drag.current="";over("");
+    if(!movable||busy||!key||key===anchor||index(key)<0||index(anchor)<0)return;
+    if(shared) {
+      if(book.rows[index(key)].pinned!==book.rows[index(anchor)].pinned) {
+        report("请在同一置顶分组内调整公共顺序。");return;
+      }
+      void save({key,anchor,after:index(key)<index(anchor)});
+    } else {
+      const order=rows.map(r=>r.value);
+      const from=order.indexOf(key),to=order.indexOf(anchor);
+      if(from<0||to<0)return;
+      order.splice(from,1);order.splice(to,0,key);
+      update({order});
+    }
+  }
+  function moveFocus(key:string) {
+    requestAnimationFrame(()=>{
+      const tile=Array.from(list.current?.children||[]).find(t=>t.getAttribute("data-entry")===key);
+      tile?.querySelector<HTMLButtonElement>(".sc-handle")?.focus();
+    });
   }
   const notice=source.error || error;
   const common={busy,back:()=>safe(back),message:report};
@@ -145,20 +187,32 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
         <h3>改为 {target.label}</h3><p>仅调整当前产品的选型草稿。名称、原图、批注、数量及历史报价保持不变。</p>
         <ul>{picker.changes(target).map(t=><li key={t}>{t}</li>)}</ul>
       </div>:row?<SeriesDetail {...common} book={book} row={row} edit={copy=>begin(row,copy)}
-        model={picker?.model} openStandard={openStandard} order={order=>void save(order)}/>:<>
+        model={picker?.model} openStandard={openStandard} order={shared?order=>void save(order):undefined}/>:<>
       <div className="sc-toolbar">
         <nav aria-label="系列筛选">{modes.map((name,i)=><button type="button" key={i} aria-pressed={mode===i}
-          onClick={()=>changeMode(i)}>{name}</button>)}</nav>
+          disabled={shared} onClick={()=>changeMode(i)}>{name}</button>)}</nav>
         <div className="sc-tools">
+          {shared?<button type="button" className="sc-link" disabled={busy} onClick={()=>{report("");setManage(false);}}><Check size={15}/>完成</button>:
+            <LayoutMenu layout={layout} disabled={busy} update={patch=>{
+              if(patch.sort==="custom" && mode)changeMode(0);
+              update(patch);
+            }} manage={book.editable?()=>{changeMode(0);setManage(true);}:undefined}/>}
           <button className="sc-icon" type="button" title="刷新系列库" disabled={busy} onClick={()=>{report("");source.refresh();}}><RotateCw size={14}/></button>
-          {book.editable&&<button type="button" className="sc-link" onClick={()=>begin()} disabled={busy}><Plus size={15}/>新增系列</button>}
+          {book.editable&&!shared&&<button type="button" className="sc-link" onClick={()=>begin()} disabled={busy}><Plus size={15}/>新增系列</button>}
         </div>
       </div>
-      <div className="sc-list" ref={list} key={mode} aria-label="产品系列列表">
+      {movable&&<div className="sc-order-note" role="status"><GripVertical size={14}/>
+        {shared?"正在调整公共顺序，移动后对所有人立即生效":"拖动手柄或聚焦手柄后按方向键，仅调整我的顺序"}
+      </div>}
+      {layout.view==="list"&&<div className="sc-columns" aria-hidden><span>产品系列</span><span>适用门型</span><span>操作</span></div>}
+      <motion.div className="sc-list" data-view={layout.view} data-movable={movable||undefined}
+        ref={list} key={mode} layoutScroll aria-label="产品系列列表" onScroll={e=>{scroll.current=e.currentTarget.scrollTop;}}>
         {rows.map((r,index)=>{
           const starred=book.favorites.includes(r.value), active=chosen===r;
           const doors=r.profile.doors.map(d=>doorNames[d]).join(" · ");
-          return <div className="sc-tile" key={r.value} data-active={active||undefined}
+          return <motion.div className="sc-tile" key={r.value} data-entry={r.value} data-active={active||undefined}
+            layout={reduced?false:"position"} layoutDependency={ordering}
+            transition={{layout:{duration:.24,ease:[.2,.78,.2,1]}}}
             data-over={drop===r.value||undefined} data-off={!r.usable||undefined}
             onDragOver={e=>{if(drag.current){e.preventDefault();over(r.value);}}}
             onDrop={e=>{e.preventDefault();reorder(drag.current,r.value);}}>
@@ -176,15 +230,23 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
               <Star size={15} fill={starred?"currentColor":"none"}/></button>
             <button type="button" className="sc-icon sc-more" title="系列详情" aria-label={r.label+"详情"}
               onClick={()=>peek(r)}><Ellipsis size={17}/></button>
-            {book.editable&&!mode&&!busy&&<span className="sc-handle" title="拖动排序" draggable
+            {movable&&<button type="button" className="sc-handle" disabled={busy} title="拖动或用方向键排序"
+              aria-label={(shared?"公共排序，":"个人排序，")+r.label} draggable={!busy}
+              onKeyDown={e=>{
+                const delta=["ArrowLeft","ArrowUp"].includes(e.key)?-1:["ArrowRight","ArrowDown"].includes(e.key)?1:0;
+                if(!delta)return;
+                e.preventDefault();e.stopPropagation();
+                const neighbor=rows[index+delta];
+                if(neighbor){reorder(r.value,neighbor.value);moveFocus(r.value);}
+              }}
               onDragStart={e=>{drag.current=r.value;e.dataTransfer.setData("text/plain",r.code);e.dataTransfer.effectAllowed="move";}}
-              onDragEnd={()=>{drag.current="";over("");}}><GripVertical size={15}/></span>}
-          </div>;
+              onDragEnd={()=>{drag.current="";over("");}}><GripVertical size={15}/></button>}
+          </motion.div>;
         })}
         {!rows.length&&<div className="sc-empty"><BookOpen size={24}/>
-          <span>{mode===1?"点系列右上角的星标，加入常用系列。":mode===2?"选过的系列会出现在这里。":"暂无可用系列。"}</span>
+          <span>{mode===1?"点星标，将系列加入常用系列。":mode===2?"选过的系列会出现在这里。":"暂无可用系列。"}</span>
           {!!mode&&<button type="button" className="sc-link" onClick={()=>changeMode(0)}>全部系列<ChevronRight size={14}/></button>}</div>}
-      </div>
+      </motion.div>
     </>}
     {canPick && !editor && <div className="sc-footer">
       <span>{target?"切换前请核对":(row||chosen)?.label||rows.length+" 个系列"}</span>
@@ -196,7 +258,7 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
 }
 
 function Ready({source,guard,picker,openStandard}:StandardLink & {source:Source;guard:ExitGuard;picker?:Picker}) {
-  return source.book ? <Shelf source={source} guard={guard} picker={picker} book={source.book} openStandard={openStandard}/> :
+  return source.book ? <Shelf key={source.book.preferenceKey} source={source} guard={guard} picker={picker} book={source.book} openStandard={openStandard}/> :
     <div className="sc-empty" role="status">{source.error||"正在读取系列…"}{source.error&&
       <button type="button" className="sc-link" onClick={source.refresh}>重新读取</button>}</div>;
 }

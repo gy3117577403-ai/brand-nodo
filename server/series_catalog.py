@@ -149,7 +149,8 @@ def listing(db, company, owner, raw, editable):
                          available=available, active=active, usable=usable, pinned=row["pinned"],
                          children=[dict(key=m["key"], name=m["name"], code=m["code"], active=m["status"]=="active")
                                    for m in models]))
-    return dict(rows=rows, revision=_revision(entries), editable=editable, **_preferences(db, company, owner))
+    return dict(rows=rows, revision=_revision(entries), editable=editable,
+                preferenceKey=directory.digest(["series-view", company, owner]), **_preferences(db, company, owner))
 
 
 def details(db, company, key):

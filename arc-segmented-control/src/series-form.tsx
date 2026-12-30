@@ -45,8 +45,21 @@ export function SeriesQuantity({fields:f,disabled,integer,change,error,children}
   fields:Specs; disabled:boolean;integer:boolean;change:(v:string)=>void;error?:string;children?:ReactNode;
 }) {
   const start=useRef(f.quantity);
+  const control=useRef<HTMLDivElement>(null);
+  const roll=useRef<Animation|undefined>(undefined);
+  function step(value:number) {
+    // Arc uses a plain draft mirror for integers so incomplete edits remain visible.
+    // Animate only that layer on a step, never the input, caret or unit.
+    const mirror=integer && control.current?.querySelector<HTMLElement>("span[data-hidden]+span[aria-hidden]");
+    if(mirror && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      roll.current?.cancel();
+      roll.current=mirror.animate([{translate:"0 "+(value>Number(f.quantity)?4:-4)+"px",opacity:.45},
+        {translate:"0 0",opacity:1}],{duration:140,easing:"cubic-bezier(.17,.75,.22,1)"});
+    }
+    change(String(value));
+  }
   const unit=f.kind==="cabinet"||!f.kind?"台":f.unit;
-  return <div data-spec="quantity" className="sc-quantity" data-long={f.quantity.length>=5||undefined}
+  return <div ref={control} data-spec="quantity" className="sc-quantity" data-long={f.quantity.length>=5||undefined}
     onFocusCapture={e=>{
       if(e.target instanceof HTMLInputElement){start.current=f.quantity;e.target.select();}
     }}
@@ -67,7 +80,7 @@ export function SeriesQuantity({fields:f,disabled,integer,change,error,children}
       formatOptions={{ minimumFractionDigits:0,maximumFractionDigits:integer?0:3 }}
       suffix={unit || undefined} limitHint={edge=>edge==="min"?"已达最小":"已达上限"}
       textInput={integer?{value:f.quantity,invalid:!!error,onChange:text=>change(text.normalize("NFKC").trim())}:undefined}
-      value={error?1:Number(f.quantity)||1} disabled={disabled} onValueChange={v=>change(String(v))}/>
+      value={error?1:Number(f.quantity)||1} disabled={disabled} onValueChange={step}/>
     {error?<small className="sel-field-problem" role="alert">{error}</small>:children}
   </div>;
 }

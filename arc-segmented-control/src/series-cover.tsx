@@ -31,7 +31,10 @@ export function SeriesCover({row,model}:{row:Family;model?:string}) {
   const double=ae? type==="AE-202" : code.includes("WIDE") || code==="JS" || code==="JC:LUXURY";
   const width=double?74:ae?58:desk?80:46, height=ae?65:desk?55:83;
   const y=103-height, x=84-width/2, shade="url(#"+id+")";
-  return <svg className="sc-image sc-ink" viewBox="0 0 184 118" aria-hidden>
+  // Frame the illustrated enclosure rather than the full construction grid.
+  const top=y-(desk?21:14);
+  const frame=[x-18,top,width+55,114-top].join(" ");
+  return <svg className="sc-image sc-ink" viewBox={frame} preserveAspectRatio="xMidYMid meet" aria-hidden>
     <defs><linearGradient id={id} x2="0.8" y2="1"><stop stopColor="#fff"/><stop offset="1" stopColor="#dbeaf0"/></linearGradient></defs>
     <g fill="none" stroke="#a7c5cd" strokeWidth=".65" opacity=".58">
       <path d="m16 90 75 22 76-26M24 99l64-23 71 20" strokeDasharray="3 4"/>

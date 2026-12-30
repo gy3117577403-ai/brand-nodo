@@ -20,7 +20,7 @@ export type Background = {
   history: { actor: string; stamp: string; action: string; version: number; name: string; code: string; profile?: Profile }[];
 };
 type Preference = { favorites: string[]; recent: string[] };
-export type Book = Preference & { revision: string; rows: Family[]; editable: boolean };
+export type Book = Preference & { revision: string; rows: Family[]; editable: boolean; preferenceKey?: string };
 export const doorNames: Record<string,string> = { LEFT_SINGLE: "左单门", RIGHT_SINGLE: "右单门", DOUBLE: "双开门", SINGLE: "单门" };
 export const axes = ["width", "height", "depth"] as const;
 export const axisNames = {width:"宽", height:"高", depth:"深"};

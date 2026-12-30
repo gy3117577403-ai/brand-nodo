@@ -1664,7 +1664,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 }
 #sales-record :is(.quote-flow-card h3, .quote-detail-category th, .sales-workspace-config-surface > h3, .sel-surface-fields > h3),
 #sales-record :is(.sel-specs, .sel-read, .sales-workspace-config-fields)
-  :is([data-spec="kind"], [data-spec="quantity"], [data-spec~="width"], [data-spec~="depth"], [data-spec~="height"],
+  :is([data-spec="kind"], [data-spec="quantity"]:where(:not(.sc-quantity)), [data-spec~="width"], [data-spec~="depth"], [data-spec~="height"],
     [data-spec="thickness"], [data-spec="material"], [data-spec="cabinetMaterial"], [data-spec="finish"], [data-spec="color"]) :is(label, dt) {
   color: var(--text);
   font: var(--sales-subheading-type);

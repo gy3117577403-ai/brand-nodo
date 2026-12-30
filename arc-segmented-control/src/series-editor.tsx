@@ -22,7 +22,7 @@ function ranges(p:Profile) {
 }
 
 export function SeriesDetail({book,row,back,edit,order,busy,model,openStandard}:Actions & {
-  book:Book;row:Family;edit:(copy:boolean)=>void;order:(data:Order)=>void;model?:string;openStandard?:(target:string)=>void
+  book:Book;row:Family;edit:(copy:boolean)=>void;order?:(data:Order)=>void;model?:string;openStandard?:(target:string)=>void
 }) {
   const [info,setInfo]=useState<Background>();
   const [error,report]=useState("");
@@ -41,10 +41,10 @@ export function SeriesDetail({book,row,back,edit,order,busy,model,openStandard}:
     <div className="sc-actionbar">
       <button type="button" className="sc-link" onClick={back}><ArrowLeft size={15}/>系列列表</button>
       {book.editable && <>
-        <button type="button" className="sc-icon" title="前移" disabled={busy||index<=0}
+        {order&&<><button type="button" className="sc-icon" title="公共顺序前移" aria-label="公共顺序前移" disabled={busy||index<=0}
           onClick={()=>order({key:row.value,anchor:same[index-1].value,after:false})}><MoveLeft size={16}/></button>
-        <button type="button" className="sc-icon" title="后移" disabled={busy||index>=same.length-1}
-          onClick={()=>order({key:row.value,anchor:same[index+1].value,after:true})}><MoveRight size={16}/></button>
+        <button type="button" className="sc-icon" title="公共顺序后移" aria-label="公共顺序后移" disabled={busy||index>=same.length-1}
+          onClick={()=>order({key:row.value,anchor:same[index+1].value,after:true})}><MoveRight size={16}/></button></>}
         <button type="button" className="sc-link" disabled={busy} onClick={()=>edit(true)}><Copy size={14}/>复制系列</button>
         <button type="button" className="sc-link" disabled={busy} onClick={()=>edit(false)}><Pencil size={14}/>编辑</button>
       </>}
