@@ -2,6 +2,7 @@ type NavigationOptions = {
   sheet: () => HTMLElement | null;
   zoomBy: (factor: number) => void;
   allowPan?: boolean;
+  controls?: { wheel: (event: WheelEvent, delta: number) => void; startPan: () => boolean };
 };
 
 export function resetDrawingPosition(frame: HTMLElement) {
@@ -20,7 +21,7 @@ export function makePanRoom(frame: HTMLElement, sheet: HTMLElement) {
   frame.scrollBy(after.left - before.left, after.top - before.top);
 }
 
-export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, allowPan = true }: NavigationOptions) {
+export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, controls, allowPan = true }: NavigationOptions) {
   const abort = new AbortController();
   const options = { signal: abort.signal };
   let pointer: number | null = null;
@@ -41,6 +42,7 @@ export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, all
     event.preventDefault();
     const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? frame.clientHeight : 1;
     const delta = Math.max(-240, Math.min(240, event.deltaY * step));
+    if (controls) return controls.wheel(event, delta);
     makePanRoom(frame, page);
     const before = page.getBoundingClientRect();
     const u = (event.clientX - before.left) / before.width;
@@ -53,6 +55,7 @@ export function attachDrawingNavigation(frame: HTMLElement, { sheet, zoomBy, all
   frame.addEventListener("pointerdown", event => {
     if (!allowPan || pointer !== null || event.pointerType !== "mouse" || event.button !== 0 || !sheet()) return;
     if ((event.target as Element).closest("a, button, input, select, textarea, [contenteditable=true], .annotationEditor")) return;
+    if (controls && !controls.startPan()) return;
     pointer = event.pointerId;
     x = event.clientX;
     y = event.clientY;

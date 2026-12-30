@@ -73,6 +73,7 @@ export type DrawingEvidence = {
 );
 
 type PdfPreviewProps = {
+  toolSlot?: HTMLElement | null;
   sharedNotes?: typeof import("./drawing-threads").DrawingThreads;
   file?: Original; emptyMessage?: string; evidence?: DrawingEvidence;
   loadingIndicator?: React.ReactNode;
@@ -86,7 +87,7 @@ export function PdfDrawingPreview(props: PdfPreviewProps) {
   return <PdfSession {...props} key={props.file?.id + ":" + attempt} retry={() => setAttempt(n => n + 1)} />;
 }
 
-function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigger, retry, loadingIndicator, sharedNotes: DrawingThreads }: PdfPreviewProps & { retry: () => void }) {
+function PdfSession({ toolSlot, file, emptyMessage, evidence, views, onReplace, focusTrigger, retry, loadingIndicator, sharedNotes: DrawingThreads }: PdfPreviewProps & { retry: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const pagesElement = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState<Loaded>();
@@ -147,7 +148,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
       const find = new web.PDFFindController({ eventBus: events, linkService: links });
       const controller = new web.PDFViewer({ container, viewer: viewerNode, eventBus: events,
         linkService: links, findController: find, downloadManager: new web.DownloadManager(),
-        annotationEditorMode: engine.AnnotationEditorType.DISABLE, removePageBorders: true });
+        enableDetailCanvas: true, annotationEditorMode: engine.AnnotationEditorType.DISABLE, removePageBorders: true });
       viewer = controller;
       links.setViewer(controller);
       const navigation = managePageViews(pdf, controller, events, container, signal, scope, file.id, views,
@@ -155,7 +156,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
           if (signal.aborted) return;
           setPage(n); setPlaced(n); setRotation(angle); setPercent(value);
           setPageView(controller.getPageView(n - 1)?.div);
-        }, setNotice);
+        }, setNotice, !!DrawingThreads);
       events.on("pagesinit", () => {
         controller.scrollMode = web.ScrollMode.PAGE;
         navigation.start();
@@ -189,7 +190,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
       viewer?.setDocument(null);
       if (loading) void loading.destroy().catch(() => {});
     };
-  }, [file?.id, views, scope]);
+  }, [file?.id, views, scope, DrawingThreads]);
   useEffect(() => {
     if (!ready || !frame.current || takingRegion) return;
     const node = frame.current;
@@ -198,6 +199,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
       sheet: () => ready.viewer.getPageView(ready.viewer.currentPageNumber - 1)?.div ?? null,
       zoomBy: factor => ready.viewer.updateScale({ scaleFactor: factor, drawingDelay: 100 }),
       allowPan,
+      controls: DrawingThreads ? ready.views : undefined,
     });
     if (allowPan) node.addEventListener("dblclick", ready.views.doubleClick);
     return () => { detach(); node.removeEventListener("dblclick", ready.views.doubleClick); };
@@ -311,7 +313,7 @@ function PdfSession({ file, emptyMessage, evidence, views, onReplace, focusTrigg
       {DrawingThreads && scope && ready && file && activeView && frame.current && !error &&
         <DrawingThreads scope="quote" file={file.id} sheet={activeView} viewport={frame.current}
           page={page} angle={rotation} go={ready.views.go} disabled={takingRegion || !!evidence?.marking || !!notes.tool || !!openPanel}
-          navigation={{views:ready.views,percent,focus:focus.toggle,expanded:focus.focused}}/>}
+          navigation={{views:ready.views,percent,focus:focus.toggle,expanded:focus.focused,slot:focus.focused ? null : toolSlot}}/>}
       {ready && file && !error && !takingRegion && <DrawingTools host={host} file={file} page={page} count={ready.pdf.numPages}
         percent={percent} views={ready.views} notes={notes} focus={focus} busy={saving} marking={!!evidence?.marking}
         panelOpen={!!openPanel} panel={togglePanel} onSave={downloadCopy} onPrint={print} onReplace={onReplace} />}

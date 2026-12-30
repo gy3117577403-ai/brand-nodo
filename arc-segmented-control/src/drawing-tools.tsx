@@ -15,11 +15,13 @@ type Host = RefObject<HTMLDivElement | null>;
 export function useFocusView(host: Host, views?: PageViews) {
   const [focused, setFocused] = useState(false);
   const back = useRef<HTMLElement | null>(null);
+  const oldBounds = useRef<DOMRect | null>(null);
   const restore = useRef<(() => void) | undefined>(undefined);
   const toggle = useCallback(() => {
+    oldBounds.current = host.current?.getBoundingClientRect() ?? null;
     restore.current = views?.preservePosition();
     setFocused(value => !value);
-  }, [views]);
+  }, [views, host]);
   useLayoutEffect(() => {
     const el = host.current;
     if (!el || !focused) return;
@@ -58,7 +60,18 @@ export function useFocusView(host: Host, views?: PageViews) {
   useLayoutEffect(() => {
     restore.current?.();
     restore.current = undefined;
-  }, [focused]);
+    const el = host.current, from = oldBounds.current;
+    oldBounds.current = null;
+    if (!el || !from || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const to = el.getBoundingClientRect();
+    const start = focused
+      ? "inset(" + [from.top, innerWidth-from.right, innerHeight-from.bottom, from.left].map(n=>Math.max(0,n)+"px").join(" ") + " round 14px)"
+      : "inset(3% 4% round 14px)";
+    if (!to.width) return;
+    const motion = el.animate([{clipPath:start,opacity:0.84},{clipPath:"inset(0 round 0px)",opacity:1}],
+      {duration:focused ? 235 : 170,easing:"cubic-bezier(.2,.76,.24,1)"});
+    return () => motion.cancel();
+  }, [focused,host]);
   return { focused, toggle };
 }
 
@@ -248,7 +261,7 @@ export function DrawingTools({ host, file, page, count, percent, views, notes, f
         list[e.key==="Home"?0:e.key==="End"?list.length-1:(at+(e.key==="ArrowUp"?-1:1)+list.length)%list.length]?.focus();
       } else if (!menu && !panelOpen && !e.altKey) {
         if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase()==="f") views.fitMode("page-fit");
-        else if (!e.ctrlKey && !e.metaKey && ["+","=","-"].includes(e.key)) views.step(e.key==="-" ? .8 : 1.25);
+        else if (!e.ctrlKey && !e.metaKey && ["+","=","-"].includes(e.key)) views.step(e.key==="-" ? 1/views.increment : views.increment);
         else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="z") e.shiftKey?notes.redo():notes.undo();
         else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="y") notes.redo();
         else return;
@@ -288,9 +301,9 @@ export function DrawingTools({ host, file, page, count, percent, views, notes, f
         <ButtonGroup label="原图工具" size="sm" items={[
           {id:"left", label:"向左旋转",icon:<RotateCcw/>,iconOnly:true,onSelect:()=>run(()=>views.rotate(-90))},
           {id:"rotate", label:"旋转原图",icon:<RotateCw/>,iconOnly:true,onSelect:()=>run(()=>views.rotate(90))},
-          {id:"out", label:"缩小",icon:<Minus/>,iconOnly:true,onSelect:()=>run(()=>views.step(.8))},
+          {id:"out", label:"缩小",icon:<Minus/>,iconOnly:true,onSelect:()=>run(()=>views.step(1/views.increment))},
           {id:"percent",label:"缩放比例",content:percent+"%",expanded:menu==="zoom",onSelect:()=>open("zoom")},
-          {id:"in",label:"放大",icon:<Plus/>,iconOnly:true,onSelect:()=>run(()=>views.step(1.25))},
+          {id:"in",label:"放大",icon:<Plus/>,iconOnly:true,onSelect:()=>run(()=>views.step(views.increment))},
           {id:"fit",label:"适合窗口",icon:<Focus/>,iconOnly:true,onSelect:()=>run(()=>views.fitMode("page-fit"))},
           {id:"annotate",label:"批注",icon:<PenLine/>,iconOnly:true,disabled:marking,expanded:menu==="annotate",onSelect:()=>open("annotate")},
           {id:"more",label:"更多阅图操作",icon:<Ellipsis/>,iconOnly:true,expanded:menu==="more",onSelect:()=>open("more")},

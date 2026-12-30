@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Check, Circle, Ellipsis, Eye, EyeOff, Hand, Maximize2, MessageCircle, Minimize2, Minus, Plus, RefreshCw,
   RotateCw, Scan, ScanSearch, Undo2, X } from "lucide-react";
@@ -14,7 +15,7 @@ type Index = { document:string; actor:string; writable:boolean; items:Thread[] }
 type Board = {
   scope:"quote"|"order"; file:string; page:number; angle:number; sheet:HTMLElement;
   viewport:HTMLElement; go:(page:number)=>void; disabled?:boolean;
-  navigation?:{ views:PageViews; percent:number; focus:()=>void; expanded:boolean };
+  navigation?:{ views:PageViews; percent:number; focus:()=>void; expanded:boolean; slot?: HTMLElement | null };
 };
 type Mode = "pan"|"circle"|"zoom";
 type Form = "create"|"edit"|"reply"|"remove"|"";
@@ -68,38 +69,48 @@ function Loading({saving}:{saving:boolean}) {
 }
 function Overview({sheet,rect,area,move}:{sheet:HTMLElement;rect:Rect;area:Rect;move:(x:number,y:number)=>void}) {
   const thumb=useRef<HTMLCanvasElement>(null);
+  const [small,setSmall]=useState(false);
+  const ratio=Math.min(1,clamp(Math.min(area.width*.16,area.height*.23),82,148)/Math.max(rect.width,rect.height));
+  const w=Math.round(rect.width*ratio),h=Math.round(rect.height*ratio);
   useEffect(()=>{
+    if (small) return;
     const draw=()=>{
       const canvas=sheet.querySelector("canvas");
-      if (canvas?.width && canvas.height && thumb.current)
-        thumb.current.getContext("2d")?.drawImage(canvas,0,0,thumb.current.width,thumb.current.height);
+      if (!canvas?.width || !canvas.height || !thumb.current) return;
+      const ctx=thumb.current.getContext("2d");
+      if (!ctx) return;
+      ctx.imageSmoothingQuality="high";
+      ctx.drawImage(canvas,0,0,thumb.current.width,thumb.current.height);
     };
     draw();
     const observer=new MutationObserver(draw);
     observer.observe(sheet,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
     return ()=>observer.disconnect();
-  },[sheet,rect.width,rect.height]);
-  const ratio=Math.min(136/rect.width,92/rect.height,area.width*.22/rect.width);
+  },[sheet,w,h,small]);
   function jump(e:PointerEvent<HTMLButtonElement>){
     const r=thumb.current!.getBoundingClientRect();
     move(clamp((e.clientX-r.left)/r.width),clamp((e.clientY-r.top)/r.height));
   }
   const left=clamp(-rect.left/rect.width), top=clamp(-rect.top/rect.height);
   const right=clamp((area.width-rect.left)/rect.width), bottom=clamp((area.height-rect.top)/rect.height);
-  return <button className="n-map" type="button" aria-label="图纸导航缩略图" title="拖动查看其他区域"
-    style={{width:rect.width*ratio+8,height:rect.height*ratio+8}}
+  return <div className="n-overview" data-small={small}>
+    <button type="button" className="n-map-toggle" aria-label={small?"展开缩略图":"收起缩略图"}
+      title={small?"展开缩略图":"收起缩略图"} onClick={()=>setSmall(!small)}>{small?<Scan size={16}/>:<Minus size={14}/>}</button>
+    <button hidden={small} className="n-map" type="button" aria-label="图纸导航缩略图" title="拖动查看其他区域"
+    style={{width:w+8,height:h+8}}
     onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);jump(e);}}
     onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))jump(e);}}
     onClick={e=>{if(!e.detail)move(.5,.5);}}>
-    <canvas width="272" height="184" ref={thumb}/>
+    <canvas width={w*2} height={h*2} ref={thumb}/>
     <span style={{left:left*100+"%",top:top*100+"%",width:(right-left)*100+"%",height:(bottom-top)*100+"%"}}/>
-  </button>;
+  </button></div>;
 }
 
 export function DrawingThreads(props:Board) {
   return <Layer key={props.scope+":"+props.file} {...props}/>;
 }
 function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}:Board) {
+  const slot=nav?.slot;
   const root=useRef<HTMLDivElement>(null), popup=useRef<HTMLDivElement>(null);
   const draft=useRef<HTMLTextAreaElement>(null), hover=useRef(0), leave=useRef(0);
   const ticket=useRef(0), writing=useRef(false), pending=useRef({body:"",nonce:""});
@@ -201,7 +212,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
   function close(immediate=false){
     stopTimers();
     const clear=()=>{setActive("");setSelection(undefined);setList(false);setLocked(false);setClosing(false);setMessage("");setForm("");};
-    if(immediate || !showing){clear();return;}
+    if(immediate || (!showing&&!list) || matchMedia("(prefers-reduced-motion: reduce)").matches){clear();return;}
     setClosing(true);leave.current=window.setTimeout(clear,150);
   }
   function hold(){stopTimers();setClosing(false);}
@@ -234,11 +245,11 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
   useEffect(()=>{
     const p=root.current!.parentElement!;
     const down=(event:Event)=>{
-      if(!form && !busy && !root.current?.contains(event.target as Node) && !closing && (list||active)) close();
+      if(!form && !busy && !root.current?.contains(event.target as Node) && !slot?.contains(event.target as Node) && !closing && (list||active)) close();
     };
     const keyboard=(e:KeyboardEvent)=>{
       const el=e.target as HTMLElement;
-      if(e.defaultPrevented||e.isComposing||disabled||!(p.contains(el)||p.matches(":hover")))return;
+      if(e.defaultPrevented||e.isComposing||disabled||!(p.contains(el)||p.matches(":hover")||slot?.contains(el)||slot?.matches(":hover")))return;
       if(e.key==="Escape" && (form||active||list||extra||mode!=="pan")){
         e.stopImmediatePropagation();e.preventDefault();
         if(!busy){close();setMode("pan");setExtra(false);}return;
@@ -250,6 +261,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       else if(key==="o"&&index?.writable)selectMode("circle");
       else if(key==="h")selectMode("pan");
       else if(key==="z")selectMode("zoom");
+      else if(key==="+"||key==="="||key==="-")nav.views.step(key==="-"?1/nav.views.increment:nav.views.increment);
       else if(key==="0")nav.views.fitMode("page-fit");
       else if(key==="r")nav.views.rotate(90);
       else if(key==="f")nav.focus();
@@ -274,6 +286,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
     const [l,t,r,b]=bounds(start.x,start.y,x,y);
     setMode("pan");
     if((r-l)*rect.width<6||(b-t)*rect.height<6){
+      if(tool==="zoom"){setSelection(undefined);nav?.views.step(2);return;}
       setSelection(undefined);setToast("请按住鼠标拖出范围");return;
     }
     if(tool==="zoom"){
@@ -290,7 +303,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       onClick={onClick} className={cls}>{icon}</button>;
   const cancel=<button type="button" className="x" disabled={busy} onClick={()=>close()} aria-label="收起批注"><X size={14}/></button>;
   const field=form&&form!=="remove"&&<>
-    <textarea aria-label={form==="reply"?"回复内容":"批注内容"} ref={draft} value={message} maxLength={1500} disabled={busy}
+    <textarea className="n-compose" aria-label={form==="reply"?"回复内容":"批注内容"} ref={draft} value={message} maxLength={1500} disabled={busy}
       placeholder={form==="reply"?"写下回复…":"写下需要核对的内容…"} onChange={e=>setMessage(e.target.value)}
       onKeyDown={e=>{e.stopPropagation();if((e.ctrlKey||e.metaKey)&&e.key==="Enter"&&!e.nativeEvent.isComposing&&message.trim())save(form);}}/>
     <div className="n-replybottom">
@@ -300,30 +313,32 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       <button type="button" className="save" disabled={!message.trim()||busy} onClick={()=>save(form)}>{busy?<Loading saving/>:form==="reply"?"发送":"保存"}</button>
     </div>
   </>;
-  return <div ref={root} className="dw-threads" data-scope={scope} data-nav={!!nav} data-extra={extra} hidden={disabled}>
-    <div className="n-tools glass" role="toolbar" aria-label="随单批注和阅图">
+  const bar=<div className="n-tools glass" role="toolbar" aria-label="随单批注和阅图">
       {nav&&<>
-        {button("拖动图纸 (H)",<Hand/>,()=>selectMode("pan"),mode==="pan"&&!extra)}
-        {button("框选放大 (Z)",<ScanSearch/>,()=>selectMode(mode==="zoom"?"pan":"zoom"),mode==="zoom")}
+        {button("拖动图纸 (H)",<><Hand/><span className="word">拖动</span></>,()=>selectMode("pan"),mode==="pan"&&!extra)}
+        {button("框选放大 (Z)",<><ScanSearch/><span className="word">框选放大</span></>,()=>selectMode(mode==="zoom"?"pan":"zoom"),mode==="zoom")}
       </>}
-      {index?.writable&&button("圈选批注 (O)",<><Circle/><span>圈批</span></>,()=>selectMode(mode==="circle"?"pan":"circle"),mode==="circle")}
+      {index?.writable&&button("批注 (O)",<><Circle/><span>批注</span></>,()=>selectMode(mode==="circle"?"pan":"circle"),mode==="circle")}
       {nav&&<>
         <i className="sep"/>
-        {button("缩小 (-)",<Minus/>,()=>nav.views.step(.8),undefined,false,"dw-step")}
+        {button("缩小 (-)",<Minus/>,()=>nav.views.step(1/nav.views.increment),undefined,nav.percent<=100,"dw-step")}
         {button("还原整图 (0)",nav.percent+"%",()=>nav.views.fitMode("page-fit"),undefined,false,"pct")}
-        {button("放大 (+)",<Plus/>,()=>nav.views.step(1.25),undefined,false,"dw-step")}
-        {button("整图适配 (0)",<Scan/>,()=>nav.views.fitMode("page-fit"),undefined,false,"dw-fit")}
-        {button("顺时针旋转 (R)",<RotateCw/>,()=>nav.views.rotate(90))}
+        {button("放大 (+)",<Plus/>,()=>nav.views.step(nav.views.increment),undefined,nav.percent>=1200,"dw-step")}
+        {button("整图适配 (0)",<><Scan/><span className="word">整图</span></>,()=>nav.views.fitMode("page-fit"),undefined,false,"dw-fit")}
+        {button("顺时针旋转 (R)",<RotateCw/>,()=>nav.views.rotate(90),undefined,false,"dw-turn")}
         <i className="sep"/>
       </>}
       {index&&button(hidden?"显示批注":"隐藏批注",hidden?<EyeOff/>:<Eye/>,()=>{close(true);setHidden(!hidden);setMode("pan");})}
-      {index?.writable&&button("撤销本次圈批",<Undo2/>,()=>save("remove",undoable),undefined,!undoable,"dw-undo")}
+      {index?.writable&&button("撤销本次批注",<Undo2/>,()=>save("remove",undoable),undefined,!undoable,"dw-undo")}
       {nav&&button("更多工具与本机画笔",<Ellipsis/>,()=>{selectMode("pan");setExtra(!extra);},extra)}
-      {index?button("随单批注列表",<><MessageCircle/><span>批注</span><b>{items.length}</b></>,()=>{
-        selectMode("pan");setList(!list);if(!list)void load();
+      {index?button("批注记录",<><MessageCircle/><span>批注记录</span>{items.length>0&&<b>{items.length}</b>}</>,()=>{
+        if(list){close();return;}selectMode("pan");setList(true);void load();
       },list):error?button("重新读取批注",<RefreshCw/>,()=>void load()):<Loading saving={false}/>}
       {nav&&button(nav.expanded?"退出专注 (F)":"专注阅图 (F)",nav.expanded?<Minimize2/>:<><Maximize2/><span>专注</span></>,nav.focus)}
-    </div>
+    </div>;
+  return <div ref={root} className="dw-threads" data-scope={scope} data-nav={!!nav}
+    data-inline={!!slot} data-extra={extra} hidden={disabled}>
+    {slot ? (!disabled && createPortal(<div className="dw-threads dw-inline">{bar}</div>,slot)) : bar}
     {area&&rect&&!overlay&&<div className="n-stage" style={area} data-mode={tool}
       onWheel={e=>{
         if(tool!=="pan"&&!drag.current)viewport.dispatchEvent(new WheelEvent("wheel",{
@@ -358,7 +373,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
         {selection&&<div className={tool==="zoom"?"n-marquee":"dw-pending"} style={{...tone(color),
           left:selection[0]*100+"%",top:selection[1]*100+"%",width:(selection[2]-selection[0])*100+"%",height:(selection[3]-selection[1])*100+"%"}}/>}
       </div>
-      {nav&&nav.percent>110&&tool==="pan"&&!showing&&!list&&<Overview sheet={sheet} area={area} rect={rect} move={nav.views.panTo}/>}
+      {nav&&nav.percent>=108&&area.height>230&&tool==="pan"&&!showing&&!list&&<Overview sheet={sheet} area={area} rect={rect} move={nav.views.panTo}/>}
       {showing&&tool==="pan"&&<div className={"n-pop glass "+(closing?"closing":"open")} ref={popup}
         role="dialog" aria-label="随单图纸批注" onPointerEnter={hold} onPointerLeave={leaveCard}
         onPointerDown={()=>setLocked(true)} onFocus={()=>setLocked(true)}>
@@ -379,11 +394,11 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
         </>:<div className="n-between"><strong>图纸批注</strong>{cancel}</div>}
         {field}
       </div>}
-      {list&&<div className="n-list glass" role="dialog" aria-label="图纸批注列表">
+      {list&&<div className={"n-list glass"+(closing?" closing":"")} role="dialog" aria-label="图纸批注列表">
         <div className="n-between"><strong>批注 · {items.length}</strong>{cancel}</div>
-        {!items.length&&<div className="quiet">{index?.writable?"选择圈批，在图纸上拖动标记。":"暂无批注"}</div>}
+        {!items.length&&<div className="quiet">{index?.writable?"选择「批注」后，在图纸上拖动画圈。":"暂无批注"}</div>}
         {items.map(t=><button key={t.id} type="button" className="n-item" style={tone(t.color)}
-          onClick={()=>{if(nav)nav.views.fitMode("page-fit");activate(t);}}>
+          onClick={()=>{if(nav&&t.page===page){const [l,u,r,b]=rotate(t.box,angle);nav.views.locate([(l+r)/2,(u+b)/2],r-l,b-u);}activate(t);}}>
           <i/><span><small>{t.name} · 第 {t.page} 页 · {t.resolved?"已解决":t.replies.length+" 条回复"}</small>{t.text}</span>
         </button>)}
       </div>}

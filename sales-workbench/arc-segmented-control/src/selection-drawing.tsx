@@ -52,6 +52,7 @@ type Props = {
 };
 export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, replacedStagedDrawing, onStagedDrawing, onAssociate,
   locate, dimensions, onReplace, replaceDisabled, onUpload, folderImport, activeFiles, drawingViews }: Props) {
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const pdfFocus = useRef<(() => void) | null>(null);
   const drawings = [...line.files, ...stagedDrawings];
   const defaultFile = line.files.at(-1) ?? stagedDrawings.find(file => file.id === initialStagedDrawing) ?? stagedDrawings.at(-1);
@@ -238,6 +239,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
           )}
           {unassigned ? <small>待关联</small> : revision && <small>{revision}</small>}
         </div>
+        {isPdf && file && !unassigned && <div className="sel-tool-slot" ref={setToolSlot}/>}
         <div className="sel-file-actions">
           {folderImport ? <QuoteFolderImport {...folderImport} onSupplement={onUpload} /> :
           <button type="button" aria-label="上传图纸" title="上传图纸" disabled={replaceDisabled} onClick={onUpload}>
@@ -259,7 +261,7 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
           </button>}
         </div>
       </div>
-      {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus}
+      {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus} toolSlot={toolSlot}
         loadingIndicator={loadingPdf} sharedNotes={unassigned ? undefined : DrawingThreads}
         onReplace={replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
         evidence={{ locate,
