@@ -19,7 +19,6 @@ import type {Layer} from "./material-hub";
 type Props={
   rememberMode:(mode:string)=>void;
   launch:(layer:Layer)=>void; compact:boolean;condense:(on:boolean)=>void;
-  supplies?:boolean;
   specificationKey:(p:PriceRecord)=>string;
   info:MaterialCatalog; kind:ModelKind; manager:Manager; manage:boolean;hidden:boolean;canMaintain:boolean;
   query:Query;update:(q:Partial<Query>)=>void;layout:Layout;arrange:(l:Partial<Layout>)=>void;
@@ -50,7 +49,7 @@ function Single({title,value,values,change}:{title:string;value:string;values:st
     {["",...values].map(v=><Command key={v} active={v===value} onClick={()=>change(v)}>{v==="选配"?"选配（含默认）":v||"全部"}</Command>)}
   </Menu>;
 }
-function PriceFilters({query:q,update,kind,supplies}:Props){
+function PriceFilters({query:q,update,kind}:Props){
   const self=kind==="accessory";
   const count=[q.rate,q.formula,q.face].filter(Boolean).length;
   function field(key:"rate"|"formula"|"face",label:string,options:string[]){
@@ -60,14 +59,14 @@ function PriceFilters({query:q,update,kind,supplies}:Props){
     </fieldset>;
   }
   return <Menu title="价格状态" active={!!count} trigger={<span>价格状态{count?" "+count:""}</span>}>
-    {field("rate",q.origin==="all"?"价格":supplies?"单价":costLabel(kind),["已定价","待定价",...self?["公式价"]:[],"业务价","参考价"])}
+    {field("rate",q.origin==="all"?"价格":costLabel(kind),["已定价","待定价",...self?["公式价"]:[],"业务价","参考价"])}
     {self&&field("formula","成本公式",["已匹配","待匹配"])}
     {field("face","面价",["已定面价","待补面价","待核对"])}
     <footer><Button size="sm" variant="ghost" onClick={()=>update({rate:"",formula:"",face:""})}>清空</Button>
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind,supplies}:Props) {
+function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:Props) {
   const n=q.progress.length+Number(!!q.mesh)+Number(!!q.firstCategory);
   function check(v:string,on:boolean){
     const keep=q.progress.filter(k=>k!==v&&k!=="已完成"&&v!=="已完成");
@@ -77,12 +76,12 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind,s
     <strong>目录排序</strong>
     <Segments label="目录排序" value={order} onValueChange={v=>orderBy(v==="code")}
       options={[...hidden?[]:[{value:"priced",label:"已定价优先"}],{value:"code",label:"按型号排序"}]}/>
-    {!supplies&&<label className="pc-class-filter">原档分类
+    <label className="pc-class-filter">原档分类
       <select value={q.firstCategory} onChange={e=>update({firstCategory:e.target.value})}>
         <option value="">全部分类</option>
         {firstCategories.map(v=><option value={v} key={v}>{v}</option>)}
       </select>
-    </label>}
+    </label>
     <strong>模型状态</strong>
     <Segments label="模型状态" value={q.mesh} onValueChange={mesh=>update({mesh})}
       options={["","有三维","暂无三维",...(kind==="accessory"?["待核"]:[])].map(value=>({value,label:value||"全部"}))}/>
@@ -95,8 +94,8 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind,s
   </Menu>;
 }
 
-function Columns({layout,arrange,hidden,manage,kind,supplies}:Props){
-  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price",supplies?"单价":costLabel(kind)],["face","面价"]],...manage?[["assembly","装配状态"]]:[]];
+function Columns({layout,arrange,hidden,manage,kind}:Props){
+  const choices=[["code","型号 / 编码"],["spec","规格 / 材质"],...hidden?[]:[["price",costLabel(kind)],["face","面价"]],...manage?[["assembly","装配状态"]]:[]];
   return <Menu title="列设置" icon align="end" trigger={<Columns3 size={16}/>}>
     <strong>显示列</strong>
     {choices.map(([id,label])=><Checkbox key={id} label={label} checked={!layout.hidden.includes(id)}
@@ -107,7 +106,7 @@ function Columns({layout,arrange,hidden,manage,kind,supplies}:Props){
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function Operations({supplies,manager:m,canMaintain,manage,rows,kind}:Props){
+function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
   const [audit, showAudit] = useState(false);
   return <><Menu title="更多操作" trigger="更多操作" align="end">
     {canMaintain&&<Command disabled={!rows.some(p=>p.editable&&p.selectable!==false)} onClick={m.rates}><Tag/>批量录价</Command>}
@@ -118,8 +117,8 @@ function Operations({supplies,manager:m,canMaintain,manage,rows,kind}:Props){
       {(!m.active||isAE(m.filter))&&<Command onClick={m.test}><Box/>装配试装</Command>}
       <Command onClick={()=>showAudit(true)}><FolderSearch/>模型查重</Command>
       <Command onClick={()=>m.edit("history")}><History/>变更记录</Command>
-      {!supplies&&<><Command onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog/>用途分类管理</Command>
-      <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command></>}
+      <Command onClick={e=>m.openDirectory(e.currentTarget,{tab:"category",scope:kind})}><FolderCog/>用途分类管理</Command>
+      <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command>
     </>}
   </Menu>
     {manage&&audit&&<ModelAudit close={()=>showAudit(false)}/>}
@@ -128,9 +127,9 @@ function Operations({supplies,manager:m,canMaintain,manage,rows,kind}:Props){
 export function Filters(props:Props){
   const {manager:m,manage,hidden,query:q,update,arrange,layout,rows,list,reset}=props;
   const chips=(["rate","formula","face","firstCategory","mesh"] as const).filter(k=>q[k]&&(!hidden||k==="firstCategory"||k==="mesh"));
-  const captions={rate:props.supplies?"单价":costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:props.supplies?"产品分类":"原档分类",mesh:"模型状态"};
-  const filtered=q.affiliation||q.supplyKind||q.automatic||q.category||q.text||chips.length||q.config||q.progress.length||q.assembly;
-  const category=q.category===":reference"?"参考模型":q.category===":pending"?(props.supplies?"产品待分类":"附件分类"):q.category;
+  const captions={rate:costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:"原档分类",mesh:"模型状态"};
+  const filtered=q.affiliation||q.automatic||q.category||q.text||chips.length||q.config||q.progress.length||q.assembly;
+  const category=q.category===":reference"?"参考模型":q.category===":pending"?"附件分类":q.category;
   const label=layout.collapsed?"展开分类":"收起分类";
   return <>
     <div className="md-bar pc-actions">

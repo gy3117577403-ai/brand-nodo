@@ -9,8 +9,7 @@ import { cabinetName, cabinetShortName, inZone, progress } from "./material-zone
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
-export const categoryOf = (item:PriceRecord) => item.supplySource
-  ? item.firstCategory?.trim() || "" : attachmentCategory(item);
+export const categoryOf = (item:PriceRecord) => attachmentCategory(item);
 export const firstCategoryOf = (item:PriceRecord) => item.firstCategory?.trim() || "待分类";
 export const normalize = (s:string) => s.normalize("NFKC").toLowerCase().replace(/[×*]/g,"x").trim();
 export const editable = (p:PriceRecord) => p.editable && !p.priceHidden && p.selectable !== false;
@@ -26,7 +25,7 @@ export function targetName(info:MaterialCatalog,code:string,full=false) {
 }
 
 export type Query = {assembly?:string;hand?:string;automatic?:boolean;origin?:import("./material-hub-data").Source;
-  affiliation?:string; supplyKind?:string; eligibility?:string;text:string;category:string;firstCategory:string;config:string;rate:string;
+  affiliation?:string; eligibility?:string;text:string;category:string;firstCategory:string;config:string;rate:string;
   formula:string;face:string;mesh:string;progress:string[]};
 export const emptyQuery:Query = {assembly:"",text:"",category:"",firstCategory:"",config:"",rate:"",formula:"",face:"",mesh:"",progress:[]};
 export const costLabel=(kind:string)=>kind==="auxiliary"?"进价":"成本价";
@@ -89,7 +88,7 @@ export function trialLabel(models:string[]){
 
 // Display families only. Each selected variant keeps its own ID, unit, scope and formula.
 function specificationName(p:PriceRecord){
-  if(p.kind!=="accessory"||p.supplySource||p.selectable===false||!p.name?.trim())return p.id;
+  if(p.kind!=="accessory"||p.selectable===false||!p.name?.trim())return p.id;
   let name=normalize(p.name).replace(/\s+/g,"");
   if(p.code?.startsWith("FJ.AE.KZG."))name=name.replace(/^(ae箱深度扩展轨)\d+$/,"$1");
   if(p.code==="FJ.AE.HDXBGJ.40")name=name.replace(/40$/,"");
@@ -127,7 +126,7 @@ const catalogueLinks=[
 export function specificationParents(items:PriceRecord[]){
   const parents=new Map<string,PriceRecord>();
   for(const {kind,model,codes} of catalogueLinks){
-    const eligible=items.filter(p=>p.kind===kind&&!p.supplySource&&p.selectable!==false);
+    const eligible=items.filter(p=>p.kind===kind&&p.selectable!==false);
     const drawings=eligible.filter(p=>p.code===model);
     if(drawings.length!==1)continue;
     const head=drawings[0];
@@ -142,7 +141,7 @@ export function specificationParents(items:PriceRecord[]){
 }
 
 export function specificationKeys(items:PriceRecord[],parents=specificationParents(items)){
-  const drawing=items.find(p=>p.code===jpPanelDrawing&&p.kind==="accessory"&&!p.supplySource&&p.selectable!==false);
+  const drawing=items.find(p=>p.code===jpPanelDrawing&&p.kind==="accessory"&&p.selectable!==false);
   const panelName=drawing&&specificationName(drawing);
   const materials=new Map<string,Set<string>>();
   const records=items.map(p=>{
@@ -158,7 +157,7 @@ export function specificationKeys(items:PriceRecord[],parents=specificationParen
   // Only collapse rows the specification picker can distinguish unambiguously.
   const purchases=new Map<string,PriceRecord[]>();
   for(const p of items){
-    if(p.kind!=="auxiliary"||p.supplySource||p.selectable===false||p.customModel||p.kitId||
+    if(p.kind!=="auxiliary"||p.selectable===false||p.customModel||p.kitId||
        parents.has(p.id)||!p.name?.trim()||!p.specification?.trim())continue;
     const series=p.code?.match(/^JN-ATT-\d+(?:-GD)?(?=-|$)/)?.[0]??"";
     const key=JSON.stringify(["purchase",categoryOf(p),normalize(p.name),p.unit,p.measure,series]);
@@ -222,7 +221,7 @@ export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:st
     const prices=items.filter(p=>p.code===rateCode&&p.kind==="auxiliary");
     if(models.length!==1||prices.length!==1)continue;
     const [model]=models,[rate]=prices;
-    if([model,rate].some(p=>p.supplySource||p.customModel||p.selectable===false||p.kitId)||
+    if([model,rate].some(p=>p.customModel||p.selectable===false||p.kitId)||
        model.unit!==rate.unit||model.measure!==rate.measure||!!model.priceHidden!==!!rate.priceHidden||
        model.price!=null||model.salesPrice!=null||model.facePrices?.length)continue;
     rates.set(model.id,rate);

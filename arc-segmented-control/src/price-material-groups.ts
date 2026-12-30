@@ -25,7 +25,7 @@ export function priceGroups(items:readonly PriceRecord[]){
   const groups=new Map<string,PriceGroup>();
   const byCode=new Map<string,PriceRecord|null>();
   for(const p of items){
-    if(p.kind!=="accessory"||p.supplySource)continue;
+    if(p.kind!=="accessory")continue;
     byCode.set(p.code,byCode.has(p.code)?null:p);
   }
   function drawing(code:string){
@@ -52,7 +52,7 @@ export function priceGroups(items:readonly PriceRecord[]){
     const parts=kit.codes.map(code=>{
       if(kit.id==="posts")return drawing(code);
       const slot=rodSlots.find(s=>s.code===code);
-      const rows=items.filter(p=>p.kind==="auxiliary"&&p.supplySource&&p.code===code);
+      const rows=items.filter(p=>p.kind==="auxiliary"&&p.code===code);
       const p=rows[0];
       return rows.length===1&&slot&&p.version===slot.version&&p.modelCode===slot.model?p:undefined;
     });
@@ -78,7 +78,7 @@ export function groupName(p:PriceRecord,group?:PriceGroup){
 
 // Drawing reviews are visible to both roles and never change pricing eligibility.
 export function drawingReview(p:PriceRecord){
-  if(p.version!==1||p.code!==p.modelCode||p.kind!=="accessory"||p.supplySource||p.customModel)return "";
+  if(p.version!==1||p.code!==p.modelCode||p.kind!=="accessory"||p.customModel)return "";
   switch(p.code){
     case post03:return "加工待核 · 铰链侧按 50 mm 试装，原图标注 45 mm。锁侧按 45 mm 试装。";
     case "JN-ATT-024":return "图纸待核 · JK 安装板缺少专用图纸，已撤下误用的预览。";

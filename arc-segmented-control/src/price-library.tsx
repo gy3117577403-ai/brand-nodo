@@ -75,15 +75,13 @@ function LibraryTab({ kind, toolbarHost, target }: {
   kind: PriceKind; toolbarHost: HTMLDivElement | null; target?: PriceTarget;
 }) {
   const loaded = usePriceCatalog(kind, undefined, !target);
-  return <LibraryContent {...{kind, toolbarHost, target, loaded}} supplies={false}/>;
+  return <LibraryContent {...{kind, toolbarHost, target, loaded}}/>;
 }
 
-function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
-  kind:PriceKind;toolbarHost:HTMLDivElement|null;target?:PriceTarget;supplies:boolean;loaded:ReturnType<typeof usePriceCatalog>;
+function LibraryContent({kind,toolbarHost,target,loaded}:{
+  kind:PriceKind;toolbarHost:HTMLDivElement|null;target?:PriceTarget;loaded:ReturnType<typeof usePriceCatalog>;
 }) {
-  const items = loaded.items;
-  const catalog = { ...loaded, items };
-  // Links created before the supplies tab still point to the purchased article's original kind.
+  const catalog = loaded;
   const groups = useMemo(() => priceGroups(loaded.items), [loaded.items]);
   const present = useIsPresent();
   const [item, setItem] = useState<PriceRecord>();
@@ -152,14 +150,13 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
     const identity = JSON.stringify(target);
     if (identity === handledTarget.current) return;
     handledTarget.current = identity;
-    // Existing links use the original kind even for records now shown in 辅材库.
     const record = loaded.items.find(row => row.id === target.id);
     if (!record || String(record.version ?? "") !== target.version) {
       setTargetError(record ? "此链接的资料版次已不可用，请在目录中重新选择。" : "此资料已不可用，请在目录中重新选择。");
       return;
     }
     const visible = catalog.items.filter(p => (groups.get(p.id)?.head.id ?? p.id) === p.id);
-    open(undefined, record, (catalog.items.includes(record) ? visible : [groups.get(record.id)?.head??record]).sort(comparePriceRecords).map(row => row.id));
+    open(undefined, record, visible.sort(comparePriceRecords).map(row => row.id));
   }, [catalog.busy, catalog.error, catalog.items, loaded.items, groups, model, open, present, target]);
 
   const viewingId = opened && model ? item?.id : undefined;
@@ -233,7 +230,7 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
 
   return <>
     {targetError && <p className="price-target-error" role="status">{targetError}</p>}
-    <PriceCatalog kind={kind} data={catalog} supplies={supplies} toolbarHost={present ? toolbarHost : null}
+    <PriceCatalog kind={kind} data={catalog} toolbarHost={present ? toolbarHost : null}
       onOpen={(row, ids, from) => open(from, row, ids)} onCreate={(from) => open(from)} />
     <PriceDetailDialog open={opened} onOpenChange={(next) => { if (!next) requestEnd("close"); }}
       model={model} title={title} description={description}
@@ -291,6 +288,7 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   </>;
 }
 
+// "supplies" is a legacy route only. It opens the unified catalogue without a source filter.
 type LibrarySection = PriceKind | "series" | "supplies" | "quotes" | "standards";
 
 // Keep the source record's kind for edits and refresh both sources after a mutation.
@@ -317,7 +315,7 @@ function MaterialLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement 
     refresh:()=>{made.refresh();purchased.refresh();},
     reload:()=>{made.reload();purchased.reload();},
   };
-  return <LibraryContent kind="accessory" supplies={false} loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
+  return <LibraryContent kind="accessory" loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
 }
 
 const libraryTabs=priceKinds.filter(t=>t==="packaging" || t==="freight");
@@ -378,7 +376,7 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
   const root = createRoot(host);
   let previous:LibrarySection="accessory";
   // The same trigger can report a change on both mouse-down and focus.
-  const switchTab=(next:LibrarySection)=>{if(next!==previous)select(next==="accessory"?"materials":next);};
+  const switchTab=(next:LibrarySection)=>{if(next!==previous)select(next==="accessory"||next==="supplies"?"materials":next);};
   let page:React.ReactElement|null=null;
   return (active: boolean, route: URLSearchParams) => {
     if(!active){page=null;previous="accessory";root.render(null);return;}

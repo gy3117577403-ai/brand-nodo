@@ -103,7 +103,7 @@ import { discountedCents, quoteComponentPricing, type QuotePriceAudit } from "./
 import { SalesCanvas, SalesPreview, SalesPreviewPanel } from "./sales-preview";
 import { reportSalesError, useSalesError } from "./sales-error";
 import { formatQuoteTime, quoteConfirmedForOrder, type QuoteVersion } from "./quote-flow-api";
-import { isAssemblyOption, usePartDirectory } from "./quote-assembly";
+import { usePartDirectory } from "./quote-assembly";
 import "./selection.css";
 
 type Editor = { fields: Specs; revision: number; unitPrice?: string; calculated?: boolean };
@@ -1118,7 +1118,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       return { ...part, ...priced, lineId: item.key, price: adjustedPartPrices.get(part.id) ?? priced?.price };
     });
   });
-  // Include standard fittings for display only. Supplies are resolved separately below.
+  // Standard fittings can have a signed sale of their own on an older quote.
   const allAccessories: SalesPriceResult["accessories"] = [...detailAccessories, ...calculationLines.flatMap(item => {
     const fields = item.key === line.key ? f : item.fields;
     return isBound(fields) ? [] : (fields.salesAssembly?.standard ?? []).map(part => ({
@@ -1132,10 +1132,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const costAudit = approved?.priceAudit ?? (calculationStale ? undefined : withCableTrials(
     currentCalculation?.result.priceAudit, calculationLines, trialCatalog?.key === trialKey ? trialCatalog.prices : undefined));
   // Audit amounts are per cabinet and already include the quantity of each part.
+  // Included fittings belong to the cabinet. Do not create a second sale from a current catalogue rate.
   const pricedParts: SalesPriceResult["accessories"] = allAccessories.filter(part => {
-    const id = part.id.slice((part.lineId?.length ?? 0) + 1);
-    const record = partDirectory?.get(id);
-    return part.included ? !!partDirectory && !record?.supplySource : isAssemblyOption(record);
+    if (!part.included || pricedAccessories.has(part.id)) return true;
+    const key = part.lineId;
+    return key && costAudit?.[key]?.attachments.some(row => key + ":" + row.id === part.id);
   }).map(part => {
     const key = part.lineId;
     if (!key || !part.perUnit) return part;
@@ -1166,7 +1167,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       const cost = useLiveCost ? resolvedCost : part.cost ??
         (current?.kind === "auxiliary" && current.price ? Number(current.price) : undefined);
       // Display only. Never add a standard part to the quoted cabinet amount a second time.
-      const face = current?.salesPrice && !current.facePriceIssue ? Number(current.salesPrice) : undefined;
+      const face = !part.included && current?.salesPrice && !current.facePriceIssue ? Number(current.salesPrice) : undefined;
       const price = part.price ?? (face != null && face > 0 && Number.isFinite(factor)
         ? discountedCents(Math.round(face * 100), factor) / 100 : undefined);
       return { ...part, type, factor: Number.isFinite(factor) ? factor : undefined, cost, price,

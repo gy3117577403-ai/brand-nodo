@@ -47,7 +47,7 @@ def discover(records):
             continue
         key, i = _MEMBERS[code]
         if key == POSTS:
-            valid = p["kind"] == "accessory" and p.get("modelCode") == code and not p.get("supplySource")
+            valid = p["kind"] == "accessory" and p.get("modelCode") == code
         else:
             slot = _SLOTS[_ROLES[key][i][0]]
             valid = p["kind"] == "auxiliary" and p.get("modelCode") == slot["model"]

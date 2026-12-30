@@ -91,10 +91,10 @@ export type PriceRecord = {
   selectable?: boolean;
   priceHidden?: boolean;
   hasSalesPrice?: boolean;
-  supplySource?: string;
   targets?: string[];
   managementVersion?: number;
   applicable?: boolean;
+  manualOption?: boolean;
   confirmedMounts?: Record<string,number>;
   density?: number;
   supplyCondition?: string;

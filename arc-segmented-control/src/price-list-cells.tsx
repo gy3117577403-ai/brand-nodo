@@ -104,10 +104,10 @@ export function Actions({row,manager:m,manage,open,preview,info,launch}:RowProps
         {m.active&&!p.targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出当前柜型</Command>}
         <Command onClick={()=>m.edit("scope",p)}><Settings2/>适用柜型</Command>
         {p.selectable!==false&&<Command onClick={()=>m.edit("standards",p)}><Settings2/>配置规则</Command>}
-        {!p.supplySource&&<><Command onClick={()=>m.edit("category",p)}><Folder/>用途分类</Command>
-        <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command></>}
+        <Command onClick={()=>m.edit("category",p)}><Folder/>用途分类</Command>
+        <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
-        {!m.filter&&info.canRetire&&!p.targets?.length&&!p.supplySource&&!p.kitId&&p.selectable!==false&&
+        {!m.filter&&info.canRetire&&!p.targets?.length&&!p.kitId&&p.selectable!==false&&
           <Command onClick={()=>launch?.({mode:"retire",items:[p]})}><Folder/>停用物料</Command>}
       </>}
       <MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)} full/>

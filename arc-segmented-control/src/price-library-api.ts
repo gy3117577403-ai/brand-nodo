@@ -61,7 +61,6 @@ export type PriceRecord = {
   freightUnitKg?: number;
   costRule?: CostBinding;
   firstCategory?: string | null;
-  supplySource?: string;
   costRuleVersion?: string;
   facePriceIssue?: string;
   facePrices?: FacePrice[];

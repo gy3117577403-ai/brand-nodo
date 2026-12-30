@@ -77,14 +77,13 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
     <div className="mh-line mh-modes">
       <div className="mh-switch mh-source">{(Object.keys(sourceLabels) as Source[]).map(k=>
         <button key={k} type="button" aria-pressed={(q.origin||"all")===k} onClick={()=>{
-          update({origin:k,supplyKind:"",category:"",firstCategory:"",formula:""});
+          update({origin:k,category:"",firstCategory:"",formula:""});
           const u=new URL(location.href);
           if(u.searchParams.get("view")==="prices"&&!u.searchParams.has("priceItem")){
             u.searchParams.set("library",k==="all"?"materials":k);
             history.replaceState(history.state,"",u);
           }
         }}>{sourceLabels[k]}</button>)}</div>
-      {q.origin==="supplies"&&switches(["全部来源","自制辅材","采购辅材"],q.supplyKind||"",s=>update({supplyKind:s}))}
       {ae&&manage&&<>
         {switches(["全部状态","已匹配",...(!q.hand&&scope!=="AE-202"?["部分匹配"]:[]),"待适配","已失效","随件装配"],q.assembly||"",assembly=>update({assembly,automatic:false}))}
         <button className="mh-auto" type="button" role="switch" aria-checked={!!q.automatic} title="仅显示所选范围已全部匹配的直接装配件，销售选型还会复核实际尺寸、材质与冲突"

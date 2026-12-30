@@ -4,10 +4,7 @@ import { loadPrices, modelKinds, type ModelContext, type PriceRecord, type Quote
 import { explain, previewQuoteAssembly, readAssemblyVersion, type AssemblyPreview, type DoorLockChoice, type Specs } from "./selection-api";
 import { recent, refreshSnapshot, remember, onSnapshotClear } from "./workspace-snapshot";
 import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
-import linkage from "./ae-linkage.json" with { type: "json" };
 
-export const isAssemblyOption = (item?: PriceRecord) =>
-  !item?.supplySource || item.code === linkage.liftingRule.code;
 export type PartDirectory = { parts: Map<string, PriceRecord>; categories: string[] };
 type Props = { context: ModelContext; fields: Specs; revision: number; onChange?: (parts: QuoteParts) => void };
 

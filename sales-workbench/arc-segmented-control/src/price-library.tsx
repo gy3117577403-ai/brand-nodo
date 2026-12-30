@@ -32,7 +32,6 @@ export function PriceFacts({ item, configurationOnly = false }: { item: PriceRec
     {!configurationOnly && <>
       <span className="price-facts-label">{item.hasSalesPrice === undefined ? "核算单价" : "销售价"}</span>
       <UnitPrice item={item} />
-      {item.supplySource && <p>辅材依据　{item.supplySource}</p>}
     </>}
     <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   </div>;
@@ -83,9 +82,8 @@ function RecentQuoteUses({ id, allowed }: { id: string; allowed: boolean }) {
   </section>;
 }
 
-function LibraryTab({ kind, toolbarHost, supplies = false }: { kind: PriceKind; toolbarHost: HTMLDivElement | null; supplies?: boolean }) {
-  const loaded = usePriceCatalog(kind);
-  const catalog = { ...loaded, items: loaded.items.filter(row => Boolean(row.supplySource) === supplies) };
+function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLDivElement | null }) {
+  const catalog = usePriceCatalog(kind);
   const present = useIsPresent();
   const [item, setItem] = useState<PriceRecord>();
   const [opened, setOpened] = useState(false);
@@ -231,7 +229,7 @@ function LibraryTab({ kind, toolbarHost, supplies = false }: { kind: PriceKind; 
   </Dialog>;
 }
 
-type LibrarySection = PriceKind | "series" | "supplies" | "quotes";
+type LibrarySection = PriceKind | "series" | "quotes";
 
 const libraryTabs=priceKinds.filter(t=>t!=="sheet" && t!=="coating");
 
@@ -242,7 +240,7 @@ function PriceLibrary({ kind, select, canViewFacePrices }: {
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const guard = useRef<((leave:()=>void)=>void)|null>(null);
-  return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(kind==="supplies" || (kind!=="series" && kind!=="quotes" && isModelKind(kind)))||undefined}>
+  return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(kind!=="series" && kind!=="quotes" && isModelKind(kind))||undefined}>
     <h1 className="workspace-title">价格库</h1>
     <Tabs value={kind} onValueChange={(value) => {
       const leave=()=>select(value as LibrarySection);
@@ -251,10 +249,9 @@ function PriceLibrary({ kind, select, canViewFacePrices }: {
       <div className="price-library-bar">
         <div className="price-tabs-slot">
           <TabsList aria-label="价格资料分类" variant="workbench">
-            {libraryTabs.flatMap(type => [
-              <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>,
-              type === "auxiliary" && <TabsTrigger key="supplies" value="supplies">辅材库</TabsTrigger>,
-            ])}
+            {libraryTabs.map(type => (
+              <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>
+            ))}
             {canViewFacePrices && <TabsTrigger value="quotes">面价库</TabsTrigger>}
             <TabsTrigger value="series">选型基础库</TabsTrigger>
           </TabsList>
@@ -262,17 +259,6 @@ function PriceLibrary({ kind, select, canViewFacePrices }: {
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
       {kind === "series" && <TabsContent value="series"><SeriesLibrary exit={guard}/></TabsContent>}
-      <TabsContent value="supplies" data-materials>
-        <Tabs defaultValue="auxiliary">
-          <TabsList variant="workbench" aria-label="辅材来源">
-            <TabsTrigger value="auxiliary">采购辅材</TabsTrigger>
-            <TabsTrigger value="accessory">自制辅材</TabsTrigger>
-          </TabsList>
-          {(["auxiliary", "accessory"] as const).map(origin => <TabsContent key={origin} value={origin}>
-            <LibraryTab kind={origin} supplies toolbarHost={toolbarHost} />
-          </TabsContent>)}
-        </Tabs>
-      </TabsContent>
       {libraryTabs.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} />
       </TabsContent>)}
@@ -292,7 +278,7 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
   return (active: boolean, tab: string | null) => {
     if(!active){page=null;previous="accessory";root.render(null);return;}
     const review=tab==="mount-rules";
-    const kind = tab==="sheet" || tab==="coating" ? "series" : tab === "series" ? "series" : tab === "supplies" ? "supplies" : tab === "quotes" && canViewFacePrices ? "quotes" : libraryTabs.find((type) => type === tab) || "accessory";
+    const kind = tab==="sheet" || tab==="coating" ? "series" : tab === "series" ? "series" : tab === "quotes" && canViewFacePrices ? "quotes" : libraryTabs.find((type) => type === tab) || "accessory";
     if(!review){
       previous=kind;
       page=<PriceLibrary kind={kind} select={switchTab} canViewFacePrices={canViewFacePrices}/>;

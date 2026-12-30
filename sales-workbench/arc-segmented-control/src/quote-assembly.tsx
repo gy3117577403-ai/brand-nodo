@@ -13,7 +13,7 @@ import { usePriceCatalog } from "./price-catalog";
 import { modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyProcess, type AssemblyRow,
   type DoorLockChoice, type InnerAssembly, type InnerEquipment, type Specs } from "./selection-api";
-import { isAssemblyOption, useAssembly, useAssemblyDirectory, type PartDirectory } from "./quote-assembly-cache";
+import { useAssembly, useAssemblyDirectory, type PartDirectory } from "./quote-assembly-cache";
 import linkage from "./ae-linkage.json" with { type: "json" };
 import { aeKitPartName, kitEntries, kitFor } from "./quote-kits";
 import { QuoteDoorLock } from "./quote-door-lock";
@@ -25,7 +25,7 @@ import type { StandaloneAccessory } from "./quote-materials";
 import { showQuoteToast } from "./quote-toast";
 import "./quote-assembly.css";
 
-export { isAssemblyOption, usePartDirectory } from "./quote-assembly-cache";
+export { usePartDirectory } from "./quote-assembly-cache";
 
 type Props = {
   context: ModelContext;
@@ -225,7 +225,7 @@ export function LinkedAccessoryPicker({context,initial,fields,disabled,close,com
   const prior=fields.catalogParts??{};
   const selected=modelKinds.flatMap(k=>prior[k]??[]);
   const entries=modelKinds.flatMap(kind=>books[kind].items.filter(p=>
-    p.selectable!==false&&p.applicable===true&&!!p.targets?.length&&!p.supplySource&&!p.kitId
+    p.manualOption===true&&p.selectable!==false&&p.applicable===true&&!!p.targets?.length&&!p.kitId
   ).map(p=>({...p,kind,perUnit:1,fixed:false})));
   const directory={parts:new Map(entries.map(p=>[p.id,p])),categories:made.materialCatalog?.structure?.order??[]};
   const refresh=()=>{made.reload();purchased.reload();};
@@ -496,7 +496,7 @@ export function QuoteAssembly(props: Props) {
   // changes while the user is editing an old draft.
   const separate = new Set(data?.independent);
   const options = data?.ready && directory ? data.options.filter(item =>
-    (configuration || isAssemblyOption(directory.get(item.id))) && !included.has(item.id) && !separate.has(item.id)) : [];
+    !included.has(item.id) && !separate.has(item.id)) : [];
   const independentOptions = options.filter(item => item.standalone !== false && !item.parentItemId && !selected.some(p => p.id === item.id));
   const childOf = (item: AssemblyItem, id: string) => item.parentItemId && canonical(item.parentItemId) === id;
   const pickerOptions = choice?.independent ? independentOptions : choice?.parent

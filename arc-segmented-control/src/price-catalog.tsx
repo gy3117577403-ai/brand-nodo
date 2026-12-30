@@ -93,7 +93,6 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
 
 export type CatalogProps = {
   kind: PriceKind;
-  supplies?: boolean;
   data: ReturnType<typeof usePriceCatalog>;
   cabinetPicker?: { selectedId?: string };
   onOpen: (item: PriceRecord, order: string[], element: HTMLElement) => void;

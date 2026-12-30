@@ -19,7 +19,7 @@ TRIAL_MESHES = {k: "ae-price-trial-" + k + "-v1" for k in ("plate", "post03", "p
 
 def preview_kind(key, meta):
     entry = _DRAWINGS.get(key)
-    if not entry or meta.get("version") != 1 or meta.get("customModel") or meta.get("supplySource"):
+    if not entry or meta.get("version") != 1 or meta.get("customModel"):
         return None
     code, asset, label = entry
     if meta.get("code") == meta.get("modelCode") == code and meta.get("asset") == asset:

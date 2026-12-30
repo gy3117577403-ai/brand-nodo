@@ -290,6 +290,47 @@ def _enabled(node, indexed):
     return node.get("enabled", True)
 
 
+def manual_options(db, company, info, ctx):
+    """Direct, non-AE sales choices. A linked position needs its parent assembly."""
+    import ae_fixings
+    model, series = ctx["model"], ctx["series"]
+    target, revision = version(db, company, model or series, series)
+    allowed = None
+    if revision:
+        nodes = _definition(db, company, target, revision)
+        indexed = {node["id"]: node for node in nodes}
+        allowed = set()
+        for node in nodes:
+            if node["mode"] != "optional" or not _enabled(node, indexed):
+                continue
+            parent = indexed.get(node["parent"])
+            while parent and parent["mode"] == "group":
+                parent = indexed.get(parent["parent"])
+            if not parent:
+                allowed.update(_keys(node))
+
+    # A missing member or incomplete kit must not turn the other half into a sale.
+    paired = {code for _, codes in KITS.values() for code in codes}
+    followers = {ae_fixings.PLATE, ae_linkage.PROFILE["hingeJointRule"]["tubeCode"]}
+    result = set()
+    for key, item in standards.inventory(db, company).items():
+        if (not item["targets"] or not material_catalog.matches(item["targets"], ctx)
+                or item["code"] in paired or material_catalog.fittings.locate_only(item["code"], item.get("version"))):
+            continue
+        if allowed is not None:
+            if key in allowed:
+                result.add(key)
+            continue
+        rules = item["standard"]["rules"]
+        local = [r for r in rules if model and r["target"] == model] or [r for r in rules if r["target"] == series]
+        if local:
+            if any(r["mode"] == "optional" and r["qty"]["type"] != "follow" for r in local):
+                result.add(key)
+        elif item["code"] not in followers:
+            result.add(key)
+    return result
+
+
 def catalog_rules(db, company, info, inventory, relations):
     """Index the effective trees for the item lists, never the current editor draft."""
     import ae_sales

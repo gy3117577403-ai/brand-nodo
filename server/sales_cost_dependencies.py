@@ -128,17 +128,16 @@ class _Catalogue:
                        AND archived=0 AND kind IN ('accessory','auxiliary') ORDER BY id""", (company,)):
                 meta = json.loads(raw)
                 effective = (meta.pop("effectiveFrom", "") or "") <= today
-                for field in ("salesPrice", "thumbnail", "modelNote"):
+                for field in ("salesPrice", "thumbnail", "modelNote", "supplySource"):
                     meta.pop(field, None)
                 asset = sales_freight.asset_stamp(db, dict(meta, kind=kind))
                 freight = (meta.pop("freightMode", None), meta.pop("freightUnitKg", None), asset)
                 assignment = assignments.get(item)
                 # Price revisions never invalidate solid weights or sheet developments.
                 identity = _stamp([kind, meta, assignment])
-                supply = meta.get("supplySource")
-                rate_only = supply and not (meta.get("selectable") or meta.get("modelCode"))
+                rate_only = not (meta.get("selectable") or meta.get("modelCode"))
                 self.parts[item] = (None if rate_only else identity, (identity, price, basis, rev, effective, freight))
-                if assignment and assignment[1] and not supply:
+                if assignment and assignment[1] and not rate_only:
                     for model, targets in _TARGETS.items():
                         if targets.isdisjoint(assignment[1]):
                             self.candidates[model][item] = dict(meta, id=item)

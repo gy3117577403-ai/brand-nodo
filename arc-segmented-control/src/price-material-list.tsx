@@ -20,10 +20,10 @@ import { categoryOf, costLabel, catalogEntries, specificationParents, specificat
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
 import {HubHeader, HubDialog, StructureTree, MatchBadge, type Layer} from "./material-hub";
-import {assigned, affiliation, doors, inArea, isAE, sourceLabel, sourceOf, verdict} from "./material-hub-data";
+import {assigned, affiliation, doors, inArea, isAE, sourceOf, verdict} from "./material-hub-data";
 import { attachmentCategories } from "./attachment-categories";
 
-type Props=CatalogProps&{kind:ModelKind;supplies?:boolean};
+type Props=CatalogProps&{kind:ModelKind};
 type Trial={id?:string;mode:"cost"|"faces";origin:HTMLButtonElement};
 type FaceEdit={price?:FacePrice;seed?:{material:string;dims:Record<string,number>}};
 export function MaterialCatalogView(props:Props) {
@@ -33,13 +33,13 @@ export function MaterialCatalogView(props:Props) {
     {data.error||"暂时无法读取物料目录"}<Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button>
   </div>;
   const info=data.materialCatalog;
-  const section=props.supplies?"supplies":kind;
+  const section=kind;
   const storage=info.preferenceKey?"nodo.price.hub.1."+info.preferenceKey+"."+section:"";
   return <Catalog key={storage||section} {...props} info={info} storage={storage}/>;
 }
 
 const orderByCode=new Intl.Collator("zh-CN",{numeric:true});
-function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{storage:string;info:MaterialCatalog}){
+function Catalog({kind,data,toolbarHost,onOpen,info,storage}:Props&{storage:string;info:MaterialCatalog}){
   const [scope]=useCabinetScope(false);
   const manage=!!data.canManage;
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
@@ -48,7 +48,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const [layout,saveLayout]=useState(initial);
   const [query,setQuery]=useState<Query>(()=>{
     const view=new URLSearchParams(location.search).get("library");
-    return {...resume.query,origin:view==="accessory"||view==="auxiliary"||view==="supplies"?view:"all"};
+    return {...resume.query,origin:view==="accessory"||view==="auxiliary"?view:"all"};
   });
   const [layer,launch]=useState<Layer>();
   const [compact,condense]=useState(false);
@@ -79,9 +79,8 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
   const categories=useMemo(()=>{
     const actual=catalog.map(row=>categoryOf(row.p)).filter(Boolean);
-    if(supplies)return [...new Set(actual)].sort(orderByCode.compare);
     return attachmentCategories(info.categories,[kind],actual);
-  },[catalog,info,kind,supplies]);
+  },[catalog,info,kind]);
   const models=useMemo(()=>catalog.map(row=>row.p),[catalog]);
   const parents=useMemo(()=>specificationParents(models),[models]);
   const specificationKey=useMemo(()=>{
@@ -114,7 +113,6 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     const owner=model?.kind==="auxiliary"?model:r.p;
     if(!assigned(owner,info,scope))return false;
     if(query.origin&&query.origin!=="all"&&sourceOf(owner)!==query.origin)return false;
-    if(query.origin==="supplies"&&query.supplyKind&&sourceLabel(owner)!==query.supplyKind)return false;
     if(!scope&&query.affiliation&&(query.affiliation==="已关联"?!owner.targets?.length:affiliation(owner)!==query.affiliation))return false;
     const value=verdicts.get(owner.id);
     if(manage&&isAE(scope)){
@@ -291,7 +289,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   },[price,priceVisible]);
 
   const libraryName="物料总库";
-  const controls={supplies:query.origin==="supplies",manager,specificationKey,info,manage,hidden,
+  const controls={manager,specificationKey,info,manage,hidden,
     compact,condense,launch,
     rememberMode:(v:string)=>{if(storage)try{localStorage.setItem(storage+".layout",v);}catch{/* optional */}},
     kind:query.origin==="auxiliary"?"auxiliary" as const:kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
@@ -305,7 +303,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     <span className="pc-spec" title={[r.spec,r.p.material,specificationCategory(r.p)].filter(Boolean).join(" · ")}>
       {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{specificationCategory(r.p)&&<small>{r.firstCategory}</small>}
     </span>});
-  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:query.origin==="all"?"价格":controls.supplies?"单价":costLabel(controls.kind),numeric:true,render:(_,r)=>
+  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:query.origin==="all"?"价格":costLabel(controls.kind),numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">{costLabel(r.p.kind)}</small>{rate(r,"cost")}</>});
   if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});

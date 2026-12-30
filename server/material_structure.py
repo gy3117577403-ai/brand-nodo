@@ -8,7 +8,7 @@ import re
 from workspace_common import encoded, need
 
 SECTIONS = ("顶部组件", "外门组件", "内门组件", "柜体组件", "背部组件", "内部安装",
-            "电气附件", "通风温控", "底部组件", "底座组件", "通用辅材")
+            "电气附件", "通风温控", "底部组件", "底座组件", "通用件与耗材")
 # Classify the article itself before falling back to its old usage folder.
 _RULES = [
     (2, r"内门|内置门", "内门附件"),
@@ -29,7 +29,7 @@ _RULES = [
     (5, r"安装板|承板|托板|隔板|面板", "安装板件"),
     (5, r"扩展轨|导轨|安装梁|横梁|托盘|安装条|立梁|绑线|支架|安装附件", "安装及支撑"),
     (10, r"螺[栓钉丝母柱]|垫[片圈]|隔套|铆钉|紧固|焊钉", "紧固件"),
-    (10, r"密封|胶水|辅材|消耗品", "密封及耗材"),
+    (10, r"密封|胶水|耗材|消耗品", "密封及耗材"),
 ]
 _RULES = tuple((SECTIONS[i], re.compile(pattern, re.I), leaf) for i, pattern, leaf in _RULES)
 
@@ -42,7 +42,12 @@ def layout(db, company):
     if exists(db):
         row = db.execute("SELECT revision,ordering,labels FROM material_structure WHERE company=?", (company,)).fetchone()
         if row:
-            return row[0], json.loads(row[1]), json.loads(row[2])
+            order, labels = json.loads(row[1]), json.loads(row[2])
+            # Keep user ordering and assignments made before the section was renamed.
+            old = "通用辅材"
+            return (row[0], [SECTIONS[-1] if name == old else name for name in order],
+                    {key: [SECTIONS[-1] if section == old else section, group]
+                     for key, (section, group) in labels.items()})
     return 0, list(SECTIONS), {}
 
 
@@ -57,7 +62,7 @@ def classify(item):
                     leaf = next((key for key in ("门板", "立柱", "铰链", "锁", "安装条", "弯角件", "提升器", "密封")
                                  if key in name), leaf)
                 return section, leaf
-    return (SECTIONS[-1], "其他辅材") if item.get("supplySource") else ("待分类", "待分类")
+    return "待分类", "待分类"
 
 
 def describe(db, company, items):
@@ -110,8 +115,8 @@ def retire(db, company, data, actor, now):
     meta = json.loads(item[0])
     need(not material_catalog.assignments(db, company).get(key, {}).get("targets"), "请先核对并移出关联柜型。", 409)
     need(not any(material_catalog.references(db, company, [key])[key].values()), "已有报价或项目引用，保留此档案。", 409)
-    need(not meta.get("supplySource") and meta.get("selectable") and not meta.get("kitId"),
-         "辅材、成套件和参考模型需要保留。", 409)
+    need(meta.get("selectable") and not meta.get("kitId"),
+         "成套件和参考模型需要保留。", 409)
     for table, field in (("material_standard_versions", "definition"), ("material_fitting_rules", "definition"),
                          ("cabinet_configurations", "definition"), ("material_bom_versions", "definition"),
                          ("material_ae_matches", "binding"), ("material_face_prices", ""), ("material_mount_reviews", "")):

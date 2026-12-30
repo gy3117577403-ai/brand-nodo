@@ -228,12 +228,12 @@ export function DirectoryPanel({ launch, libraryItems, refresh, busy, check, can
   const listPosition = useRef(0);
   const editOrigin = useRef("");
   const category = tab === "category";
-  // The directory endpoint also contains the other library and supplies. Scope
+  // The directory endpoint also contains the other library. Scope
   // only the category view. Cabinet coverage and change previews remain global.
   const { entries, items } = useMemo(() => {
     if (!data) return { entries: [], items: [] };
     if (!category || !launch.scope) return data;
-    const ids = new Set(libraryItems.filter(i => !i.supplySource).map(i => i.id));
+    const ids = new Set(libraryItems.map(i => i.id));
     const parts = data.items.filter(i => i.kind === launch.scope && ids.has(i.id));
     const names = new Set(attachmentCategories(data.entries.filter(e => e.kind === "category"),
       [launch.scope], parts.map(i => i.category)));

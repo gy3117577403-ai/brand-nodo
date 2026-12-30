@@ -234,7 +234,9 @@ def _match(pick, catalog, *, rate_only=False):
                 if family != standards.VARIANTS[spec]:
                     continue
         elif not spec:
-            if item.get("name") != name or not item.get("supplySource"):
+            # For an unspecified variant the caller still requires a single
+            # compatible catalogue rate. Never prefer an arbitrary variant.
+            if not name or item.get("name") != name or not item.get("selectable", True):
                 continue
         elif not (item.get("name") == name and spec in (item.get("specification"), item.get("code"))
                   or item.get("name") == name + " " + spec):
@@ -275,24 +277,42 @@ def foam_rate(db, company, rule):
         return None
 
 
+def _installed_rows(sheet, selected, catalog):
+    """Partition the charged BOM paths once by installation, never by stock family."""
+    roots = {p["id"] for p in selected}
+    parents = (sheet.get("configuration") or {}).get("parentItemIds") or {}
+    seen = set()
+    for part in sheet["rows"]:
+        path = part.get("path") or part["id"]
+        if path in seen or not part.get("charged", True) or part.get("mode") == "children":
+            continue
+        seen.add(path)
+        item = catalog.get(part["id"]) or {}
+        root = path.split("/", 1)[0]
+        extra = root in roots or part.get("source") == "选配"
+        # Flattened linked rows may have their own path. Only an actual
+        # purchased follower inherits the optional parent's cost column.
+        if not extra and item.get("kind", part.get("kind")) == "auxiliary" and not part.get("standard"):
+            visited = set()
+            while root in parents and root not in visited:
+                visited.add(root)
+                root = parents[root]
+                if root in roots:
+                    extra = True
+                    break
+        if not extra and (part.get("code") in MOUNT_CODES or part.get("name") == "安装板" or item.get("name") == "安装板"):
+            continue
+        yield path, part, extra
+
+
 def _picks(sheet, selected, catalog):
-    # One physical installation can appear as a parent, children and a linked
-    # kit. Respect the assembly's charging mode and exclude separately sold picks.
-    seen, installed = set(), set()
+    installed = {r["id"] for r in sheet["rows"]}
     excluded = {p["id"] for p in selected}
     hinge = sheet.get("hingePlan") or {}
     joint = hinge.get("joint") or {}
-    for part in sheet["rows"]:
-        path = part.get("path") or part["id"]
-        installed.add(part["id"])
-        # The cabinet's own mounting plate belongs to the developed blanks.
-        # Its former 9.50 allowance is deferred, not the studs fitted to it.
-        if (path in seen or path.split("/", 1)[0] in excluded or part.get("source") == "选配"
-                or not part.get("charged", True) or part.get("mode") == "children"
-                or part.get("code") in MOUNT_CODES or part.get("name") == "安装板"
-                or catalog.get(part["id"], {}).get("name") == "安装板"):
+    for path, part, extra in _installed_rows(sheet, selected, catalog):
+        if extra:
             continue
-        seen.add(path)
         pick = dict(part, key="bom:" + path, group=_group(part),
                     source="技术工作台 · " + (part.get("source") or "装配清单"))
         if (joint and hinge.get("count") and part.get("code") == joint["rule"]["fixedCode"]
@@ -366,7 +386,7 @@ def _price(pick, item, sheet, fields, library, bindings, today):
                     f'{result["sprayFormula"]}，{operands} × {_text(result["sprayUnit"])} = {spray:.2f} 元'))
         else:
             basis = item.get("basis")
-            row["priceSource"] = "价格库 · " + ("辅材" if item.get("supplySource") else "采购件")
+            row["priceSource"] = "价格库 · 采购件"
             unit = _purchase_rate(item, row["measure"], today)
             base = _money(unit * usage)
             row["priceSource"] += " · " + basis
@@ -424,27 +444,25 @@ def calculate(db, company, fields, sheet, selected, quantity, *, revision=None, 
     return _ledger(rows, quantity, source)
 
 
-def _selected_installations(sheet, selected, standalone):
+def _selected_installations(sheet, selected, standalone, catalog):
     """The same item can be installed under two parents, or in an automatic kit and as an option."""
     if standalone:
         for pick in selected:
             yield pick["id"], dict(pick, perUnit=1), pick
         return
     roots = {p["id"]: p for p in selected}
-    seen = set()
-    for part in sheet["rows"] if sheet else ():
-        path = part.get("path") or part["id"]
-        if path in seen or path.split("/", 1)[0] not in roots:
-            continue
-        seen.add(path)
-        if part.get("charged", True) and part.get("mode") != "children":
+    sheet = sheet or {"rows": []}
+    # A parent billed via its children still counts as an installed selection.
+    seen = {part.get("path") or part["id"] for part in sheet["rows"]}
+    for path, part, extra in _installed_rows(sheet, selected, catalog):
+        if extra:
             yield path, part, roots.get(path)
     for key in roots.keys() - seen:
         yield key, dict(roots[key], issue="缺少与选型一致的装配用量"), roots[key]
 
 
 def purchases(fields, sheet, selected, catalog, quantity, *, supplies=None, standalone=False):
-    """Only the explicit sales installations enter this ledger. Automatic kits stay in supplies."""
+    """Selected installations and charged purchasing children. Included kits stay in supplies."""
     source = "独立附件" if standalone else (supplies or {}).get("source", "技术工作台 · 选配清单")
     group = "独立附件" if standalone else "随柜选配"
     today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
@@ -453,7 +471,7 @@ def purchases(fields, sheet, selected, catalog, quantity, *, supplies=None, stan
                 if catalog.get(row.get("id"), {}).get("kind") == "auxiliary"]
     former = {p["id"] for p in (fields.get("catalogParts") or {}).get("auxiliary", ())}
     rows = []
-    for path, part, saved in _selected_installations(sheet, selected, standalone):
+    for path, part, saved in _selected_installations(sheet, selected, standalone, catalog):
         key = part["id"]
         item = catalog.get(key)
         if item and item["kind"] != "auxiliary":

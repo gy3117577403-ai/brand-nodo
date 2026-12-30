@@ -17,7 +17,7 @@ export const validTrialSize = (s:TrialSize) => [s.width,s.height].every(n =>
 // original STEP for 002 and JK has the same digest, so a mesh key alone is unsafe.
 export function trialKind(item:PriceRecord):TrialKind|undefined {
   if(item.kind!=="accessory" || item.version!==1 || item.code!==item.modelCode ||
-      item.customModel || item.supplySource) return;
+      item.customModel) return;
   const kind = item.id==="accessory-model-19" && item.code==="JN-ATT-002" ? "plate"
     : item.id==="accessory-model-106355407" && item.code===innerStandard.codes.post03 ? "post03"
     : item.id==="accessory-model-264447082" && item.code===innerStandard.codes.post0301 ? "post0301" : undefined;

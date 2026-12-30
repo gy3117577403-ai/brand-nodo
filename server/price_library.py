@@ -235,7 +235,10 @@ def recent_views(db, company, member):
 def metadata_for(row):
     if row["kind"] == "sheet":
         return sheet_rates.metadata(row["metadata"])
-    return json.loads(row["metadata"])
+    meta = json.loads(row["metadata"])
+    # An older import can still carry the retired library discriminator.
+    meta.pop("supplySource", None)
+    return meta
 
 
 def workspace_models(database):
@@ -366,6 +369,13 @@ def ae_picking(fields):
             or series == "AE" or not (model or series))
 
 
+def _manual_options(db, company, info, ctx):
+    if not ctx or ctx.get("series") in ("", "JA", "JE") or ae_picking(ctx):
+        return None
+    from standard_library import manual_options
+    return manual_options(db, company, info, ctx)
+
+
 def directory(db, company, kind, role, root, covers, quote=None, line=None, *, office=False, maintain=False,
               picking=None, assembly=False, assembly_items=()):
     need(kind in KINDS, "价格库分类无效。")
@@ -436,6 +446,11 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
             rows = [row for row in rows if not standards.unapproved_lock(row)]
         if not ctx:
             info["relations"] = {row["id"]: relations[row["id"]] for row in rows if row["id"] in relations}
+        if ctx and not assembly and not assembly_items:
+            choices = _manual_options(db, company, info, ctx)
+            if choices is not None:
+                for item in rows:
+                    item["manualOption"] = item["id"] in choices and not item.get("kitId")
         if ctx and not manager:
             rows = [row for row in rows if row["applicable"]]
         if ctx and ctx.get("model") and manager and not scoped:
@@ -746,6 +761,13 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembl
     groups = quote_groups(raw, saved)
     result = {}
     ae = ae_picking(cabinet)
+    manual = None
+    if (cabinet and cabinet.get("kind") == "cabinet" and not assembly_option and not ae
+            and not any(cabinet.get(k) for k in ("materialBom", "salesAssembly", "mountMaterial"))
+            and not any(part.get("assemblyScope") for group in saved.values() for part in group)):
+        info = material_catalog.catalog(db, company)
+        ctx = material_catalog.context(info, cabinet.get("model"), cabinet.get("series"))
+        manual = _manual_options(db, company, info, ctx)
     seen = set()
     checking = []
     for kind, candidates in groups.items():
@@ -780,6 +802,8 @@ def quote_picks(db, company, raw, saved, *, cabinet=None, confirm=False, assembl
                  (selected["measure"] == "metre" or Decimal(quantity) % 1 == 0),
                  "每台用量须大于零且不超过 10000，按米最多三位小数，其余单位为整数。")
             selected["perUnit"] = float(quantity) if selected["measure"] == "metre" else int(Decimal(quantity))
+            if manual is not None and (not retained or selected["perUnit"] != existing["perUnit"]):
+                need(key in manual, "此物料不可单独加选，请核对柜型、标配和配套关系。", 409)
             if ae and (not retained or selected["perUnit"] != existing["perUnit"]):
                 need(not standards.unapproved_lock(meta), standards.LOCK_SELECTION_ERROR, 409)
             if confirm or not retained:

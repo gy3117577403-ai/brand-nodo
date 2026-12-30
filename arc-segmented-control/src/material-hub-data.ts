@@ -5,11 +5,11 @@ import type {PriceRecord, MaterialCatalog} from "./price-library-api";
 import {inZone} from "./material-zone";
 import {excludedModel} from "./mount-scope-data";
 
-export type Source="all"|"accessory"|"auxiliary"|"supplies";
-export const sourceLabels:Record<Source,string>={all:"全部物料",accessory:"自制件",auxiliary:"采购件",supplies:"辅材"};
+export type Source="all"|"accessory"|"auxiliary";
+export const sourceLabels:Record<Source,string>={all:"全部物料",accessory:"自制件",auxiliary:"采购件"};
 export const isAE=(key:string)=>["AE","AE-101","AE-202"].includes(key);
-export const sourceOf=(p:PriceRecord):Source=>p.supplySource?"supplies":p.kind==="accessory"?"accessory":"auxiliary";
-export const sourceLabel=(p:PriceRecord)=>p.supplySource?(p.kind==="accessory"?"自制辅材":"采购辅材"):sourceLabels[sourceOf(p)];
+export const sourceOf=(p:PriceRecord):Source=>p.kind==="accessory"?"accessory":"auxiliary";
+export const sourceLabel=(p:PriceRecord)=>sourceLabels[sourceOf(p)];
 export const affiliation=(p:PriceRecord)=>!p.targets?.length?"未关联":p.targets.includes("*")?"通用物料":"已关联";
 export const area=(p:PriceRecord)=>p.section||"待分类";
 export const leaf=(p:PriceRecord)=>p.sectionGroup||p.purpose||p.category||"待分类";
@@ -40,7 +40,7 @@ function cell(p:PriceRecord,key:string,d?:Directory):Cell{
   if(record?.linked)return result("待适配","请先核对配套主件",false,false);
   if(record?.available.includes(key))return result("待适配","已具备试装条件，尚未确认此门型");
   if(p.selectable===false)return result("仅参考","参考模型不单独装配",false,false);
-  if(!p.meshUrl&&p.supplySource&&/密封胶|胶水|发泡液|胶带|清洗剂|涂料/.test(p.name))
+  if(!p.meshUrl&&/密封胶|胶水|发泡液|胶带|清洗剂|涂料/.test(p.name))
     return result("无需装配","工艺耗材按实际用量核算",false,false);
   return result("待适配",!p.meshUrl?"缺少模型或安装基准":"未完成当前门型的装配规则");
 }
