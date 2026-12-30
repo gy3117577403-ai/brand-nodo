@@ -2839,6 +2839,20 @@ def preview_material_cost(db, qid, lid, data, *, cad_root):
     return result
 
 
+def manage_sales_exhibit(db, db_path, qid, lid, data):
+    """Resolve access in the same workspace as the sales assembly preview."""
+    actor = db.principal
+    need(actor and actor.role in ("sales", "admin"), "请从正式销售工作台管理分享。", 403)
+    quote = record(db, qid)
+    need(actor.role == "admin" or quote["owner"] == actor.id, "仅经办销售可分享。", 403)
+    item = db.execute("SELECT revision FROM lines WHERE quote_id=? AND id=?", (qid, lid)).fetchone()
+    need(item, "产品已移除，请刷新。", 404)
+    try:
+        return exhibit_office.manage(db_path, actor.id, qid, lid, data, item["revision"])
+    except exhibit_office.ShareProblem as exc:
+        need(False, str(exc), 409)
+
+
 def preview_sales_scene(db, qid, lid, data, *, root):
     """Read the exact AE assembly. No new project, CAD job, quote snapshot or price binding."""
     need(not db.principal or db.principal.role in ("admin", "sales"), "当前岗位不能查看销售预览。", 403)
@@ -5743,19 +5757,9 @@ class Handler(BaseHTTPRequestHandler):
                         calculating = len(rest) == 2 and rest[1] == "calculate" and self.command == "POST"
                         if (self.command == "POST" and len(rest) == 4 and rest[1] == "lines"
                                 and rest[3] == "exhibit"):
-                            need(self.principal and self.role in ("sales", "admin") and not self.trial,
-                                 "请从正式销售工作台管理分享。", 403)
+                            need(not self.trial, "请从正式销售工作台管理分享。", 403)
                             qid, lid = uid(rest[0]), uid(rest[2])
-                            quote = record(db, qid)
-                            need(self.role == "admin" or quote["owner"] == self.owner, "仅经办销售可分享。", 403)
-                            item = db.execute("SELECT revision FROM lines WHERE quote_id=? AND id=?",
-                                              (qid, lid)).fetchone()
-                            need(item, "产品已移除，请刷新。", 404)
-                            try:
-                                result = exhibit_office.manage(self.server.db_path, self.owner, qid, lid,
-                                                               data, item["revision"])
-                            except exhibit_office.ShareProblem as exc:
-                                need(False, str(exc), 409)
+                            result = manage_sales_exhibit(db, self.server.db_path, qid, lid, data)
                             return self.reply(200, encoded(result).encode())
                         sales_pricing = len(rest) == 2 and rest[1] == "calculate-sales" and self.command == "POST"
                         remark_preview = len(rest) == 4 and rest[1] == "lines" and rest[3] == "remark-preview" and self.command == "POST"

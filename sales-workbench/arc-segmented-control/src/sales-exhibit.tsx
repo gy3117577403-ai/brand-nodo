@@ -24,15 +24,15 @@ function phone(quote:string,line:string){
   }).catch(err=>{template=undefined;throw err;});
 }
 function PhoneView({source,model}:Pick<Props,"source"|"model">){
-  const [html,show]=useState(""),[error,say]=useState("");
+  const [html,show]=useState(""),[error,say]=useState(""),[attempt,retry]=useState(0);
   useEffect(()=>{
     let stay=true;
     phone(source.quote,source.line).then(page=>{if(stay)show(page);},err=>{if(stay)say(message(err));});
     return ()=>{stay=false;};
-  },[source.quote,source.line]);
+  },[source.quote,source.line,attempt]);
   return <div className="sx-stage">
     <div className="sx-phone">
-      {error?<span role="alert">{error}</span>:html?
+      {error?<span role="alert">{error}<button onClick={()=>{say("");show("");retry(n=>n+1);}}>重新载入</button></span>:html?
         <iframe sandbox="allow-scripts" referrerPolicy="no-referrer" title="手机三维展厅预览" srcDoc={html}
           onLoad={e=>{
             try{
@@ -146,7 +146,7 @@ export function Exhibit({model,source,done}:Props){
           onChange={e=>write(e.target.value.replace(/\D/g,""))}/>}
         <button className="sx-create" data-primary disabled={!data||offline||busy||!proof||secure&&pin.length!==6}
           onClick={()=>change("create")}><Link2/>生成链接和二维码</button>
-        <small>{offline?"仅供内部预览，未向外部发送数据。":!data?"正在核对展厅连接状态。":!proof?"请刷新三维预览以获取分享权限。":
+        <small>{offline?"仅供内部预览，未向外部发送数据。":!data?(busy?"正在核对展厅连接状态。":"暂未获取展厅状态，请刷新分享记录。"):!proof?"请刷新三维预览以获取分享权限。":
           secure?"访问码不写入链接、二维码或微信文案。":"链接可转发，建议敏感方案开启访问码。"}</small>
         {notice&&<div role="status" className="sx-note">{notice}</div>}
         {manual&&<textarea value={manual} aria-label="手动复制" onFocus={e=>e.target.select()} readOnly/>}
