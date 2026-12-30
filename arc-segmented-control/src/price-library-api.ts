@@ -16,7 +16,7 @@ export const priceLabels: Record<PriceKind, string> = {
   freight: "运费单价",
 };
 export const modelKinds: ModelKind[] = ["accessory", "auxiliary"];
-export const isModelKind = (kind: PriceKind): kind is ModelKind => kind === "accessory" || kind === "auxiliary";
+export const isModelKind = (kind: string): kind is ModelKind => kind === "accessory" || kind === "auxiliary";
 export type ModelContext = { quote?: string; line?: string; model?: string; series?: string };
 export type CabinetTarget = { code: string; name: string; displayCode: string; parent: string; active: boolean; aliases: string[] };
 export type MaterialCatalog = {

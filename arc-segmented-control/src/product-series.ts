@@ -1,6 +1,6 @@
 import families from "./material-families.json";
 import snapshot from "./quote-product-catalog.json";
-import { productCatalog, type CatalogProduct, type Specs } from "./selection-api";
+import { type CatalogProduct, type Specs } from "./selection-api";
 
 type SeriesOption = {
   value: string;
@@ -34,16 +34,8 @@ export function seriesOptions(products: CatalogProduct[]) {
 }
 
 export const snapshotSeries = seriesOptions(snapshot.items);
-let currentSeries = snapshotSeries;
-let pending: Promise<SeriesOption[]> | undefined;
-
-export function loadSeries() {
-  pending ??= productCatalog().then(products => {
-    currentSeries = seriesOptions(products);
-    return currentSeries;
-  }).finally(() => { pending = undefined; });
-  return pending;
-}
+// Documents and discounts retain the original code map. Only an open selector uses the current library.
+const currentSeries = snapshotSeries;
 
 export function mergedSeries(series: string) {
   return series === "JA" || series === "JE" ? "AE" : series;

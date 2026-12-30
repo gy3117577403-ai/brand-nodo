@@ -25,6 +25,8 @@ const axis = {
 };
 const tween = (a: number, b: number, speed: number) => Math.abs(a - b) <= speed ? b : a + Math.sign(b - a) * speed;
 
+import { rememberEnclosure } from "./series-cover";
+
 // One scene and one set of controls for inline, comparison and full-screen views.
 export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scaleLayer:HTMLCanvasElement, model: SalesModel, initial: Options,
   surface: Surface, onOrbit: () => void, onFocus: (name: string) => void) {
@@ -220,6 +222,7 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scale
     dragging = false;
     direction.copy(camera.position).sub(controls.target).normalize();
   }
+  let coverReady = false;
   function paint(now: number) {
     frame = 0;
     if (disposed || !active || !width || !height) return;
@@ -248,6 +251,10 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scale
     const changing = parts.style(step,see,hover,focus);
     floor.material.opacity = .105 * (1 - see * .64) * (1 - spread * .5) * (focus ? .2 : 1);
     renderer.render(scene,camera);
+    if (!coverReady && !state.still && !spread && !state.open && !see && !focus) {
+      coverReady = true;
+      rememberEnclosure(canvas, spec.model);
+    }
     parts.overlay(camera,width,height,state.names,state.guides && spread > .015,focus,
       hover && message && pointer ? {part:hover,...pointer} : undefined);
     if (annotated) ink.clearRect(0,0,width,height);

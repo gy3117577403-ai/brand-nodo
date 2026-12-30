@@ -26,7 +26,7 @@ function missingConfiguration(fields: Specs) {
   else if (!model || !frontDoor) need.push("门型");
   if (!cabinetLabel(cabinetCategory(fields)) && (!material || fields.cabinetMaterial !== undefined)) need.push("柜体材质");
   if (!(Number(thickness) > 0)) need.push("箱体料厚");
-  if (!(Number(quantity) > 0)) need.push("选型数量");
+  if (!(Number(quantity) > 0)) need.push("数量");
   return need.length ? "请补充" + need.join("、") + "，系统将自动匹配附件。" : "";
 }
 

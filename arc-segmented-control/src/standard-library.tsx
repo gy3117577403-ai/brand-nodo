@@ -159,7 +159,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
       const next=await loadBook(target,controller.signal,revision);
       if(!controller.signal.aborted) {
         adopt(next,revision!==undefined);
-        if(!book && start) {
+        if(!book && start?.item) {
           const item=next.items.find(i=>i.parts?.some(part=>part.id===start.item))?.id ?? start.item;
           const node=next.nodes.find(n=>n.itemId===item || n.rules.some(r=>r.itemId===item));
           if(node) reveal(node.id);
@@ -214,7 +214,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
   const versions = revision && revision!==published ? "草稿 V"+revision+" · "+live : live;
   const catalog = new Map(items.map(p=>[p.id,p]));
   const innerSlot = (n:ConfigNode) => catalog.get(n.itemId)?.kind === "inner";
-  const matches = (t:ConfigBook["targets"][number]) => [t.name,t.code,t.parent].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
+  const matches = (t:ConfigBook["targets"][number]) => [t.name,t.code,t.displayCode,t.parent].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
   const groups = targets.filter(t=>!t.parent || !targets.some(p=>p.code===t.parent)).map(t=>{
     const children=targets.filter(child=>child.parent===t.code && (matches(t)||matches(child)));
     return matches(t)||children.length ? [t,...children] : [];
@@ -287,7 +287,9 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
         {groups.map(group=><div key={group[0].code}>
           {group.map((t,i)=><button key={t.code} data-child={i>0||undefined} aria-current={t.code===target}
             disabled={!!busy} onClick={()=>{if(t.code!==target)ask(()=>read(t.code));}}>
-            {t.name}{!t.name.includes(t.code)&&<small>{t.code}</small>}</button>)}
+            {t.name}{!t.name.includes(t.displayCode||t.code)&&<small title={t.code}>{t.displayCode||t.code}</small>}
+            {t.selectionPaused&&<small>暂停新选型</small>}
+            {["JA","JE"].includes(t.code)&&<small>AE 历史映射</small>}</button>)}
         </div>)}
         {!groups.length&&<p>未找到柜型</p>}
       </nav>

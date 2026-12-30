@@ -188,7 +188,7 @@ def _example(items, target):
 
 def _catalog(db, company, target):
     info = material_catalog.catalog(db, company)
-    targets = [{k: entry[k] for k in ("code", "name", "parent")}
+    targets = [{k: entry[k] for k in ("code", "name", "parent", "displayCode", "selectionPaused") if k in entry}
                for entry in info["cabinetIndex"].values() if entry["active"]]
     codes = [t["code"] for t in targets]
     need(codes, "请先维护可用产品系列。")

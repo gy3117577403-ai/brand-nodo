@@ -74,6 +74,7 @@ import sales_assembly
 import sales_coating
 import sales_estimate_cache
 import exhibit_office
+import series_catalog
 import sales_measure_cache
 import sales_material
 import sales_door_lock
@@ -240,7 +241,7 @@ def init(path, *, route_orders=False):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + mount_reviews.SCHEMA + quote_flow.SCHEMA
-                         + standard_library.SCHEMA
+                         + standard_library.SCHEMA + series_catalog.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + engineering_production.SCHEMA
                          + contracts.SCHEMA + quote_ledger.SCHEMA
@@ -2467,6 +2468,7 @@ def configuration_fields(db, qid, line, data, confirm=False):
             if key in line["fields"] and key not in data:
                 data = {**data, key: line["fields"][key]}
     fields = checked_fields(data, {file["id"] for file in line["files"]}, confirm)
+    series_catalog.check_change(db, COMPANY, line["fields"], fields)
     need((fields["kind"] == "accessory") == (line["fields"].get("kind") == "accessory"),
          "请在产品栏点击「＋」，选择「新增独立附件」。")
     if "mountMaterial" in fields:
@@ -4894,7 +4896,48 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             db.close()
 
+    def serve_series(self, query, origin):
+        need(self.role == "sales" or price_library.can_open_library(self.role, office=bool(self.principal)),
+             "当前岗位无权查看产品系列。", 403)
+        editable = self.role == "admin" and (not self.principal or self.principal.role == "admin")
+        headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        with closing(self.connect_workspace()) as db, db:
+            if self.command == "GET" and "picture" in query:
+                return self.reply(200, series_catalog.picture(db, COMPANY, query["picture"][0]), "image/jpeg", headers)
+            if self.command == "GET" and "detail" in query:
+                need(editable, "仅管理员可查看引用与修改记录。", 403)
+                db.execute("BEGIN")
+                result = series_catalog.details(db, COMPANY, query["detail"][0])
+            else:
+                data = None
+                if self.command == "POST":
+                    need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "prices",
+                         "请求来源无效。", 403)
+                    length = int(self.headers.get("Content-Length", 0))
+                    need(0 < length <= 160 * 1024, "请缩小系列图片或减少型号。", 413)
+                    data = json.loads(self.rfile.read(length))
+                    need(isinstance(data, dict), "系列请求无效。")
+                    if data.get("action") in ("favorite", "recent"):
+                        db.execute("BEGIN IMMEDIATE")
+                        pref = series_catalog.personal(db, COMPANY, self.owner, data)
+                        db.commit()
+                        return self.reply(200, encoded(pref).encode(), extra=headers)
+                    need(editable, "仅管理员可维护产品系列。", 403)
+                else:
+                    need(self.command == "GET", "产品系列操作无效。", 405)
+                raw = quote_calculation.product_catalog(local_only=bool(self.trial))["items"]
+                db.execute("BEGIN IMMEDIATE" if data is not None else "BEGIN")
+                if data is not None:
+                    key = series_catalog.maintain(db, COMPANY, data, raw,
+                                                  self.principal.name if self.principal else self.role, now())
+                    if self.principal:
+                        accounts.audit(db, self.owner, "维护产品系列", key)
+                result = series_catalog.listing(db, COMPANY, self.owner, raw, editable)
+        return self.reply(200, encoded(result).encode(), extra=headers)
+
     def serve_materials(self, action, query, origin):
+        if action == "series":
+            return self.serve_series(query, origin)
         manager = self.role in material_catalog.MANAGERS
         office = bool(self.principal)
         allowed = price_library.maintenance_kinds(self.role, office=office,

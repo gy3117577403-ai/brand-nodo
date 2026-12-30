@@ -3,11 +3,12 @@ import { MapPin, ScanLine } from "lucide-react";
 import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
 import { Input } from "./arc/input/input";
-import { NumberField } from "./arc/number-field/number-field";
+import { SeriesField } from "./series-library";
+import { allowDoor, SeriesQuantity, useFamilyOptions } from "./series-form";
 import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
 import { kindNames, selectionCoatingSpecifications, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
-import { catalogModel, usesCombinedDoorField, loadSeries, selectedSeries, seriesLabel, snapshotSeries } from "./product-series";
+import { catalogModel, usesCombinedDoorField, selectedSeries } from "./product-series";
 import { QuoteColorField } from "./quote-color-field";
 import { useLoadingTime } from "./quote-cost-progress";
 import { cabinetLabel, cabinetOptions, cabinetValue, isSalesAE } from "./selection-mount-material";
@@ -16,7 +17,7 @@ export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
   doorHinge: "铰链方向",
   model: "产品型号",
-  quantity: "选型数量",
+  quantity: "数量",
   unit: "单位",
   material: "材质",
   thickness: "板厚",
@@ -218,10 +219,7 @@ export function SpecForm({
   const [materialLoadFailed, setMaterialLoadFailed] = useState(false);
   const [coatings, setCoatings] = useState<Awaited<ReturnType<typeof selectionCoatingSpecifications>>["items"]>();
   const [coatingLoadFailed, setCoatingLoadFailed] = useState(false);
-  const [series, setSeries] = useState(snapshotSeries);
-  const [catalogOffline, setCatalogOffline] = useState(false);
-  const product = selectedSeries(f, series);
-  const historical = seriesLabel(f, series);
+  const { source, product, profile, selector } = useFamilyOptions(f);
   const combinedDoor = usesCombinedDoorField(product?.value ?? f.series);
   const currentDoor = combinedDoor ? doorValue(f) : f.frontDoor;
   const set = (k: SpecKey, value: string) => onChange({
@@ -229,12 +227,6 @@ export function SpecForm({
     ...(k === "frontDoor" && product ? { model: catalogModel(product, value, f.model) } : {}),
     ...(k === "frontDoor" && combinedDoor ? { rearDoor: "" } : {}),
   });
-  useEffect(() => {
-    let active = true;
-    void loadSeries().then(value => { if (active) setSeries(value); })
-      .catch(() => { if (active) setCatalogOffline(true); });
-    return () => { active = false; };
-  }, []);
   useEffect(() => {
     if (!useMaterialCatalog) return;
     let active = true;
@@ -252,7 +244,8 @@ export function SpecForm({
   }, []);
   const ae = cabinet && (f.model === "AE-101" || f.model === "AE-202");
   const grades = (materials ?? []).filter(option =>
-    !cabinet || !/^(?:镀锌板|SGCC)$/i.test(option.value.trim()));
+    !cabinet || (!/^(?:镀锌板|SGCC)$/i.test(option.value.trim()) &&
+      (!profile?.materials.length || profile.materials.includes(option.value))));
   const materialOptions = f.material && !grades.some(item => item.value === f.material)
     ? [...grades, { value: f.material, label: f.material + "（原记录）", disabled: true }]
     : grades;
@@ -314,7 +307,8 @@ export function SpecForm({
     </div>
   );
   const selectedMaterial = cabinetValue(f);
-  const cabinetChoices = cabinetOptions(materials ?? []);
+  const cabinetChoices = cabinetOptions(materials ?? []).filter(item=>item.value===selectedMaterial ||
+    !profile?.materials.length || profile.materials.includes(item.value==="cold_rolled"?"冷轧板":item.value));
   const chooseMaterial = salesAE ? (
     <div data-spec="cabinetMaterial" className="sel-field">
       {bind("material", selectedMaterial !== cabinetValue(savedFields) ? savedFields.material : "")}
@@ -342,63 +336,46 @@ export function SpecForm({
     </div>
   );
   function chooseSeries(value: string) {
-    if (!value && (product || ae)) {
-      onChange({ ...f, kind: "", model: "", series: "", variantCode: "", cabinetMaterial: undefined, cabinetGrade: undefined,
-        mountMaterial: undefined, doorLock: undefined, innerEquipment: undefined });
-      return;
-    }
-    const option = series.find(item => item.value === value);
-    if (!option || option.value === product?.value) return;
+    const option = source.book?.rows.find(item => item.value === value);
+    if (!option?.usable || option.value === product?.value) return;
+    const thickness = !f.kind && (!f.thickness || f.thickness === "1.5") && option.profile.thickness
+      ? option.profile.thickness : f.thickness;
+    const reset = { catalogParts: undefined, materialBom: undefined, bomPlan: undefined, sheetStock: undefined,
+      doorHinge: "", thickness, material: option.profile.materials.length && !option.profile.materials.includes(f.material) ? "" : f.material };
     const onlyCode = option.products.length === 1 ? option.products[0].product_code : "";
     const nextCombined = usesCombinedDoorField(option.value);
     const previousDoor = currentDoor === "LEFT_SINGLE" || currentDoor === "RIGHT_SINGLE" ? "SINGLE" : currentDoor;
-    const frontDoor = nextCombined
+    const proposed = nextCombined
       ? (aeDoors.some(door => door.value === currentDoor) ? currentDoor : "")
       : (onlyCode.match(/_(SINGLE|DOUBLE)$/)?.[1] ?? previousDoor);
+    const frontDoor = option.profile.doors.includes(proposed) ? proposed :
+      option.profile.doors.length === 1 ? option.profile.doors[0] : "";
     const material: Partial<Specs> = option.value !== "AE" ? {
       cabinetMaterial: undefined, cabinetGrade: undefined, mountMaterial: undefined, doorLock: undefined, innerEquipment: undefined,
     }
-      : isSalesAE(savedFields) ? { cabinetMaterial: savedFields.cabinetMaterial, material: savedFields.material,
+      : isSalesAE(savedFields) && (!option.profile.materials.length || option.profile.materials.includes(savedFields.material)) ? { cabinetMaterial: savedFields.cabinetMaterial, material: savedFields.material,
         mountMaterial: savedFields.mountMaterial, doorLock: savedFields.doorLock ? "stock" : undefined }
       : { cabinetMaterial: "", material: "", mountMaterial: plate };
-    onChange({ ...f, cabinetGrade: undefined, ...material, kind: "cabinet", series: option.value, variantCode: option.variant,
+    onChange({ ...f, ...reset, salesAssembly: undefined, temporaryPrices: undefined,
+      cabinetGrade: undefined, ...material, kind: "cabinet", series: option.value, variantCode: option.variant,
       model: nextCombined && !frontDoor ? "" : catalogModel(option, frontDoor),
       frontDoor, rearDoor: nextCombined ? "" : f.rearDoor, unit: "台" });
   }
-  const unchangedKind = historical || (f.kind ? kindNames[f.kind] : "");
-  const oldOption = !product && unchangedKind ? [{ value: "historical", label: unchangedKind, disabled: true }] : [];
   return (
     <div className="sel-specs" data-kind={f.kind} data-editable={!readOnly || undefined}>
       <div className="sel-grid">
-        <div data-spec="kind">
-          <Combobox
-            label="产品系列" aria-invalid={problem === "kind"}
-            value={product?.value ?? (oldOption.length ? "historical" : "")}
-            options={[...oldOption, ...series]}
-            emptyMessage="没有匹配的产品系列"
-            placeholder="选择产品系列"
-            disabled={readOnly}
-            onValueChange={chooseSeries}
-          />
-          {catalogOffline && <small className="sel-muted">当前显示已归档的产品目录</small>}
-          {hint("kind")}
-        </div>
-        <div data-spec="quantity">
-          <NumberField
-            id="selection-quantity"
-            label="选型数量"
-            locale="zh-CN"
-            size="sm"
-            min={integerQuantity ? 1 : 0.001}
-            max={integerQuantity ? 99999999 : undefined}
-            step={integerQuantity ? 1 : 0.001}
-            formatOptions={{ minimumFractionDigits: 0, maximumFractionDigits: integerQuantity ? 0 : 3 }}
-            textInput={integerQuantity ? { value: f.quantity, invalid: !!quantityError, onChange: text => set("quantity", text) } : undefined}
-            value={quantityError ? 1 : Number(f.quantity) || 1}
-            disabled={readOnly}
-            onValueChange={(v) => set("quantity", String(v))}
-          />
-          {quantityError ? <small className="sel-field-problem" role="alert">{quantityError}</small> : hint("quantity")}
+        <div className="sc-pair">
+          <div data-spec="kind">
+            <SeriesField key={productKey} {...selector} changes={row=>{
+              const changes=selector.changes(row);
+              if(changes.length && (f.innerEquipment || f.doorLock || f.salesAssembly))changes.push("门锁、内门及联动件将按新系列重新匹配。");
+              if(changes.length && Object.keys(f.temporaryPrices||{}).length)changes.push("原选配件临时价不会带入新系列。");
+              return changes;
+            }} apply={chooseSeries} disabled={readOnly} invalid={problem === "kind"}/>
+            {hint("kind")}
+          </div>
+          <SeriesQuantity key={productKey} fields={f} disabled={readOnly} integer={integerQuantity} change={v=>set("quantity",v)}
+            error={quantityError}>{hint("quantity")}</SeriesQuantity>
         </div>
         {cabinet && <DimensionsInput key={productKey} fields={f} onChange={onChange} readOnly={readOnly} problem={problem} issueMessage={issueMessage}
           tools={<>
@@ -441,14 +418,14 @@ export function SpecForm({
         {combinedDoor ? <div data-spec="frontDoor" className="sel-field">
           {bind("frontDoor")}
           <Select label="门型" hideLabel
-            value={currentDoor === "SINGLE" ? "" : currentDoor} options={aeDoors}
+            value={currentDoor === "SINGLE" ? "" : currentDoor} options={aeDoors.filter(d=>allowDoor(profile,d.value,currentDoor))}
             placeholder={currentDoor === "SINGLE" ? doorOptionLabel(currentDoor, true) : "选择门型"}
             disabled={readOnly} aria-invalid={problem === "frontDoor"} onValueChange={value => set("frontDoor", value)} />
           {hint("frontDoor")}
         </div> : <div className="sel-door-fields">
           {cabinetDoorFields.map(key => <div key={key} data-spec={key} className="sel-field">
             {bind(key)}
-            <Select label={labels[key]} value={ae&&key==="frontDoor"?(f.model==="AE-101"?"SINGLE":"DOUBLE"):f[key] ?? ""} options={key === "frontDoor" ? frontDoors : rearDoors}
+            <Select label={labels[key]} value={ae&&key==="frontDoor"?(f.model==="AE-101"?"SINGLE":"DOUBLE"):f[key] ?? ""} options={key === "frontDoor" ? frontDoors.filter(d=>allowDoor(profile,d.value,f.frontDoor)) : rearDoors}
               placeholder={"选择" + labels[key]} disabled={readOnly||ae&&key==="frontDoor"} onValueChange={value => set(key, value)} />
             {hint(key)}
           </div>)}

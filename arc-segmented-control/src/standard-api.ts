@@ -19,7 +19,7 @@ export type ConfigSpec = {
   material: string; door: string; hinge: string; selected: string[]; measurements: Record<string, number>;
 };
 export type ConfigBook = {
-  targets: { code: string; name: string; parent: string }[];
+  targets: { code: string; name: string; parent: string; displayCode?: string; selectionPaused?: boolean }[];
   target: string; items: ConfigItem[]; editable: boolean; nodes: ConfigNode[];
   revision: number; published: number; sample: boolean;
   source?: string; live?: number;

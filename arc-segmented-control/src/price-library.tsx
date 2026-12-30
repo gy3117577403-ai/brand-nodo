@@ -18,6 +18,7 @@ import { PriceEditor } from "./price-editor";
 import { CabinetFaceLibrary } from "./price-cabinet-faces";
 import { StandardLibrary } from "./standard-library";
 import "./price-workspace.css";
+import { SeriesLibrary } from "./series-library";
 import {
   amount, isModelKind, loadPriceHistory, priceKinds, priceLabels, recordPriceView,
   type PriceKind, type PriceRecord, type QuoteUse,
@@ -291,7 +292,7 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   </>;
 }
 
-type LibrarySection = PriceKind | "supplies" | "quotes" | "standards";
+type LibrarySection = PriceKind | "series" | "supplies" | "quotes" | "standards";
 
 // Keep the source record's kind for edits and refresh both sources after a mutation.
 function SupplyLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement | null; target?:PriceTarget }) {
@@ -314,9 +315,14 @@ function SupplyLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement | 
   return <LibraryContent kind="auxiliary" supplies loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
 }
 
-function PriceLibrary({ kind, select, target, canViewFacePrices }: {
+function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
   kind: LibrarySection; select: (kind: LibrarySection) => void; target?: PriceTarget; canViewFacePrices: boolean;
 }) {
+  const seriesExit = useRef<((leave:()=>void)=>void)|null>(null);
+  const select = useCallback((next:LibrarySection) => {
+    if (kind==="series" && seriesExit.current) seriesExit.current(()=>navigate(next));
+    else navigate(next);
+  }, [kind,navigate]);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const guard = useRef<((leave:()=>void)=>void)|null>(null);
   const requested = useRef<{target:string;item:string} | undefined>(undefined);
@@ -344,10 +350,12 @@ function PriceLibrary({ kind, select, target, canViewFacePrices }: {
             ])}
             {canViewFacePrices && <TabsTrigger value="quotes">柜体面价</TabsTrigger>}
             <TabsTrigger value="standards">标准配置库</TabsTrigger>
+            <TabsTrigger value="series">产品系列库</TabsTrigger>
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
+      {kind === "series" && <TabsContent value="series"><SeriesLibrary exit={seriesExit} openStandard={target=>{requested.current={target,item:""};select("standards");}}/></TabsContent>}
       <TabsContent value="supplies" data-materials>
         <SupplyLibrary toolbarHost={toolbarHost} target={kind==="supplies"?target:undefined}/>
       </TabsContent>
@@ -371,10 +379,10 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
     if(!active){page=null;previous="accessory";root.render(null);return;}
     const review=canReviewAssembly&&route.get("library")==="mount-rules";
     const tab = route.get("library");
-    const kind = tab === "standards" || tab === "supplies" || (tab === "quotes" && canViewFacePrices) ? tab :
+    const kind = tab === "series" || tab === "standards" || tab === "supplies" || (tab === "quotes" && canViewFacePrices) ? tab :
       priceKinds.find((type) => type === tab) ?? "accessory";
     const id = route.get("priceItem");
-    const target = id && (kind==="supplies" || (kind !== "standards" && kind !== "quotes" && isModelKind(kind)))
+    const target = id && (kind==="supplies" || (kind !== "series" && kind !== "standards" && kind !== "quotes" && isModelKind(kind)))
       ? { id, version: route.get("modelVersion") } : undefined;
     if(!review){
       previous=kind;

@@ -118,6 +118,8 @@ def public(entries):
             continue
         index[key] = dict(code=key, displayCode=entry["code"], name=entry["name"], active=active,
                           aliases=entry["aliases"], parent=entry["parent"])
+        if entry.get("selection", {}).get("enabled") is False:
+            index[key]["selectionPaused"] = True
         if entry["kind"] == "family":
             if entry["strict"]:
                 strict.append(key)
@@ -203,7 +205,7 @@ def write(db, company, batch, changes):
     db.execute("INSERT INTO material_directory_log VALUES(?,?,?)", (company, batch, encoded(changes)))
 
 
-def referenced_cabinets(db, company, entries):
+def referenced_cabinets(db, company, entries, *, standards=True):
     # Documents can reference a model without containing a selected material.
     found = set()
     queries = [
@@ -234,6 +236,10 @@ def referenced_cabinets(db, company, entries):
             for field in row:
                 if field:
                     scan(json.loads(field))
+    if standards and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cabinet_configurations'").fetchone():
+        # Protect both published configurations and drafts from a deletion or an undo of a new family.
+        found.update(row[0] for row in db.execute("SELECT DISTINCT target FROM cabinet_configurations WHERE company=?",
+                                                 (company,)))
     info = public(entries)
     codes = set()
     for code in found:

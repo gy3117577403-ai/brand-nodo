@@ -806,7 +806,7 @@
 }
 #sales-record .quote-accessory-fields [data-spec] label::after,
 #sales-record .quote-product-entry label::after,
-#sales-record .sel-specs[data-editable] :is([data-spec="kind"], [data-spec="quantity"], [data-spec="doorHinge"], [data-spec="finish"], [data-spec="requirements"]) label::after,
+#sales-record .sel-specs[data-editable] :is([data-spec="doorHinge"], [data-spec="finish"], [data-spec="requirements"]) label::after,
 #sales-record .sel-specs[data-editable]:is([data-kind="cabinet"], [data-kind="sheet"]) :is([data-spec="cabinetMaterial"], [data-spec="material"], [data-spec="thickness"]) label::after,
 #sales-record .sel-specs[data-editable] :is(.dimension-heading strong, .sel-surface-fields h3)::after {
   content: " *";

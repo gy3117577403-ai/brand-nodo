@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { SeriesLibrary } from "./series-library";
 import { ArrowUpRight } from "lucide-react";
 import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
@@ -230,7 +231,7 @@ function LibraryTab({ kind, toolbarHost, supplies = false }: { kind: PriceKind; 
   </Dialog>;
 }
 
-type LibrarySection = PriceKind | "supplies" | "quotes";
+type LibrarySection = PriceKind | "series" | "supplies" | "quotes";
 
 function PriceLibrary({ kind, select, canViewFacePrices }: {
   kind: LibrarySection;
@@ -238,9 +239,13 @@ function PriceLibrary({ kind, select, canViewFacePrices }: {
   canViewFacePrices: boolean;
 }) {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
-  return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(kind==="supplies" || (kind!=="quotes" && isModelKind(kind)))||undefined}>
+  const guard = useRef<((leave:()=>void)=>void)|null>(null);
+  return <MaterialZoneProvider><div className="arc-workbench-theme price-library" data-materials={(kind==="supplies" || (kind!=="series" && kind!=="quotes" && isModelKind(kind)))||undefined}>
     <h1 className="workspace-title">价格库</h1>
-    <Tabs value={kind} onValueChange={(value) => select(value as LibrarySection)} className="price-library-tabs">
+    <Tabs value={kind} onValueChange={(value) => {
+      const leave=()=>select(value as LibrarySection);
+      if(kind==="series"&&guard.current)guard.current(leave);else leave();
+    }} className="price-library-tabs">
       <div className="price-library-bar">
         <div className="price-tabs-slot">
           <TabsList aria-label="价格资料分类" variant="workbench">
@@ -249,10 +254,12 @@ function PriceLibrary({ kind, select, canViewFacePrices }: {
               type === "auxiliary" && <TabsTrigger key="supplies" value="supplies">辅材库</TabsTrigger>,
             ])}
             {canViewFacePrices && <TabsTrigger value="quotes">面价库</TabsTrigger>}
+            <TabsTrigger value="series">产品系列库</TabsTrigger>
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
+      {kind === "series" && <TabsContent value="series"><SeriesLibrary exit={guard}/></TabsContent>}
       <TabsContent value="supplies" data-materials>
         <Tabs defaultValue="auxiliary">
           <TabsList variant="workbench" aria-label="辅材来源">
@@ -283,7 +290,7 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
   return (active: boolean, tab: string | null) => {
     if(!active){page=null;previous="accessory";root.render(null);return;}
     const review=tab==="mount-rules";
-    const kind = tab === "supplies" ? "supplies" : tab === "quotes" && canViewFacePrices ? "quotes" : priceKinds.find((type) => type === tab) || "accessory";
+    const kind = tab === "series" ? "series" : tab === "supplies" ? "supplies" : tab === "quotes" && canViewFacePrices ? "quotes" : priceKinds.find((type) => type === tab) || "accessory";
     if(!review){
       previous=kind;
       page=<PriceLibrary kind={kind} select={switchTab} canViewFacePrices={canViewFacePrices}/>;
