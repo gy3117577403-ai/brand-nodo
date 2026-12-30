@@ -281,6 +281,7 @@ def _dependencies(db, company, qid, doc, catalog, only_key=None):
         sheets = [r for r in catalog.sheets if sheet_rates.identity(r[0])[0] in families]
         finish = (fields.get("finish") or "").strip()
         textures = {"橘纹" if finish == "桔纹" else finish, (line.get("coatingSetting") or {}).get("mode")}
+        textures.update((fields.get("surfaceRates") or {}).values())
         result[key] = dict(structure=_stamp([assembly, engineering.get(key), independent]),
                            sheets=_stamp(sheets), supplies=supplies,
                            coating=_stamp({k: v for k, v in catalog.coating.items() if k in textures}))

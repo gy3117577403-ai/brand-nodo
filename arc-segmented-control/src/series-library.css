@@ -1,7 +1,7 @@
 /* Product series uses Arc controls in both workbenches. Match the actual form width. */
 .sel-specs .sel-grid { container: spec-line / inline-size; }
 .sel-specs .sc-pair {
-  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1.38fr) minmax(124px,1fr); align-items:start; gap:10px;
+  grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1.3fr) minmax(106px,1fr); align-items:start; gap:10px;
   --sc-font:var(--quote-serif,"Noto Serif SC","Songti SC",SimSun,serif);
   --foreground:#173f4c; --text-secondary:#5a7783; --border:#d5e5e9; --border-strong:#83b7be;
   --space-2:5px; --control-height-sm:36px; --number-field-width:100%; --radius-control:10px;
@@ -54,7 +54,7 @@
 .sel-specs .sc-pair:has([role=alert]) :is(.sc-select[aria-invalid=true],div:has(>button):has(input[aria-invalid=true])) {border-color:#bd5553;}
 .sc-problem {color:#995644;font-size:12px;line-height:1.55;}
 .sc-options {--foreground:#193e4d;--surface-raised:#fbfefe;--accent:#07757a;--text-sm:13px;font-family:var(--quote-serif,"Noto Serif SC",SimSun,serif);}
-@container spec-line (width < 264px) { .sel-specs .sc-pair {grid-template-columns:minmax(0,1fr);gap:7px;} }
+@container spec-line (width < 226px) { .sel-specs .sc-pair {grid-template-columns:minmax(0,1fr);gap:7px;} }
 @container spec-line (width < 380px) { .sc-pair .sc-quantity[data-long] {grid-column:1/-1;} }
 .sel-specs .sc-pair:has([data-long]) {grid-template-columns:minmax(0,1fr) minmax(176px,1fr);}
 @container spec-line (width < 380px) { .sel-specs .sc-pair:has([data-long]) {grid-template-columns:minmax(0,1fr);} }

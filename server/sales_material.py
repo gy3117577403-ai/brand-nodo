@@ -317,7 +317,8 @@ def preview(db, company, qid, line, fields, grade, cad_root, *, source=None, par
     setting = line.get("coatingSetting", {})
     coating = cached.get("coating")
     if coating is None:
-        coating = sales_coating.calculate(db, company, blanks["cuts"], fields.get("finish"), setting, qty, blanks["source"])
+        coating = sales_coating.calculate(db, company, blanks["cuts"], fields.get("finish"), setting, qty, blanks["source"],
+                                          fields.get("surfaceRates"))
         if book:
             book.put("coating", coating)
     return _summary(components, qty, blanks, plates, choice, coating, setting)

@@ -7,6 +7,8 @@ import { doorNames, maintain, preference, useSeriesBook, type Book, type Change,
 import { editData, SeriesDetail, SeriesEditor, type Order } from "./series-editor";
 import { motion, useReducedMotion } from "motion/react";
 import { LayoutMenu, useSeriesLayout } from "./series-layout";
+import { type Foundation } from "./series-data";
+import { FoundationLibrary } from "./foundation-library";
 import { SeriesCover } from "./series-cover";
 import "./series-library.css";
 
@@ -180,7 +182,7 @@ function Shelf({book,source,guard,picker,openStandard}:StandardLink & {book:Book
     {discard&&<div className="sc-notice" role="alert">尚未保存系列修改
       <button type="button" className="sc-link" onClick={()=>leave(undefined)}>继续编辑</button>
       <button type="button" className="sc-link" onClick={()=>{leave(undefined);discard();}}>放弃修改</button></div>}
-    {editor?<SeriesEditor {...common} data={editor.data} row={row} copy={editor.copy}
+    {editor?<SeriesEditor {...common} grades={book.foundations?.material.filter(m=>m.active).map(m=>m.code)} data={editor.data} row={row} copy={editor.copy}
       update={data=>edit({...editor,data})} save={()=>void save(editor.data)}/>:
       target&&picker?<div className="sc-subpage sc-impact">
         <button type="button" className="sc-link" onClick={back}><ArrowLeft size={15}/>返回列表</button>
@@ -266,7 +268,19 @@ function Ready({source,guard,picker,openStandard}:StandardLink & {source:Source;
 export function SeriesLibrary({exit,openStandard}:StandardLink & {exit?:ExitGuard}) {
   const source=useSeriesBook();
   const own=useRef<((go:()=>void)=>void)|null>(null);
-  return <section className="sc-page" aria-label="产品系列库"><Ready source={source} guard={exit||own} openStandard={openStandard}/></section>;
+  const [group,setGroup]=useState<Foundation|"series">("series");
+  const guard=exit||own;
+  const tabs={series:"产品系列库",material:"柜体材质库",finish:"表面处理库",color:"色号库"};
+  function switchTo(key:keyof typeof tabs) {
+    if(key===group)return;
+    if(guard.current)guard.current(()=>setGroup(key));else setGroup(key);
+  }
+  return <section className="sc-page fd-page" aria-label="选型基础库">
+    <nav className="fd-tabs" aria-label="基础资料分类">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(k=>
+      <button type="button" aria-pressed={group===k} key={k} onClick={()=>switchTo(k)}>{tabs[k]}</button>)}</nav>
+    {group==="series"?<Ready source={source} guard={guard} openStandard={openStandard}/>:
+      <FoundationLibrary source={source} guard={guard} kind={group}/>}
+  </section>;
 }
 
 type Item={value:string;label:string;disabled?:boolean};

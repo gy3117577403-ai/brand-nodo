@@ -350,7 +350,7 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
             ])}
             {canViewFacePrices && <TabsTrigger value="quotes">柜体面价</TabsTrigger>}
             <TabsTrigger value="standards">标准配置库</TabsTrigger>
-            <TabsTrigger value="series">产品系列库</TabsTrigger>
+            <TabsTrigger value="series">选型基础库</TabsTrigger>
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />

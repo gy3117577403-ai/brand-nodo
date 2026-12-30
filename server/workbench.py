@@ -75,6 +75,7 @@ import sales_coating
 import sales_estimate_cache
 import exhibit_office
 import series_catalog
+import selection_foundation
 import sales_measure_cache
 import sales_material
 import sales_door_lock
@@ -241,7 +242,7 @@ def init(path, *, route_orders=False):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + mount_reviews.SCHEMA + quote_flow.SCHEMA
-                         + standard_library.SCHEMA + series_catalog.SCHEMA
+                         + standard_library.SCHEMA + series_catalog.SCHEMA + selection_foundation.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + engineering_production.SCHEMA
                          + contracts.SCHEMA + quote_ledger.SCHEMA
@@ -1935,6 +1936,8 @@ def insert_draft_line(db, qid, key, seed, configuration=None, *, cabinet=None, v
     fields = initial_fields(seed) if configuration is None else checked_fields(configuration, set(), False)
     if "mountMaterial" in fields:
         bind_sales_stock(db, qid, fields, {})
+    if configuration is not None:
+        selection_foundation.bind(db, COMPANY, {}, fields)
     if fields["kind"] == "accessory":
         seed["standaloneAccessory"] = True
         need(positive(fields["quantity"]) and float(fields["quantity"]).is_integer() and fields["unit"],
@@ -2481,6 +2484,7 @@ def configuration_fields(db, qid, line, data, confirm=False):
         if body:
             fields["material"] = body.get("grade") or engineering_stock.CATEGORIES[body["category"]]
             fields["thickness"] = format(body["thickness"], "g")
+    selection_foundation.bind(db, COMPANY, line["fields"], fields)
     return fields
 
 
@@ -4922,16 +4926,21 @@ class Handler(BaseHTTPRequestHandler):
                         pref = series_catalog.personal(db, COMPANY, self.owner, data)
                         db.commit()
                         return self.reply(200, encoded(pref).encode(), extra=headers)
-                    need(editable, "仅管理员可维护产品系列。", 403)
+                    need(editable, "仅管理员可维护选型基础库。", 403)
                 else:
                     need(self.command == "GET", "产品系列操作无效。", 405)
                 raw = quote_calculation.product_catalog(local_only=bool(self.trial))["items"]
                 db.execute("BEGIN IMMEDIATE" if data is not None else "BEGIN")
                 if data is not None:
-                    key = series_catalog.maintain(db, COMPANY, data, raw,
-                                                  self.principal.name if self.principal else self.role, now())
+                    actor = self.principal.name if self.principal else self.role
+                    if data.get("action") == "foundation":
+                        key = selection_foundation.maintain(db, COMPANY, data, actor, now())
+                        operation = "维护选型基础库"
+                    else:
+                        key = series_catalog.maintain(db, COMPANY, data, raw, actor, now())
+                        operation = "维护产品系列"
                     if self.principal:
-                        accounts.audit(db, self.owner, "维护产品系列", key)
+                        accounts.audit(db, self.owner, operation, key)
                 result = series_catalog.listing(db, COMPANY, self.owner, raw, editable)
         return self.reply(200, encoded(result).encode(), extra=headers)
 

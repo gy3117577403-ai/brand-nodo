@@ -79,7 +79,8 @@ export function SeriesDetail({book,row,back,edit,order,busy,model,openStandard}:
   </div>;
 }
 
-export function SeriesEditor({data,update,row,copy,save,back,busy,message}:Actions & {
+export function SeriesEditor({data,update,row,copy,save,back,busy,message,grades}:Actions & {
+  grades?:string[];
   data:Change;update:(c:Change)=>void;row?:Family;copy:boolean;save:()=>void
 }) {
   const file=useRef<HTMLInputElement>(null);
@@ -114,7 +115,7 @@ export function SeriesEditor({data,update,row,copy,save,back,busy,message}:Actio
       </div>
       <div className="sc-span sc-choices">适用门型{choices.map(v=><button type="button" aria-pressed={p.doors.includes(v)}
         className="sc-chip" key={v} onClick={()=>toggle("doors",v)}>{doorNames[v]}</button>)}</div>
-      <div className="sc-span sc-choices">适用材质{materials.map(v=><button type="button" aria-pressed={p.materials.includes(v)}
+      <div className="sc-span sc-choices">适用材质{Array.from(new Set([...(data.key==="AE"?materials:grades??materials),...p.materials])).map(v=><button type="button" aria-pressed={p.materials.includes(v)}
         className="sc-chip" key={v} onClick={()=>toggle("materials",v)}>{v}</button>)}{!p.materials.length&&<small>按板料库</small>}</div>
       <label>默认料厚（mm）<input inputMode="decimal" value={p.thickness} placeholder="沿用选型" onChange={e=>patch({thickness:e.target.value})}/></label>
       <label className="sc-enable"><input type="checkbox" checked={p.enabled} onChange={e=>patch({enabled:e.target.checked})}/>允许新选型使用</label>

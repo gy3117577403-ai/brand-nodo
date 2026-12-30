@@ -17,29 +17,29 @@ const defaults:Layout={view:"list",sort:"initial",order:[]};
 const compare=new Intl.Collator("zh-CN",{numeric:true,sensitivity:"base"}).compare;
 
 // Store presentation only. Never put selection, quote contents or pictures in this key.
-function restore(key:string):Layout {
+function restore(key:string,initial:View):Layout {
   try {
     const data=key && JSON.parse(localStorage.getItem(key)||"null");
     if(data && Object.hasOwn(views,data.view) && Object.hasOwn(sorts,data.sort)
       && Array.isArray(data.order) && data.order.every((k:unknown)=>typeof k==="string"))
       return {view:data.view,sort:data.sort,order:data.order};
   } catch { /* Storage is optional on restricted devices. */ }
-  return defaults;
+  return {...defaults,view:initial};
 }
-export function useSeriesLayout(book:Book) {
+export function useSeriesLayout(book:Pick<Book,"preferenceKey"|"favorites"|"recent">,initial:View="list") {
   const key=book.preferenceKey?"nodo.series.layout.v1."+book.preferenceKey:"";
-  const [layout,set]=useState(()=>restore(key));
+  const [layout,set]=useState(()=>restore(key,initial));
   function update(change:Partial<Layout>) {
     const next={...layout,...change};
     set(next);
     try {if(key)localStorage.setItem(key,JSON.stringify(next));} catch { /* Keep in memory. */ }
   }
-  function arrange(items:Family[],publicOrder:boolean) {
+  function arrange<T extends Pick<Family,"value"|"code">>(items:T[],publicOrder:boolean) {
     if(publicOrder || layout.sort==="initial")return items;
     const {sort}=layout;
     const favorites=new Set(book.favorites);
     const positions=new Map((sort==="recent"?book.recent:layout.order).map((key,i)=>[key,i]));
-    const rank=(r:Family)=>positions.get(r.value)??Number.MAX_SAFE_INTEGER;
+    const rank=(r:Pick<Family,"value">)=>positions.get(r.value)??Number.MAX_SAFE_INTEGER;
     // Equal ranks keep the directory or filter order, including newly added series.
     return [...items].sort((a,b)=>{
       if(sort==="asc"||sort==="desc")return compare(a.code,b.code)*(sort==="asc"?1:-1);
@@ -50,13 +50,13 @@ export function useSeriesLayout(book:Book) {
   return {key,layout,update,arrange};
 }
 
-export function LayoutMenu({layout,update,manage,disabled}:{
-  layout:Layout;update:(change:Partial<Layout>)=>void;manage?:(()=>void);disabled:boolean;
+export function LayoutMenu({layout,update,manage,disabled,noun="系列"}:{
+  noun?:string;layout:Layout;update:(change:Partial<Layout>)=>void;manage?:(()=>void);disabled:boolean;
 }) {
   const [label,Icon]=views[layout.view];
   return <Menu.Root>
     <Menu.Trigger asChild disabled={disabled}>
-      <button type="button" className="sc-link sc-arrange" aria-label="排列" title={label+" · "+sorts[layout.sort]}>
+      <button type="button" className="sc-link sc-arrange" aria-label="排列" title={label+" · "+sorts[layout.sort].replace("系列",noun)}>
         <Icon size={15}/>排列<ChevronDown size={12}/>
       </button>
     </Menu.Trigger>
@@ -71,7 +71,7 @@ export function LayoutMenu({layout,update,manage,disabled}:{
         <Menu.Label>排序</Menu.Label>
         <Menu.RadioGroup value={layout.sort} onValueChange={sort=>update({sort:sort as Sort})}>
           {Object.entries(sorts).map(([key,name])=>
-            <Menu.RadioItem key={key} value={key}>{name}<Tick/></Menu.RadioItem>)}
+            <Menu.RadioItem key={key} value={key}>{name.replace("系列",noun)}<Tick/></Menu.RadioItem>)}
         </Menu.RadioGroup>
         {manage&&<><Menu.Separator/><Menu.Item onSelect={manage}><ListOrdered size={15}/>管理公共顺序</Menu.Item></>}
       </Menu.Content>

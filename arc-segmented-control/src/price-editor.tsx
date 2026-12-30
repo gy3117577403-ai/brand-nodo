@@ -1,3 +1,4 @@
+import { readSeries } from "./series-data";
 import { specificationLabel } from "./material-specification";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pencil, Trash2 } from "lucide-react";
@@ -69,6 +70,15 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
   onArchived?: (id: string) => void;
   onCancel: () => void;
 }) {
+  const [extras, setExtras]=useState<string[]>([]);
+  useEffect(()=>{
+    if(kind!=="coating")return;
+    let active=true;
+    void readSeries().then(book=>{
+      if(active)setExtras((book.foundations?.color??[]).filter(c=>c.surcharge).map(c=>"色号附加·"+c.code));
+    }).catch(()=>{ /* Standard finishes remain editable while offline. */ });
+    return ()=>{active=false;};
+  },[kind]);
   const [initial, setInitial] = useState(() => initialDraft(kind, item));
   const [draft, setDraft] = useState(initial);
   const [issue, setIssue] = useState<EditIssue>();
@@ -291,7 +301,7 @@ export function PriceEditor({ kind, item, modelView, onDirty, onBusy, onConflict
           {field("density", "密度（g/cm³）", 12, true)}
           {priceField}
         </>}
-        {kind === "coating" && choice("specification", "纹理", finishes)}
+        {kind === "coating" && choice("specification", "纹理或色号附加费", Array.from(new Set([...finishes,...extras,...(item?.specification?[item.specification]:[])])))}
         {kind === "packaging" && <>
           {field("name", "包装名称", 80)}
           {field("specification", "规格或材质", 160)}

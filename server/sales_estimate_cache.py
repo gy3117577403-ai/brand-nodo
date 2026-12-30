@@ -27,7 +27,7 @@ def digest(value):
 def _unit_fields(fields):
     # Order quantities and presentation fields cannot change one cabinet's CAD or assembly.
     data = {k: v for k, v in fields.items() if k not in (
-        "quantity", "finish", "color", "requirements", "drawingNo", "evidence", "quoteRemark", "quoteRemarkManual",
+        "quantity", "finish", "color", "surfaceRates", "requirements", "drawingNo", "evidence", "quoteRemark", "quoteRemarkManual",
         "temporaryPrices", "temporaryPriceHistory", "salesPriceSnapshot")}
     if data.get("salesAssembly"):
         assembly = dict(data["salesAssembly"])
@@ -178,13 +178,16 @@ class Book:
         # Retain current estimates, fitting results and all CAD measurements.
         if fields.get("salesAssembly") and not fields["salesAssembly"].get("configuration"):
             self.parts_scope.append("legacy-bom-paths-v1")
+        coating_key = ["coating", blanks, VERSIONS["coating"], fields.get("finish"),
+                       self.mode.get("mode", "off"), deps["coating"]]
+        if fields.get("surfaceRates"):
+            coating_key.append(fields["surfaceRates"])
         self.keys = {
             "geometry": digest(["geometry", blanks]),
             "blanks": digest(["blanks", blanks]),
             "parts": digest([*self.parts_scope, deps["supplies"]]),
             "plates": digest(["plates", blanks, VERSIONS["plates"], self.grade, deps["sheets"]]),
-            "coating": digest(["coating", blanks, VERSIONS["coating"], fields.get("finish"),
-                               self.mode.get("mode", "off"), deps["coating"]]),
+            "coating": digest(coating_key),
             "solids": digest(["solids", solids]),
             "labor": digest(["labor", solids, VERSIONS["labor"], self.grade, method, str(Decimal(str(discount)).normalize()),
                              fields.get("quantity")]),

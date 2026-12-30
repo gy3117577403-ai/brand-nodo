@@ -40,7 +40,7 @@ export function useMaterialRefresh(enabled: boolean) {
 function identity(line: SelectionLine, f: Specs, cabinet?: SelectionLine): string {
   return JSON.stringify([line.key, line.revision, f.model, f.frontDoor, f.doorHinge, f.doorLock, f.innerEquipment, f.width, f.height,
     f.depth, f.baseHeight, f.quantity, f.unit, f.material, f.cabinetMaterial, f.mountMaterial, f.thickness,
-    f.sheetStock, f.accessorySource, f.catalogParts, f.salesAssembly, f.extras, line.engineering?.version, f.finish,
+    f.sheetStock, f.accessorySource, f.catalogParts, f.salesAssembly, f.extras, line.engineering?.version, f.finish, f.color,
     cabinet && identity(cabinet, cabinet.fields)]);
 }
 
@@ -128,7 +128,7 @@ export function useMaterialBook(quote: string, saved: SelectionDoc | undefined,
       eligible.set(key, { line, fields, draft: edited, grade, parent, parentDraft,
         material: JSON.stringify([...base, line.coatingSetting]),
         labor: cabinet && line.status !== "submitted" && !line.receipt
-          ? JSON.stringify([identity(line, { ...fields, finish: "" }), grade, edited, line.laborSetting]) : undefined,
+          ? JSON.stringify([identity(line, { ...fields, finish: "", color: "" }), grade, edited, line.laborSetting]) : undefined,
       });
     }
     return eligible;

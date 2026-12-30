@@ -41,6 +41,7 @@ export type Specs = Record<SpecKey, string> & {
   series?: string;
   mountMaterial?: SheetCategory | "";
   cabinetMaterial?: SheetCategory | "";
+  cabinetGrade?: "SUS304" | "SUS316";
   variantCode?: string;
   quoteRemark?: string;
   quoteRemarkManual?: boolean;

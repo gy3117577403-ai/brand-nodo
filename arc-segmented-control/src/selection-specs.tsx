@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Crosshair, MapPin } from "lucide-react";
 import { Combobox } from "./arc/combobox/combobox";
 import { Input } from "./arc/input/input";
+import { FoundationFields } from "./foundation-fields";
 import { SeriesField } from "./series-library";
 import { allowDoor, SeriesQuantity, useFamilyOptions } from "./series-form";
 import { Select } from "./arc/select/select";
@@ -56,10 +57,6 @@ export function surfaceFinishLabel(value: string) {
 export function withCabinetUnit(fields: Specs): Specs {
   return fields.kind === "cabinet" && fields.unit !== "台" ? { ...fields, unit: "台" } : fields;
 }
-const colors = [
-  ["RAL7035", "浅灰"], ["RAL7032", "灰"], ["RAL9005", "黑"], ["RAL9016", "白"], ["RAL5015", "蓝"],
-];
-const colorOptions = colors.map(([code, name]) => ({ value: code, label: code + " · " + name }));
 export function findIssue(f: Specs): [SpecKey, string] | null {
   if (!kindNames[f.kind]) return ["kind", "请选择产品系列。"];
   if (f.series && !f.model) return ["frontDoor", f.frontDoor
@@ -126,9 +123,6 @@ export function SpecForm({
     : grades;
   const doorTitleId = useId();
   const changed = (key: "material" | "finish" | "color") => f[key] !== savedFields[key];
-  const finishOptions = f.finish && !finishes.some(item => item.value === f.finish)
-    ? [...finishes, { value: f.finish, label: f.finish + "（原记录）", disabled: true }]
-    : finishes;
   const bind = (k: SpecKey, modified = false) => {
     const has = Boolean(f.evidence[k]);
     return (
@@ -230,22 +224,13 @@ export function SpecForm({
         {!cabinet && (sheet || !f.kind ? chooseMaterial : input("material"))}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
       </div>
-      {cabinet && <section className="sel-surface-fields" role="group" aria-label="材质 / 表面处理 / 颜色">
-        {chooseMaterial}
-        <div data-spec="finish" className="sel-field" data-changed={changed("finish") || undefined}>
-          {bind("finish", changed("finish"))}
-          <Combobox label="表面处理" value={f.finish} options={finishOptions}
-            placeholder="选择表面处理" emptyMessage="没有匹配的表面处理"
-            aria-invalid={problem === "finish"} disabled={readOnly}
-            onValueChange={value => set("finish", value)} />
-        </div>
-        <div data-spec="color" className="sel-field" data-changed={changed("color") || undefined}>
-          {bind("color", changed("color"))}
-          <Combobox label="色号" value={f.color ?? ""} options={colorOptions} allowCustomValue
-            placeholder="选择或输入色号" emptyMessage="可保留输入的色号"
-            disabled={readOnly} aria-invalid={problem === "color"} onValueChange={value => set("color", value)} />
-        </div>
-      </section>}
+      {cabinet && <FoundationFields source={source} fields={f} disabled={readOnly} problem={problem}
+        ae={ae||f.series==="AE"} grades={profile?.materials} tools={k=>bind(k,changed(k))}
+        apply={patch=>{
+          if(!patch.material||f.cabinetMaterial===undefined||f.series!=="AE"){onChange({...f,...patch});return;}
+          const grade=patch.material==="SUS304"||patch.material==="SUS316"?patch.material:undefined;
+          onChange({...f,...patch,cabinetMaterial:grade?"stainless":"cold_rolled",cabinetGrade:grade});
+        }}/>}
       {cabinet && <section className="sel-surface-fields" role="group" aria-labelledby={doorTitleId}>
         <h3 id={doorTitleId}>门型</h3>
         <div className="sel-door-fields">

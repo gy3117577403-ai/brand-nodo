@@ -193,7 +193,8 @@ def breakdown(db, company, link, revision, payload, fields):
         plates = [sales_material._plate(db, company, boards["door" if r["key"] == "door_right" else r["key"]],
                                         r, grade, rates) for r in cuts]
         coating = sales_coating.calculate(db, company, cuts, fields.get("finish"),
-                                          saved.get("coatingSetting", {}), quantity, source)["rows"]
+                                          saved.get("coatingSetting", {}), quantity, source,
+                                          fields.get("surfaceRates"))["rows"]
     else:
         issue = "正在读取板件展开" if cuts is None else issue
         plates = [dict(name="柜体板件", amount=None, issue=issue)]

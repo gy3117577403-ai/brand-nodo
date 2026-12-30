@@ -437,6 +437,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const [modal, setModal] = useState<DialogMode>(null);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const pendingProduct = useRef("");
+  const [inlineName, setInlineName] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [clearing, setClearing] = useState<string>();
   const [deleting, setDeleting] = useState<string | string[]>();
@@ -1662,11 +1663,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       ?.querySelector<HTMLButtonElement>(key ? '[data-product-key="' + CSS.escape(key) + '"]' :
         '[data-product-key][aria-pressed="true"]')?.focus());
   }
-  function openProductEditor(item?: SelectionLine) {
+  function openProductEditor(item?: SelectionLine, inPlace=false) {
     if (!editableProducts || productBusy) return;
     if (item && item.key !== line.key) choose(item.key);
     setAddProductOpen(!item);
     setRenaming(item?.key ?? null);
+    setInlineName(inPlace&&item?item.key:"");
+    if(inPlace)return;
     requestAnimationFrame(() => {
       const rail = productsHeading.current?.closest(".sel-product-rail");
       rail?.scrollTo(0, 0);
@@ -1684,7 +1687,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       onClose={() => {
         pendingNames.current.delete(item.key);
         setRenaming(null);
-        focusProduct(item.key);
+        setInlineName("");
+        if(inlineName===item.key)
+          requestAnimationFrame(()=>section.current?.querySelector<HTMLButtonElement>(".quote-product-name")?.focus({preventScroll:true}));
+        else focusProduct(item.key);
       }}
       onSave={product => updateProduct({ action: "rename", key: item.key, name: product.name })} />;
   }
@@ -2222,6 +2228,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     if (key && key !== line.key) choose(key);
     setMarginLine(key);
   }
+  const editingTitle=editableProducts && renaming===line.key && inlineName===line.key;
   const right = (
     <section className="sel-form-pane" aria-label={checkingData ? "调价" : "逐项选型"}>
       <Tabs className="sel-workspace-tabs" value={activeTab} onValueChange={openWorkspaceTab}>
@@ -2232,12 +2239,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         <div className="sel-form-scroll" ref={section} inert={editableProducts && addProductOpen}>
           <TabsContent value="configuration" key={line.key}>
         <div className="sel-form-title">
-          <h3>{editableProducts ?
-              <button type="button" className="quote-product-name"
-                aria-label={"编辑产品名称 " + line.name} title="点击编辑产品名称" disabled={productBusy}
-                onClick={() => openProductEditor(line)}>
-                <span>{line.name}</span><span><Pencil aria-hidden size={14} /></span>
-              </button> : line.name}</h3>
+          {editingTitle ? nameEditor(line) : <h3 title={line.name}>{editableProducts ?
+            <button type="button" className="quote-product-name" disabled={productBusy||addProductOpen}
+              title={line.name+" · 双击名称或按 F2 修改"} aria-label={"编辑产品名称 "+line.name} aria-keyshortcuts="F2"
+              onKeyDown={e=>{if(e.key==="F2"){e.preventDefault();openProductEditor(line,true);}}}
+              onClick={e=>{if(!e.detail||e.detail===2||e.currentTarget.lastElementChild?.contains(e.target as Node)
+                ||window.matchMedia("(hover: none)").matches)openProductEditor(line,true);}}>
+              <span>{line.name}</span><span><Pencil aria-hidden size={12} strokeWidth={1.65}/></span>
+            </button> : line.name}</h3>}
           {costProgress(line.key)}
           {line.status === "submitted" && line.fields.materialBom && <span className="sel-badge">已交核算</span>}
         </div>
@@ -2466,7 +2475,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             pendingProduct.current = "";
             setAddProductOpen(false);
             requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-          }} onSave={addProduct} /> : nameEditor(line)}
+          }} onSave={addProduct} /> : editingTitle ? null : nameEditor(line)}
       </div>}
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
         actions={productActions}
@@ -2639,7 +2648,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       <div className="sel-workspace sel-workspace-with-products" data-checking={checkingData || undefined}>
         {checkingData ? right : compact ? <>{productRail}{side === "drawing" || activeTab === "preview" ? viewer : right}</> : (
           <div className="sel-product-workspace" data-fixed-drawing>
-            <ResizablePanels key={id} layoutKey={"quote." + id} reveal={editingName ? "products" : revealSpec ? "specification" : undefined} label="调整产品、图纸与选型栏宽度">
+            <ResizablePanels key={id} layoutKey={"quote." + id} reveal={editingTitle ? "specification" : editingName ? "products" : revealSpec ? "specification" : undefined} label="调整产品、图纸与选型栏宽度">
               <ResizablePanel id="products" label="产品" defaultSize={16} minSize={216} maxSize={278} collapsible>
                 {productRail}
               </ResizablePanel>

@@ -254,7 +254,7 @@ function PriceLibrary({ kind, select, canViewFacePrices }: {
               type === "auxiliary" && <TabsTrigger key="supplies" value="supplies">辅材库</TabsTrigger>,
             ])}
             {canViewFacePrices && <TabsTrigger value="quotes">面价库</TabsTrigger>}
-            <TabsTrigger value="series">产品系列库</TabsTrigger>
+            <TabsTrigger value="series">选型基础库</TabsTrigger>
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />

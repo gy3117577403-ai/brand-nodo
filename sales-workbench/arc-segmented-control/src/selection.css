@@ -366,7 +366,7 @@
 .sel-form-scroll {
   overflow: auto;
   min-height: 0;
-  padding-block: 15px 20px;
+  padding-block: 8px 20px;
   overscroll-behavior: contain;
 }
 .sel-form-pane[aria-label="逐项选型"] .sel-save-actions { flex-wrap:wrap; gap:5px; }
@@ -382,13 +382,61 @@
 .sel-form-title {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-bottom: 15px;
+  gap: 7px;
+  margin-bottom: 10px;
 }
-.sel-form-title h3 {
-  font-size: 19px;
-  line-height: 1.4;
-  letter-spacing: -0.02em;
+.sel-form-title h3 {margin:0;font-size:14px;line-height:1.4;letter-spacing:0;}
+/* The Arc tab supplies its own margin. Keep a single inset above the product name. */
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-scroll [role=tabpanel]:has(.sel-form-title) {margin-block-start:0;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-scroll {padding-inline:clamp(12px,1vw,17px);}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-title {
+  min-height:35px;margin-bottom:12px;border-bottom:1px solid #e3eef1;box-sizing:border-box;padding-bottom:6px;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-title :is(h3,button.quote-product-name) {
+  font:600 14px/1.45 Inter,"Segoe UI",var(--selection-face);letter-spacing:.008em;color:#203f49;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .quote-product-name > span:last-child svg {width:12px;height:12px;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-form-title .quote-product-entry button {
+  font:500 12px/1.3 var(--selection-face);min-height:31px;
+}
+.sel-specs.fd-specs {
+  --space-2:5px;--space-3:9px;--control-height-md:36px;--radius-control:9px;
+  --border:#d3e3ea;--border-strong:#cbdfe6;--surface:#fff;--foreground:#233f49;gap:15px;
+}
+.sel-specs.fd-specs .sel-grid {gap:12px 10px;grid-template-columns:repeat(2,minmax(0,1fr));}
+.sel-specs.fd-specs .sel-grid > * {grid-column:1/-1;}
+.sel-specs.fd-specs .sc-pair {margin:0;}
+@container spec-line (width >= 226px) {
+  .fd-specs .sel-grid:has(>[data-spec=frontDoor]) > :is([data-spec=thickness],[data-spec=frontDoor]) {grid-column:auto;}
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-field .sc-label,
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-grid :is(label,.sc-label,.dimension-heading strong) {
+  font:500 12px/20px var(--selection-face);color:#536f7b;letter-spacing:.015em;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-heading strong {font-weight:600;color:#254954;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-dimensions-row [data-spec] label {
+  font-size:12px;line-height:16px;margin-bottom:5px;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-heading {margin:0 0 3px;gap:4px;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .dimension-scan {font:500 12px/1.35 var(--selection-face);padding:0 4px;}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs input[inputmode=decimal]:not([role]) {
+  box-sizing:border-box;width:100%;min-width:0;min-height:36px;height:36px;
+  font:500 15px/20px Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+  color:#233f49;border-radius:9px;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs button[role=combobox] {
+  min-width:0;height:36px;min-height:36px;border-radius:9px;padding-inline:9px;gap:6px;
+  color:#233f49;font:500 14px/1.4 var(--selection-face);
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sel-grid > [data-spec=frontDoor] label::after {
+  content:" *";color:var(--rose-ink);
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .fd-specs .sc-quantity input[role=spinbutton] {
+  font:inherit;letter-spacing:0;font-variant-numeric:inherit;
+}
+@container spec-line (width < 245px) {
+  .fd-specs .dimension-scan kbd {display:none;}
+  .fd-specs .dimension-heading {flex-wrap:wrap;}
 }
 .sel-order-reference {
   display: flex;
@@ -446,32 +494,6 @@
 }
 .sel-door-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .sel-surface-fields h3 { margin: 0; color: var(--text); font-size: var(--workspace-control-size); font-weight: 650; }
-.sel-finishes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  container-type: inline-size;
-  gap: 10px;
-  padding: 0;
-  border: 0;
-}
-.sel-finishes > :is([data-spec="cabinetMaterial"], [data-spec="material"], .sel-field-problem) { flex: 1 0 100%; }
-.sel-finishes > [data-spec="finish"] { flex: 1 1 132px; }
-.sel-finishes > [data-spec="color"] { flex: 1 1 152px; }
-.sel-finishes > [data-wide],
-.sel-finishes > [data-spec="color"]:has([role="alert"], .sel-long-color) { flex-basis: 100%; }
-.sel-finishes input[role="combobox"]:not(:focus) { text-overflow: ellipsis; }
-.sel-finishes :has(> input[role="combobox"]) { gap: 4px; }
-/* Keep the menus inside the column even when the two fields share a row. */
-.sel-finishes .nodo-option-panel {
-  min-inline-size: min(220px, 100cqi);
-  --option-row-inset: 8px;
-}
-.sel-finishes [data-spec="color"] .nodo-option-panel { inset-inline-start: auto; width: 100%; }
-.sel-finishes .nodo-option-item > span:first-child {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
 .sel-field-change {
   align-self: center;
   display: grid;

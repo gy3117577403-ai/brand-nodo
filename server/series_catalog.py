@@ -8,6 +8,7 @@ import json
 import re
 
 import material_catalog
+import selection_foundation as foundation
 import material_directory as directory
 import quick_quote
 from workspace_common import encoded, need, string
@@ -26,7 +27,7 @@ LEGACY = {"JA", "JE"}
 AE_MODELS = {"AE-101": "SINGLE", "AE-202": "DOUBLE"}
 DOORS = ("LEFT_SINGLE", "RIGHT_SINGLE", "DOUBLE")
 BOUNDS = ["width", "height", "depth"]
-MATERIALS = ("冷轧板", "SUS304", "SUS316")
+MATERIALS = foundation.MATERIALS
 
 
 def _entries(db, company):
@@ -149,7 +150,7 @@ def listing(db, company, owner, raw, editable):
                          available=available, active=active, usable=usable, pinned=row["pinned"],
                          children=[dict(key=m["key"], name=m["name"], code=m["code"], active=m["status"]=="active")
                                    for m in models]))
-    return dict(rows=rows, revision=_revision(entries), editable=editable,
+    return dict(rows=rows, revision=_revision(entries), editable=editable, foundations=foundation.listing(db, company),
                 preferenceKey=directory.digest(["series-view", company, owner]), **_preferences(db, company, owner))
 
 
@@ -212,7 +213,8 @@ def _save_profile(db, company, entry, data, raw, models):
     doors, materials = p.get("doors"), p.get("materials")
     need(isinstance(doors, list) and all(d in available for d in doors) and (doors or not p["enabled"]),
          "请选择适用门型。")
-    need(isinstance(materials, list) and all(m in MATERIALS for m in materials), "请核对系列材质。")
+    allowed = MATERIALS if entry["key"] == "AE" else foundation.tables(db, company)["material"]
+    need(isinstance(materials, list) and all(isinstance(m, str) and m in allowed for m in materials), "请核对系列材质。")
     bounds = {}
     need(isinstance(p.get("bounds"), dict), "请核对尺寸范围。")
     for k in BOUNDS:

@@ -20,7 +20,13 @@ export type Background = {
   history: { actor: string; stamp: string; action: string; version: number; name: string; code: string; profile?: Profile }[];
 };
 type Preference = { favorites: string[]; recent: string[] };
-export type Book = Preference & { revision: string; rows: Family[]; editable: boolean; preferenceKey?: string };
+export const foundationNames={material:"柜体材质",finish:"表面处理",color:"色号"} as const;
+export type Foundation=keyof typeof foundationNames;
+export type RecordOption={
+  value:string; code:string; label:string; active:boolean; revision:number; link:string; issue:string;
+  available?:boolean; gauges?:string[]; allow?:string[]; swatch?:string; rate?:string; surcharge?:boolean;
+};
+export type Book = Preference & { foundations?: Record<Foundation,RecordOption[]>; revision: string; rows: Family[]; editable: boolean; preferenceKey?: string };
 export const doorNames: Record<string,string> = { LEFT_SINGLE: "左单门", RIGHT_SINGLE: "右单门", DOUBLE: "双开门", SINGLE: "单门" };
 export const axes = ["width", "height", "depth"] as const;
 export const axisNames = {width:"宽", height:"高", depth:"深"};
@@ -112,6 +118,17 @@ export async function maintain(book:Book, input:Change|{key:string;anchor:string
   invalidate();
   receive(result);
   clearWorkspaceSnapshots();
+  notifyMaterialsChanged();
+  return result;
+}
+export async function saveFoundation(kind:Foundation,entry:RecordOption) {
+  const session=identity;
+  const result=await call<Book>({action:"foundation",kind,entry});
+  if(session!==identity)throw Error("登录状态已变化，请刷新。");
+  invalidate();
+  receive(result);
+  clearWorkspaceSnapshots();
+  channel?.postMessage("foundation");
   notifyMaterialsChanged();
   return result;
 }

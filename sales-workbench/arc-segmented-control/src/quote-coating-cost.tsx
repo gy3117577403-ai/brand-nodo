@@ -37,13 +37,14 @@ function CoatingItem({ row, source }: { row: CoatingRow; source: string }) {
     <summary>
       <span><strong>{row.name}</strong><small>{active ? row.finish : "不喷塑"}</small></span>
       <span>{dimensions ? compact(length) + " × " + compact(width) : "—"}</span>
-      <span>{quantity} 件</span>
+      <span>{row.key==="color_extra"?"随柜体":quantity+" 件"}</span>
       <span>{active && row.area != null ? area(row.area) : "—"}</span>
       <span>{unitPrice != null ? unitPrice + " 元/㎡" : "—"}</span>
       <strong>{amount == null ? "待补" : money(amount)}</strong><ChevronDown size={15} aria-hidden />
     </summary>
     <dl>
       <dt>展开来源</dt><dd>{source}</dd>
+      {row.key==="color_extra"&&<><dt>计费方式</dt><dd>按随柜体喷涂的面积汇总一次，安装板单独指定纹理时不计入。总面积不重复累加。</dd></>}
       {dimensions && row.area != null && <><dt>单面展开</dt>
         <dd>{length} × {width} × {quantity} ÷ 1,000,000 ≈ {area(row.area)}</dd></>}
       {!active ? <><dt>计费方式</dt><dd>未喷塑，不计入喷涂面积和费用。</dd></> : <>

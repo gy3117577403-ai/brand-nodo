@@ -7,11 +7,12 @@ import { SeriesField } from "./series-library";
 import { allowDoor, SeriesQuantity, useFamilyOptions } from "./series-form";
 import { Select } from "./arc/select/select";
 import { Textarea } from "./arc/textarea/textarea";
-import { kindNames, selectionCoatingSpecifications, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
+import { kindNames, selectionMaterialOptions, type Specs, type SpecKey } from "./selection-api";
 import { catalogModel, usesCombinedDoorField, selectedSeries } from "./product-series";
-import { QuoteColorField } from "./quote-color-field";
+import { FoundationFields } from "./foundation-fields";
+import { usePersonalColors } from "./quote-color-field";
 import { useLoadingTime } from "./quote-cost-progress";
-import { cabinetLabel, cabinetOptions, cabinetValue, isSalesAE } from "./selection-mount-material";
+import { cabinetLabel, isSalesAE } from "./selection-mount-material";
 
 export const labels: Record<SpecKey, string> = {
   kind: "产品系列",
@@ -126,7 +127,6 @@ export function doorOptionLabel(value: string, combined = false) {
   if (combined && value === "SINGLE") return "单门（方向未记录）";
   return (combined ? aeDoors : rearDoors).find(option => option.value === value)?.label ?? value;
 }
-const noFinish = { value: "无", label: "无", keywords: ["不喷塑", "不喷涂"] };
 export function withCabinetUnit(fields: Specs): Specs {
   return fields.kind === "cabinet" && fields.unit !== "台" ? { ...fields, unit: "台" } : fields;
 }
@@ -214,11 +214,10 @@ export function SpecForm({
   const quantityError = quantityIssue(f);
   const sheet = f.kind === "sheet";
   const salesAE = isSalesAE(f);
-  const useMaterialCatalog = cabinet || sheet || (!f.kind && Boolean(f.material));
+  const personal=usePersonalColors(cabinet&&!readOnly);
+  const useMaterialCatalog = sheet || (!f.kind && Boolean(f.material));
   const [materials, setMaterials] = useState<Awaited<ReturnType<typeof selectionMaterialOptions>>["items"]>();
   const [materialLoadFailed, setMaterialLoadFailed] = useState(false);
-  const [coatings, setCoatings] = useState<Awaited<ReturnType<typeof selectionCoatingSpecifications>>["items"]>();
-  const [coatingLoadFailed, setCoatingLoadFailed] = useState(false);
   const { source, product, profile, selector } = useFamilyOptions(f);
   const combinedDoor = usesCombinedDoorField(product?.value ?? f.series);
   const currentDoor = combinedDoor ? doorValue(f) : f.frontDoor;
@@ -235,36 +234,18 @@ export function SpecForm({
     }).catch(() => { if (active) setMaterialLoadFailed(true); });
     return () => { active = false; };
   }, [useMaterialCatalog]);
-  useEffect(() => {
-    let active = true;
-    void selectionCoatingSpecifications().then(catalog => {
-      if (active) setCoatings(catalog.items);
-    }).catch(() => { if (active) setCoatingLoadFailed(true); });
-    return () => { active = false; };
-  }, []);
   const ae = cabinet && (f.model === "AE-101" || f.model === "AE-202");
-  const grades = (materials ?? []).filter(option =>
-    !cabinet || (!/^(?:镀锌板|SGCC)$/i.test(option.value.trim()) &&
-      (!profile?.materials.length || profile.materials.includes(option.value))));
+  const grades = materials ?? [];
   const materialOptions = f.material && !grades.some(item => item.value === f.material)
     ? [...grades, { value: f.material, label: f.material + "（原记录）", disabled: true }]
     : grades;
   const materialTime = useLoadingTime(useMaterialCatalog && !materials && !materialLoadFailed);
-  const coatingTime = useLoadingTime(cabinet && !coatings && !coatingLoadFailed);
   const materialEmptyMessage = materialLoadFailed ? "读取板料价格失败，请重新打开选型"
     : materialTime ? "正在读取板料价格 · " + materialTime : grades.length ? "没有匹配的材质"
       : "板料价格库暂无可选材质";
   const doorTitleId = useId();
-  const finishErrorId = useId();
-  const finishError = problem === "finish" && issueMessage;
   const changedFrom = (key: "material" | "finish" | "color") =>
     f[key] !== savedFields[key] ? savedFields[key] : "";
-  const finishes = [noFinish, ...(coatings ?? []).filter(option => option.value !== noFinish.value)];
-  const missingFinish = f.finish && !finishes.some(item => item.value === f.finish);
-  const originalFinish = missingFinish && (coatingLoadFailed || Boolean(coatings));
-  const finishOptions = missingFinish
-    ? [...finishes, { value: f.finish, label: originalFinish ? f.finish + "（原记录）" : f.finish, disabled: true }]
-    : finishes;
   const bind = (k: SpecKey, previous = "") => {
     const has = Boolean(f.evidence[k]);
     if (!has && !previous) return null;
@@ -306,28 +287,9 @@ export function SpecForm({
       {hint(k)}
     </div>
   );
-  const selectedMaterial = cabinetValue(f);
-  const cabinetChoices = cabinetOptions(materials ?? []).filter(item=>item.value===selectedMaterial ||
-    !profile?.materials.length || profile.materials.includes(item.value==="cold_rolled"?"冷轧板":item.value));
-  const chooseMaterial = salesAE ? (
-    <div data-spec="cabinetMaterial" className="sel-field">
-      {bind("material", selectedMaterial !== cabinetValue(savedFields) ? savedFields.material : "")}
-      <Select label="柜体材质" value={cabinetChoices.some(item => item.value === selectedMaterial) ? selectedMaterial : ""}
-        options={cabinetChoices} placeholder={f.material || (materialTime ? "正在读取板料价格" : "选择柜体材质")}
-        description={materialLoadFailed ? "读取板料价格失败，请重新打开选型。" :
-          materials && !cabinetChoices.length ? "板料价格库暂无可用的柜体材质。" : undefined}
-        disabled={readOnly || !cabinetChoices.length} aria-invalid={problem === "material"}
-        onValueChange={value => {
-          if (!cabinetChoices.some(item => item.value === value)) return;
-          const grade = value === "SUS304" || value === "SUS316" ? value : undefined;
-          onChange({ ...f, cabinetMaterial: grade ? "stainless" : "cold_rolled", cabinetGrade: grade,
-            material: grade ?? "冷轧板", mountMaterial: plate });
-        }} />
-      {hint("material")}
-    </div>
-  ) : (
+  const chooseMaterial = (
     <div data-spec="material" className="sel-field">
-      {bind("material", cabinet ? changedFrom("material") : "")}
+      {bind("material")}
       <Combobox label="材质" value={f.material} options={materialOptions}
         placeholder={materialTime ? "读取中 · " + materialTime : "选择材质"}
         emptyMessage={materialEmptyMessage} aria-invalid={problem === "material"} disabled={readOnly}
@@ -362,7 +324,7 @@ export function SpecForm({
       frontDoor, rearDoor: nextCombined ? "" : f.rearDoor, unit: "台" });
   }
   return (
-    <div className="sel-specs" data-kind={f.kind} data-editable={!readOnly || undefined}>
+    <div className="sel-specs fd-specs" data-kind={f.kind} data-editable={!readOnly || undefined}>
       <div className="sel-grid">
         <div className="sc-pair">
           <div data-spec="kind">
@@ -395,41 +357,32 @@ export function SpecForm({
           {hint("doorHinge")}
         </div>}
         {input("thickness", cabinet ? "箱体料厚（mm）" : "料厚（mm）", true)}
-      </div>
-      {cabinet && <section className="sel-surface-fields sel-finishes" role="group" aria-label={salesAE ? "柜体材质、表面处理和色号" : "材质、表面处理和色号"}>
-        {chooseMaterial}
-        {finishError && <small id={finishErrorId} className="sel-field-problem" role="alert">{finishError}</small>}
-        <div data-spec="finish" className="sel-field" data-wide={originalFinish || undefined}>
-          {bind("finish", changedFrom("finish"))}
-          <Combobox label="表面处理" value={f.finish} title={f.finish || undefined} options={finishOptions}
-            placeholder={coatingLoadFailed ? "读取失败" : coatingTime ? "读取中 · " + coatingTime : "请选择"}
-            emptyMessage="没有匹配的表面处理"
-            aria-invalid={problem === "finish"} aria-errormessage={finishError ? finishErrorId : undefined} disabled={readOnly}
-            onValueChange={value => set("finish", value)} />
-        </div>
-        <div data-spec="color" className="sel-field">
-          {bind("color", changedFrom("color"))}
-          <QuoteColorField value={f.color ?? ""} disabled={readOnly} invalid={problem === "color"}
-            onChange={value => set("color", value)} />
-        </div>
-      </section>}
-      {cabinet && <section className="sel-surface-fields" role="group" aria-labelledby={doorTitleId}>
-        <h3 id={doorTitleId}>门型</h3>
-        {combinedDoor ? <div data-spec="frontDoor" className="sel-field">
+        {cabinet && combinedDoor && <div data-spec="frontDoor" className="sel-field">
           {bind("frontDoor")}
-          <Select label="门型" hideLabel
-            value={currentDoor === "SINGLE" ? "" : currentDoor} options={aeDoors.filter(d=>allowDoor(profile,d.value,currentDoor))}
+          <Select label="门型" value={currentDoor === "SINGLE" ? "" : currentDoor}
+            options={aeDoors.filter(d=>allowDoor(profile,d.value,currentDoor))}
             placeholder={currentDoor === "SINGLE" ? doorOptionLabel(currentDoor, true) : "选择门型"}
             disabled={readOnly} aria-invalid={problem === "frontDoor"} onValueChange={value => set("frontDoor", value)} />
           {hint("frontDoor")}
-        </div> : <div className="sel-door-fields">
+        </div>}
+      </div>
+      {cabinet && <FoundationFields key={productKey} source={source} fields={f} disabled={readOnly} problem={problem}
+        ae={salesAE||ae} grades={profile?.materials} personal={personal} tools={k=>bind(k,changedFrom(k))}
+        hint={hint} apply={patch=>{
+          if(!patch.material||!salesAE){onChange({...f,...patch});return;}
+          const grade=patch.material==="SUS304"||patch.material==="SUS316"?patch.material:undefined;
+          onChange({...f,...patch,cabinetMaterial:grade?"stainless":"cold_rolled",cabinetGrade:grade,mountMaterial:plate});
+        }}/>}
+      {cabinet && !combinedDoor && <section className="sel-surface-fields" role="group" aria-labelledby={doorTitleId}>
+        <h3 id={doorTitleId}>门型</h3>
+        <div className="sel-door-fields">
           {cabinetDoorFields.map(key => <div key={key} data-spec={key} className="sel-field">
             {bind(key)}
             <Select label={labels[key]} value={ae&&key==="frontDoor"?(f.model==="AE-101"?"SINGLE":"DOUBLE"):f[key] ?? ""} options={key === "frontDoor" ? frontDoors.filter(d=>allowDoor(profile,d.value,f.frontDoor)) : rearDoors}
               placeholder={"选择" + labels[key]} disabled={readOnly||ae&&key==="frontDoor"} onValueChange={value => set(key, value)} />
             {hint(key)}
           </div>)}
-        </div>}
+        </div>
       </section>}
       {sheet && <div className="sel-field sel-note" data-spec="requirements">
         {bind("requirements")}

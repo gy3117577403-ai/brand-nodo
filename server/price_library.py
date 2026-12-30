@@ -35,6 +35,7 @@ KINDS = (*MODEL_KINDS, *RATE_KINDS, "freight")
 BASIS = sheet_rates.BASES
 SHEET_CATEGORIES = ("冷轧板", "不锈钢板", "镀锌板", "碳钢")
 COATING_FINISHES = ("平光", "橘纹")
+COLOR_PREFIX = "色号附加·"
 LIBRARY_ROLES = {"admin", "engineering", "costing"}
 VIEWER_ROLES = {"admin", "engineering"}
 EDITOR_ROLES = {"admin", "costing"}
@@ -497,7 +498,7 @@ def coating_specifications(db, company):
                              WHERE company=? AND kind='coating' AND archived=0 ORDER BY id""", (company,)):
         entry = json.loads(row["metadata"])
         spec = string(entry.get("specification"), 160)
-        if spec and (entry.get("effectiveFrom") or "") <= today:
+        if spec and not spec.startswith(COLOR_PREFIX) and (entry.get("effectiveFrom") or "") <= today:
             options.setdefault(spec.casefold(), spec)
     return {"items": [{"value": spec, "label": spec} for spec in options.values()]}
 
@@ -543,7 +544,7 @@ def rate_details(kind, details):
         return meta
     if kind == "coating":
         finish = string(details.get("specification"), 40)
-        need(finish in COATING_FINISHES, "请选择喷涂纹理。")
+        need(finish in COATING_FINISHES or finish.startswith(COLOR_PREFIX), "请选择喷涂纹理或色号附加费。")
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         return dict(category="自喷原料", code="", name=finish, specification=finish, unit="㎡", effectiveFrom=today)
     effective_from = effective_date(details.get("effectiveFrom"))
@@ -577,6 +578,11 @@ def _archive_aliases(db, company, aliases):
 def check_rate_duplicate(db, company, kind, key, meta, aliases=()):
     if kind == "packaging":
         return
+    if kind == "coating" and meta["specification"].startswith(COLOR_PREFIX):
+        color = meta["specification"][len(COLOR_PREFIX):]
+        linked = db.execute("SELECT entry FROM selection_foundation WHERE company=? AND kind='color' AND code=?",
+                            (company, color)).fetchone()
+        need(linked and json.loads(linked[0]).get("surcharge"), "请先在色号库启用该色号的附加费。")
     identity = rate_identity(kind, meta)
     existing = db.execute(
         "SELECT * FROM price_catalog WHERE company=? AND kind=? AND archived=0 AND id<>?",
