@@ -34,7 +34,7 @@ def _row(code, label="", **props):
     return dict(value=code, code=code, label=label or code, revision=0, active=True, **props)
 
 
-def tables(db, company, *, include_prices=True):
+def tables(db, company, *, include_prices=True, retired=False):
     mats = {key: _row(key, key if i == 0 else "不锈钢板 · " + key, gauges=[]) for i, key in enumerate(MATERIALS)}
     for item in (price_library.material_options(db, company)["items"] if include_prices else ()):
         key = canonical("material", item["value"])
@@ -51,7 +51,11 @@ def tables(db, company, *, include_prices=True):
         k: _row(k, name, swatch=rgb, allow=[], surcharge=False) for k, name, rgb in COLORS})
     for kind, key, value, revision in db.execute(
             "SELECT kind,code,entry,revision FROM selection_foundation WHERE company=? ORDER BY rowid", (company,)):
-        groups[kind][key] = dict(json.loads(value), revision=revision)
+        entry = dict(json.loads(value), revision=revision)
+        if entry.get("deleted") and not retired:
+            groups[kind].pop(key, None)
+        else:
+            groups[kind][key] = entry
     return groups
 
 
@@ -85,6 +89,9 @@ def maintain(db, company, data, actor, now):
          and not re.search(r"[\x00-\x1f\x7f]", code), "请核对档案编码。")
     groups = tables(db, company)
     old = groups[kind].get(code)
+    if not old:
+        need(not db.execute("SELECT 1 FROM selection_foundation WHERE company=? AND kind=? AND code=?",
+                            (company, kind, code)).fetchone(), "此编码已有删除记录，请使用新编码。", 409)
     revision = old["revision"] if old else -1
     need(entry.get("revision") == revision, "档案已更新或编码重复，请刷新后再维护。", 409)
     label = string(entry.get("label"), 60)
@@ -133,7 +140,7 @@ def bind(db, company, previous, fields):
     if not changed:
         return
     # Selecting a dimension does not require scanning either price ledger.
-    groups = tables(db, company, include_prices=False)
+    groups = tables(db, company, include_prices=False, retired=True)
     mat, finish, color = [canonical(k, fields.get(k)) for k in KINDS]
     material, process, tone = [groups[k].get(v) for k, v in zip(KINDS, (mat, finish, color))]
     for kind, item, title in zip(KINDS, (material, process, tone), ("柜体材质", "表面处理", "色号")):

@@ -7,8 +7,7 @@ import { doorNames, maintain, preference, useSeriesBook, type Book, type Change,
 import { editData, SeriesDetail, SeriesEditor, type Order } from "./series-editor";
 import { motion, useReducedMotion } from "motion/react";
 import { LayoutMenu, useSeriesLayout } from "./series-layout";
-import { type Foundation } from "./series-data";
-import { FoundationLibrary } from "./foundation-library";
+import { FoundationHub } from "./foundation-hub";
 import { SeriesCover } from "./series-cover";
 import "./series-library.css";
 
@@ -268,19 +267,9 @@ function Ready({source,guard,picker,openStandard}:StandardLink & {source:Source;
 export function SeriesLibrary({exit,openStandard}:StandardLink & {exit?:ExitGuard}) {
   const source=useSeriesBook();
   const own=useRef<((go:()=>void)=>void)|null>(null);
-  const [group,setGroup]=useState<Foundation|"series">("series");
-  const guard=exit||own;
-  const tabs={series:"产品系列库",material:"柜体材质库",finish:"表面处理库",color:"色号库"};
-  function switchTo(key:keyof typeof tabs) {
-    if(key===group)return;
-    if(guard.current)guard.current(()=>setGroup(key));else setGroup(key);
-  }
-  return <section className="sc-page fd-page" aria-label="选型基础库">
-    <nav className="fd-tabs" aria-label="基础资料分类">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(k=>
-      <button type="button" aria-pressed={group===k} key={k} onClick={()=>switchTo(k)}>{tabs[k]}</button>)}</nav>
-    {group==="series"?<Ready source={source} guard={guard} openStandard={openStandard}/>:
-      <FoundationLibrary source={source} guard={guard} kind={group}/>}
-  </section>;
+  if(!source.book)return <div className="sc-empty" role="status">{source.error||"正在读取选型基础库…"}
+    {source.error&&<button type="button" className="sc-link" onClick={source.refresh}>重新读取</button>}</div>;
+  return <FoundationHub key={source.book.preferenceKey} book={source.book} guard={exit||own} openStandard={openStandard}/>;
 }
 
 type Item={value:string;label:string;disabled?:boolean};

@@ -76,6 +76,7 @@ import sales_estimate_cache
 import exhibit_office
 import series_catalog
 import selection_foundation
+import foundation_hub
 import sales_panels
 import sales_measure_cache
 import sales_material
@@ -243,7 +244,7 @@ def init(path, *, route_orders=False):
     try:
         db.execute("PRAGMA journal_mode=WAL")
         db.executescript(SCHEMA + accounts.SCHEMA + customers.SCHEMA + price_library.SCHEMA + material_bom.SCHEMA + mount_reviews.SCHEMA + quote_flow.SCHEMA
-                         + standard_library.SCHEMA + series_catalog.SCHEMA + selection_foundation.SCHEMA
+                         + standard_library.SCHEMA + series_catalog.SCHEMA + selection_foundation.SCHEMA + foundation_hub.SCHEMA
                          + engineering.SCHEMA + engineering_cabinet.SCHEMA + engineering_takeoff.SCHEMA
                          + engineering_projects.SCHEMA + engineering_drawings.SCHEMA + engineering_production.SCHEMA
                          + contracts.SCHEMA + quote_ledger.SCHEMA
@@ -4933,6 +4934,22 @@ class Handler(BaseHTTPRequestHandler):
                     need(0 < length <= 160 * 1024, "请缩小系列图片或减少型号。", 413)
                     data = json.loads(self.rfile.read(length))
                     need(isinstance(data, dict), "系列请求无效。")
+                    if data.get("action") == "hub":
+                        office = bool(self.principal)
+                        need(price_library.can_open_library(self.role, office=office), "当前岗位无权查看价格库。", 403)
+                        allowed = price_library.maintenance_kinds(
+                            self.role, office=office, maintain=office and self.principal.maintain_prices)
+                        if self.principal and self.principal.role != "admin":
+                            grants = price_library.maintenance_kinds(
+                                self.principal.role, office=True, maintain=self.principal.maintain_prices)
+                            allowed = tuple(k for k in allowed if k in grants)
+                        actor = self.principal.name if self.principal else self.role
+                        raw = quote_calculation.product_catalog(local_only=bool(self.trial))["items"]
+                        result = foundation_hub.handle(db, COMPANY, self.owner, actor, now(), raw, data, editable, allowed)
+                        if self.principal and "batch" in result:
+                            accounts.audit(db, self.owner, "选型基础库" + result["title"], str(result["batch"]))
+                        db.commit()
+                        return self.reply(200, encoded(result).encode(), extra=headers)
                     if data.get("action") in ("favorite", "recent"):
                         db.execute("BEGIN IMMEDIATE")
                         pref = series_catalog.personal(db, COMPANY, self.owner, data)

@@ -315,6 +315,8 @@ function SupplyLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement | 
   return <LibraryContent kind="auxiliary" supplies loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
 }
 
+const libraryTabs=priceKinds.filter(t=>t!=="sheet" && t!=="coating");
+
 function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
   kind: LibrarySection; select: (kind: LibrarySection) => void; target?: PriceTarget; canViewFacePrices: boolean;
 }) {
@@ -344,7 +346,7 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
       <div className="price-library-bar">
         <div className="price-tabs-slot">
           <TabsList aria-label="价格资料分类">
-            {priceKinds.flatMap(type => [
+            {libraryTabs.flatMap(type => [
               <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>,
               type === "auxiliary" && <TabsTrigger key="supplies" value="supplies">辅材库</TabsTrigger>,
             ])}
@@ -359,7 +361,7 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
       <TabsContent value="supplies" data-materials>
         <SupplyLibrary toolbarHost={toolbarHost} target={kind==="supplies"?target:undefined}/>
       </TabsContent>
-      {priceKinds.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
+      {libraryTabs.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
       {kind === "quotes" && canViewFacePrices && <TabsContent value="quotes"><CabinetFaceLibrary /></TabsContent>}
@@ -379,8 +381,8 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
     if(!active){page=null;previous="accessory";root.render(null);return;}
     const review=canReviewAssembly&&route.get("library")==="mount-rules";
     const tab = route.get("library");
-    const kind = tab === "series" || tab === "standards" || tab === "supplies" || (tab === "quotes" && canViewFacePrices) ? tab :
-      priceKinds.find((type) => type === tab) ?? "accessory";
+    const kind = tab==="sheet" || tab==="coating" ? "series" : tab === "series" || tab === "standards" || tab === "supplies" || (tab === "quotes" && canViewFacePrices) ? tab :
+      libraryTabs.find((type) => type === tab) ?? "accessory";
     const id = route.get("priceItem");
     const target = id && (kind==="supplies" || (kind !== "series" && kind !== "standards" && kind !== "quotes" && isModelKind(kind)))
       ? { id, version: route.get("modelVersion") } : undefined;

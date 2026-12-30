@@ -18,7 +18,7 @@ type Pins={favorites:string[];recent:string[]};
 const empty:Pins={favorites:[],recent:[]};
 const modes=["全部","常用","最近使用"];
 
-function read(key:string) {
+export function read(key:string) {
   try {
     const value=JSON.parse(localStorage.getItem(key)||"null");
     if(Array.isArray(value?.recent)&&Array.isArray(value?.favorites))return value as Pins;
@@ -45,13 +45,13 @@ export function normalize(kind:Foundation,value:string) {
 export function display(kind:Foundation,row:RecordOption) {
   return kind==="color"&&row.code!==row.label?row.code+" · "+row.label:row.label;
 }
-function create(kind:Foundation):RecordOption {
+export function create(kind:Foundation):RecordOption {
   const base={code:"",label:"",value:"",link:"",issue:"",active:true,revision:-1};
   if(kind==="material")return {...base,gauges:[]};
   return kind==="finish"?{...base,allow:[],rate:""}:{...base,allow:[],swatch:"#CBD0CC",surcharge:false};
 }
 
-function Editor({kind,item,book,change}:{kind:Foundation;item:RecordOption;book:Book;change:(v:RecordOption)=>void}) {
+export function Editor({kind,item,book,change}:{kind:Foundation;item:RecordOption;book:Book;change:(v:RecordOption)=>void}) {
   const editable=book.editable;
   const set=(patch:Partial<RecordOption>)=>change({...item,...patch});
   const choices=book.foundations?.[kind==="finish"?"material":"finish"].filter(r=>r.code!=="无")||[];
@@ -66,11 +66,10 @@ function Editor({kind,item,book,change}:{kind:Foundation;item:RecordOption;book:
     {kind==="material"&&<>
       <Input label="适用料厚（mm）" placeholder="例如 1.2、1.5、2，留空不限" value={item.gauges?.join("、")||""}
         disabled={!editable} onChange={e=>set({gauges:e.currentTarget.value.normalize("NFKC").split(/[、,，\s]/)})}/>
-      <p>按牌号关联板料价格。AE 柜体沿用冷轧板、SUS304、SUS316，安装板独立选用。</p>
     </>}
-    {kind==="finish"&&<Select label="关联喷涂纹理" disabled={!editable||fixed} value={item.rate||""}
+    {kind==="finish"&&<Select label="喷涂工艺" disabled={!editable||fixed} value={item.rate||""}
       options={(fixed?[item.code]:["平光","橘纹"]).map(value=>({value,label:value==="无"?"不喷涂":value}))}
-      placeholder="选择对应的价格档案" onValueChange={rate=>set({rate})}/>}
+      placeholder="选择工艺" onValueChange={rate=>set({rate})}/>}
     {kind==="color"&&<>
       <div className="fd-row"><label className="fd-swatch">参考色样
         <input type="color" value={item.swatch} disabled={!editable} onChange={e=>set({swatch:e.currentTarget.value})}/>
@@ -78,7 +77,6 @@ function Editor({kind,item,book,change}:{kind:Foundation;item:RecordOption;book:
         <label><input type="checkbox" checked={!!item.surcharge} disabled={!editable}
           onChange={e=>set({surcharge:e.currentTarget.checked})}/>单列色号附加费</label>
       </div>
-      {item.surcharge&&<p>保存后到喷涂价格库维护「色号附加·{normalize(kind,item.code)}」的每平方米单价。仅计喷涂原价以外的差额，缺价标待补。</p>}
     </>}
     {kind!=="material"&&<div className="sc-choices">
       <span>{kind==="finish"?"适用柜体材质":"适用表面处理"} · {item.allow?.length?"限已选项":"全部适用"}</span>
@@ -88,8 +86,6 @@ function Editor({kind,item,book,change}:{kind:Foundation;item:RecordOption;book:
         {c.label}{!c.active&&"（已停用）"}</button>)}
     </div>}
     <label><input type="checkbox" checked={item.active} disabled={!editable} onChange={e=>set({active:e.currentTarget.checked})}/>允许新选型使用</label>
-    {item.link&&<p>{item.link}{item.issue?" · "+item.issue:""}</p>}
-    {editable&&<small>保存档案对两端新选择生效，历史报价和已存单价保留。</small>}
   </div>;
 }
 
@@ -162,7 +158,7 @@ function Shelf({book,source,kind,guard,picker}:Props & {book:Book}) {
     if(busy||!draft)return;
     const entry={...draft.item,code:normalize(kind,draft.item.code),label:draft.item.label.trim(),
       gauges:draft.item.gauges?.filter(Boolean)};
-    if(!entry.code || !entry.label || kind==="finish"&&!entry.rate){report("请补齐编码、名称和价格关联。");return;}
+    if(!entry.code || !entry.label || kind==="finish"&&!entry.rate){report("请补齐编码、名称及适用工艺。");return;}
     setBusy(true);
     try {
       await saveFoundation(kind,entry);
@@ -206,11 +202,11 @@ function Shelf({book,source,kind,guard,picker}:Props & {book:Book}) {
         </div>
       </div>
       {movable&&<div className="sc-order-note"><GripVertical size={14}/>拖动或聚焦手柄后按方向键调整个人顺序</div>}
-      {layout.view==="list"&&<div className="sc-columns"><span>{title}</span><span>价格关联</span><span>操作</span></div>}
+      {layout.view==="list"&&<div className="sc-columns"><span>{title}</span><span>适用范围</span><span>操作</span></div>}
       <motion.div ref={list} className="sc-list" layoutScroll data-view={layout.view} data-movable={movable||undefined}>
         {rows.map((r,i)=>{
           const active=selected===r,starred=pins.favorites.includes(r.code);
-          const warning=blocked(r),name=display(kind,r),detail=warning||r.link+(r.issue?" · 待补价":"");
+          const warning=blocked(r),name=display(kind,r),detail=warning||(kind==="material"?(r.gauges?.length?r.gauges.join(" / ")+" mm":"不限料厚"):r.allow?.join("、")||"全部适用");
           return <motion.div key={r.code} data-active={active||undefined} data-off={!!warning||undefined} className="sc-tile"
             layout={reduced?false:"position"} layoutDependency={ordering} transition={{layout:{duration:.2}}}
             onDragOver={e=>{if(dragged.current)e.preventDefault();}}
@@ -240,12 +236,11 @@ function Shelf({book,source,kind,guard,picker}:Props & {book:Book}) {
           <button type="button" className="sc-link" onClick={()=>{search("");filterBy(0);}}>查看全部</button></div>}
       </motion.div>
       <div className="sc-footer">
-        <span role="status">{selected&&(blocked(selected)||display(kind,selected)+(kind==="color"?" · 色样仅供参考":""))||
-          (kind==="color"?"色样仅供参考，以实物为准":rows.length+" 项")}</span>
+        <span role="status">{selected&&(blocked(selected)||display(kind,selected))||rows.length+" 项"}</span>
         {picker?<><Button type="button" size="sm" variant="ghost" onClick={picker.close}>取消</Button>
           <Button type="button" size="sm" disabled={!selected||!!source.error||!!blocked(selected)}
             onClick={()=>{if(selected)accept(selected);}}>{selected?.code===picker.value?"保留当前":"选用"+title}</Button></>:
-          <small>{kind==="color"?"色样仅供参考，以实物为准":"点击档案查看详情"}</small>}
+          null}
       </div>
     </>}
   </div>;

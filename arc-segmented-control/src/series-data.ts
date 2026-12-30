@@ -48,6 +48,20 @@ async function call<T>(body?:object, query="", signal?:AbortSignal):Promise<T> {
   return data;
 }
 export const loadDetail = (key:string, signal:AbortSignal) => call<Background>(undefined, "?detail="+encodeURIComponent(key), signal);
+// Management responses contain prices. Never publish them to selection pickers.
+export async function hubRequest<T>(body:{task:string;[key:string]:unknown},signal?:AbortSignal) {
+  const session=identity;
+  const result=await call<T>({...body,action:"hub"},"",signal);
+  if(session!==identity)throw Error("账号已切换，请刷新。");
+  if(!["read","details"].includes(body.task)){
+    invalidate();
+    clearWorkspaceSnapshots();
+    channel?.postMessage("foundation");
+    notifyMaterialsChanged();
+    refresh();
+  }
+  return result;
+}
 const observers = new Set<(book?:Book, error?:string)=>void>();
 let reading:Promise<Book>|undefined;
 let generation = 0;

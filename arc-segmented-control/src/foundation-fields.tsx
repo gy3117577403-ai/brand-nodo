@@ -53,7 +53,7 @@ export function FoundationFields({source,fields:f,disabled,problem,apply,grades,
     if(!r.active)return "已停用";
     if(k==="material"){
       if((ae&&!materials.includes(r.code))||(grades?.length&&!grades.includes(r.code)))return "不适用当前系列";
-      if(!r.available)return "请先在板料价格库登记牌号";
+      if(!r.available)return "请先在板材材质库维护单价";
     }
     if(k==="color"&&current.finish==="无")return "当前不喷涂";
     const value=k==="color"?current.finish:current.material;

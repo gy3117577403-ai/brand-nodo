@@ -2045,8 +2045,7 @@
         ...(["admin", "engineering"].includes(workspaceRole) ? [
           viewLink("装配规则库", "projects", { view: "prices", library: "mount-rules" })
         ] : []),
-        viewLink("板料价格", "quote", { view: "prices", library: "sheet" }),
-        viewLink("喷涂价格", "quote", { view: "prices", library: "coating" }),
+        viewLink("选型基础库", "projects", { view: "prices", library: "series" }),
         viewLink("包装价格", "quote", { view: "prices", library: "packaging" }),
         ...(["admin", "sales"].includes(workspaceAccount?.role || workspaceRole)
           ? [viewLink("柜体面价", "quote", { view: "prices", library: "quotes" })] : [])
