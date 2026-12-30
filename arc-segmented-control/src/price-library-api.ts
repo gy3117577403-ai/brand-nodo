@@ -20,6 +20,8 @@ export const isModelKind = (kind: string): kind is ModelKind => kind === "access
 export type ModelContext = { quote?: string; line?: string; model?: string; series?: string };
 export type CabinetTarget = { code: string; name: string; displayCode: string; parent: string; active: boolean; aliases: string[] };
 export type MaterialCatalog = {
+  structure?: { revision:number; order:string[]; defaults:string[] };
+  canRetire?: boolean;
   preferenceKey?: string;
   relations?:Record<string,Record<string,{name:string;direction:"child"|"parent";models:string[]}>>;
   families: (CabinetTarget & { models: CabinetTarget[] })[];
@@ -50,6 +52,7 @@ export type FacePriceEntry = Omit<FacePrice, "actor" | "created"> & { id: string
 export type FreightMode = "auto" | "include" | "exempt" | "pending";
 type FreightEdit = { freightMode: FreightMode; freightUnitKg?: string };
 export type PriceRecord = {
+  section?:string; sectionGroup?:string; sectionRank?:number;
   kitId?: string;
   kitRole?: "hinge" | "lock" | "top" | "bottom";
   kitName?: string;

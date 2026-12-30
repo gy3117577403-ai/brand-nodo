@@ -62,6 +62,7 @@ import price_library
 import standard_library
 import material_face_prices
 import material_catalog
+import material_structure
 import material_bom
 import mount_reviews
 import mount_directory
@@ -5036,7 +5037,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(0 <= before < 2**63, "记录页码无效。")
                 result = material_catalog.history(db, COMPANY, query.get("id", [""])[0], before)
             else:
-                need(self.command == "POST" and action in ("preview", "apply", "configure", "check", "fitting",
+                need(self.command == "POST" and action in ("structure", "retire", "preview", "apply", "configure", "check", "fitting",
                                                             "standards", "simulate", "rates", "bom", "bom-save", "linkage",
                                                             "model-convert", "model-mount", "mount-trial", "mount-reviews",
                                                             "mount-directory", "mount-features", "configuration", "configuration-preview"),
@@ -5055,10 +5056,15 @@ class Handler(BaseHTTPRequestHandler):
                     result = fitting_models.convert(data, db=db, company=COMPANY, roots=self.catalog_assets)
                     return self.reply(200, encoded(result).encode())
                 with db:
-                    writing = action in ("model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save",
+                    writing = action in ("structure", "retire", "model-mount", "apply", "configure", "fitting", "rates", "standards", "bom-save",
                                          "linkage", "mount-reviews", "mount-directory", "configuration")
                     db.execute("BEGIN IMMEDIATE" if writing else "BEGIN")
-                    if action == "configuration":
+                    if action == "structure":
+                        result = material_structure.organize(db, COMPANY, data, actor, now())
+                    elif action == "retire":
+                        need(self.role == "admin" and set(material_catalog.KINDS) <= set(allowed), "需要物料管理和调价权限。", 403)
+                        result = material_structure.retire(db, COMPANY, data, actor, now())
+                    elif action == "configuration":
                         result = standard_library.save(db, COMPANY, data, actor, now())
                     elif action == "configuration-preview":
                         result = standard_library.preview(db, COMPANY, data)
@@ -5097,7 +5103,10 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_catalog.plan(db, COMPANY, data, self.role == "admin")
                     else:
                         result = material_catalog.apply(db, COMPANY, data, self.role == "admin", actor, now())
-                    if writing and self.principal and action == "configuration":
+                    if writing and self.principal and action in ("structure", "retire"):
+                        accounts.audit(db, self.owner, "维护结构分类" if action == "structure" else "移出未使用物料",
+                                       str(result.get("id", result["count"])))
+                    elif writing and self.principal and action == "configuration":
                         accounts.audit(db, self.owner, "发布标准配置" if data["publish"] else "保存标准配置草稿",
                                        result["target"] + " V" + str(result["revision"]))
                     elif writing and self.principal and action == "mount-directory":

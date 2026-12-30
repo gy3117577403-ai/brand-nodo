@@ -25,12 +25,13 @@ export function targetName(info:MaterialCatalog,code:string,full=false) {
   return (full || !entry.parent ? cabinetName(entry) : cabinetShortName(entry))+(entry.active?"":"（停用）");
 }
 
-export type Query = {assembly?:string;text:string;category:string;firstCategory:string;config:string;rate:string;
+export type Query = {assembly?:string;hand?:string;automatic?:boolean;origin?:import("./material-hub-data").Source;
+  affiliation?:string; supplyKind?:string; eligibility?:string;text:string;category:string;firstCategory:string;config:string;rate:string;
   formula:string;face:string;mesh:string;progress:string[]};
 export const emptyQuery:Query = {assembly:"",text:"",category:"",firstCategory:"",config:"",rate:"",formula:"",face:"",mesh:"",progress:[]};
 export const costLabel=(kind:string)=>kind==="auxiliary"?"进价":"成本价";
 export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"成本价",face:"面价",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
-export const minimum:Record<string,number> = {name:178,spec:112,price:100,face:100,cabinet:128,config:94,assembly:102};
+export const minimum:Record<string,number> = {name:178,spec:112,price:100,face:100,cabinet:128,config:94,assembly:126};
 export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,number>};
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
 export type Resume = {query:Query;sort?:SortState;scope:string;top:number;last:string;byCode:boolean};
@@ -51,7 +52,8 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
     const view=JSON.parse(sessionStorage.getItem(key)||"null");
     if (view?.scope===scope && Array.isArray(view.query?.progress) && typeof view.query.text==="string"){
       resume.query={...emptyQuery,...view.query};
-      if(!["已匹配","未匹配"].includes(resume.query.assembly??""))resume.query.assembly="";
+      if(resume.query.assembly==="未匹配")resume.query.assembly="待适配";
+      if(scope!=="AE-101")resume.query.hand="";
       resume.top=Number(view.top)||0;
       resume.last=view.last;
       resume.byCode=privatePrices||!!view.byCode;
@@ -283,7 +285,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   const name=groupName(p,group);
   const paired=!!group?.paired;
   const spec=paired?group.labels.join("、")+"各 1 根":specificationLabel(p).replace(/(钢)配置$/,"$1");
-  const cabinet=names.join("、")||"待分类";
+  const cabinet=names.join("、")||"未关联";
   const firstCategory=firstCategoryOf(p);
   const formula=!paired&&!p.priceHidden&&p.kind==="accessory"&&!!p.costRule;
   const trial=formula?boundCost(p,library):undefined;
@@ -300,7 +302,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   const aliases=group?.parts.flatMap(part=>[part.name,part.name.replace(/\s/g,""),part.code,part.specification,kitWords(part.code)])??[];
   return {p,id:p.id,name,spec,group,review,price,face,faceCount,faceStatus,formula,reason,rateIssue,faceIssue,firstCategory,
     cabinet,config:configs.join("、"),configs,details,warnings,
-    text:normalize([name,p.name,p.code,p.modelCode,p.specification,p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,
+    text:normalize([name,p.name,p.section,p.sectionGroup,p.code,p.modelCode,p.specification,p.material,firstCategory,categoryOf(p),cabinet,...targets,...configs,
       ...aliases,paired?spec:"",review?"模型待核":"",review.split(" · ")[0],p.previewKind==="plate"?"AE03":""].join(" "))};
 }
 type PartEntry=ReturnType<typeof describe>;
@@ -325,7 +327,7 @@ function matchesPart(row:Entry,q:Query) {
       (row.formula?row.price===null?"待定价":"公式价":rateOf(p))===q.rate)))
     && (!q.formula||(!p.priceHidden&&p.kind==="accessory"&&(row.formula?"已匹配":"待匹配")===q.formula))
     && (!q.face||(!p.priceHidden&&row.faceStatus===q.face))
-    && (!q.config||row.configs.includes(q.config)||(q.config==="选配"&&row.config==="待设置"));
+    && (!q.config||row.configs.includes(q.config));
 }
 export function matchingPart(row:Entry,q:Query,words:string[],trial="") {
   // Match an exact code before its prefix (03 and 03.01) and keep filters on one real part.

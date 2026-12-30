@@ -110,7 +110,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [rates,setRates] = useState(false);
   const [bom, setBom] = useState(false);
   const [simulation, setSimulation] = useState(false);
-  const [definition,define]=useState(false);
+  const [definition,define]=useState<ModelKind>();
   const [trial,setTrial] = useState(false);
   const [review,showReview]=useState<{id?:string;scope?:string;pdf?:boolean}>();
   const [explicit, setBatch] = useState(false);
@@ -163,7 +163,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
     const all = !!rows.length && chosen.length === rows.length;
     const preview = (action: Action) => setJob({ action, rows: chosen });
     const series = picking && info.families.find(f => f.code === picking.series);
-    const quick = active ?? (info.cabinetIndex.AE?.active ? info.cabinetIndex.AE : undefined);
+    const quick = active;
     const remove = !!active && !adding;
     const hasUniversal = remove && chosen.some(row => row.targets?.includes("*"));
     const targetLabel = quick && (quick.parent ? cabinetShortName(quick) : modelName(quick));
@@ -192,7 +192,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
         {manage && <>
           {active && !batch && <Button type="button" size="sm" variant="secondary" onClick={() => batchMode(true, true)}>
             <Plus size={15} />从库中添加</Button>}
-          {!picking && <Button type="button" size="sm" onClick={()=>define(true)}><Plus size={15}/>新增模型</Button>}
+          {!picking && <Button type="button" size="sm" onClick={()=>define(kind as ModelKind)}><Plus size={15}/>新增模型</Button>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
           {!picking&&<Button size="sm" variant="secondary" type="button" onClick={()=>showReview({})}><ListChecks size={16}/>装配规则库</Button>}
@@ -208,7 +208,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
         done={msg=>{setRates(false);setNotice(msg);}}/>}
       {browsing && bom && <BomStudio info={info} scope={filter} close={()=>setBom(false)}/>}
       {browsing && simulation && <StandardPreview info={info} scope={filter} close={()=>setSimulation(false)}/>}
-      {manage && definition && <DefinitionStudio kind={kind as ModelKind} close={()=>define(false)} saved={s=>{define(false);setNotice(s);}}/>}
+      {manage && definition && <DefinitionStudio kind={definition} close={()=>define(undefined)} saved={s=>{define(undefined);setNotice(s);}}/>}
       {manage && !picking && review && <MountReviewLibrary open start={review} close={()=>{
         showReview(undefined);
         // Normal match writes already emit materialsChanged. A second reload on
@@ -233,8 +233,8 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
               disabled: hasUniversal,
               onSelect: () => setJob({ action: "scope", rows: chosen, preset: {
                 mode: remove ? "remove" : "append", target: quick.code } }) }] : []),
-            ...(!adding ? (["scope", "category", "move"] as const).filter(a=>a==="scope"||!chosen.some(p=>p.supplySource)).map(action => ({
-              id: action, label: action === "move" ? "移至" + priceLabels[other(kind)] : titles[action],
+            ...(!adding ? (["scope", "category", "move"] as const).filter(a=>a==="scope"||(!chosen.some(p=>p.supplySource||p.kind!==chosen[0]?.kind))).map(action => ({
+              id: action, label: action === "move" ? "移至" + priceLabels[other(chosen[0].kind)] : titles[action],
               onSelect: () => preview(action) })) : []),
           ]} /></div>
         </>}
@@ -263,8 +263,9 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
     filter, setFilter, active, adding, batchMode, openDirectory,
     edit,
-    review: (id?: string,pdf=false)=>showReview({id,pdf,scope:data.materialCatalog?.cabinetIndex[filter]?filter:undefined}),
-    create: ()=>define(true), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
+    review: (id?: string,pdf=false,door?:string)=>showReview({id,pdf,scope:door||(data.materialCatalog?.cabinetIndex[filter]?filter:undefined)}),
+    create: (source?:ModelKind)=>define(source??(kind==="auxiliary"?"auxiliary":"accessory")),
+    associate:(rows:PriceRecord[],target:string,mode:"append"|"remove")=>setJob({action:"scope",rows,preset:{mode,target}}), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
     bom: ()=>setBom(true), rates: ()=>setRates(true),
     status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };
 }
@@ -590,6 +591,12 @@ function ManageDialog({ info, job, items, close, done }: {
       c.name === category && (c.scope === "both" || c.scope === scope));
   const input = { action, ids: rows.map(item => item.id), ...(action === "move" ? { kind: destination }
     : action === "category" ? { category, clear: category === "", existingOnly: true } : { mode: mode === "pending" ? "replace" : mode, targets: mode === "pending" ? [] : targets }) };
+  const reviewedPreset=useRef(false);
+  useEffect(()=>{
+    if(!job.preset||reviewedPreset.current||!rows.length)return;
+    reviewedPreset.current=true;
+    check(input);
+  },[]);
   async function run(request: () => Promise<void>) {
     if (busy) return;
     setError(""); setBusy(true);
@@ -713,13 +720,13 @@ function ManageDialog({ info, job, items, close, done }: {
               setError("");
             }}>
               <option value="append">追加适用柜型</option><option value="remove">移除适用柜型</option>
-              <option value="replace">覆盖适用柜型</option><option value="all">设为通用</option><option value="pending">设为柜型待分类</option>
+              <option value="replace">覆盖适用柜型</option><option value="all">设为通用</option><option value="pending">取消全部柜型关联</option>
             </select></label>
             <div className="mat-actions">
               <Button type="button" size="sm" variant="secondary" onClick={() => directory({ tab: "family", quick: "model" })}>新增柜型</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => directory({ tab: "family", scope })}>管理目录</Button>
             </div>
-            {mode === "pending" ? <p>清空适用范围。已开启严格筛选的系列将隐藏该物料。</p>
+            {mode === "pending" ? <p>移至总库的「未关联」，保留原档案与历史记录。</p>
               : mode === "all" ? <p>适用于全部系列及以后新增的柜型。</p>
               : <>
                 <p>{mode === "remove" ? "移除系列将同时移除其下的柜型。移除最后一项后回到待分类。"

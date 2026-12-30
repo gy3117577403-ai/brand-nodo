@@ -81,8 +81,7 @@ function LibraryTab({ kind, toolbarHost, target }: {
 function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
   kind:PriceKind;toolbarHost:HTMLDivElement|null;target?:PriceTarget;supplies:boolean;loaded:ReturnType<typeof usePriceCatalog>;
 }) {
-  const items = useMemo(() => !isModelKind(kind) ? loaded.items :
-    loaded.items.filter(row => Boolean(row.supplySource) === supplies), [loaded.items, kind, supplies]);
+  const items = loaded.items;
   const catalog = { ...loaded, items };
   // Links created before the supplies tab still point to the purchased article's original kind.
   const groups = useMemo(() => priceGroups(loaded.items), [loaded.items]);
@@ -295,27 +294,33 @@ function LibraryContent({kind,toolbarHost,target,supplies,loaded}:{
 type LibrarySection = PriceKind | "series" | "supplies" | "quotes" | "standards";
 
 // Keep the source record's kind for edits and refresh both sources after a mutation.
-function SupplyLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement | null; target?:PriceTarget }) {
+function MaterialLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement | null; target?:PriceTarget }) {
   const purchased = usePriceCatalog("auxiliary",undefined,!target);
   const made = usePriceCatalog("accessory",undefined,!target);
   const items = useMemo(()=>[...purchased.items,...made.items], [purchased.items,made.items]);
+  const materialCatalog = useMemo(()=>{
+    const a=made.materialCatalog,b=purchased.materialCatalog;
+    if(!a||!b)return;
+    return {...a,canRetire:a.canRetire&&b.canRetire,
+      relations:{...a.relations,...b.relations}};
+  },[made.materialCatalog,purchased.materialCatalog]);
   const loaded = {
-    ...purchased, items, busy:purchased.busy || made.busy,
+    ...made, items, busy:purchased.busy || made.busy,
     error:purchased.error || made.error,
     canManage:purchased.canManage && made.canManage,
-    canMaintain:purchased.canMaintain && made.canMaintain,
+    canMaintain:purchased.canMaintain || made.canMaintain,
     canReadHistory:purchased.canReadHistory && made.canReadHistory,
     canInspect:purchased.canInspect && made.canInspect,
-    materialCatalog:made.materialCatalog && purchased.materialCatalog,
+    materialCatalog,
     store:(row:PriceRecord)=>(row.kind==="accessory"?made:purchased).store(row),
     remove:(id:string)=>{made.remove(id);purchased.remove(id);},
     refresh:()=>{made.refresh();purchased.refresh();},
     reload:()=>{made.reload();purchased.reload();},
   };
-  return <LibraryContent kind="auxiliary" supplies loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
+  return <LibraryContent kind="accessory" supplies={false} loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
 }
 
-const libraryTabs=priceKinds.filter(t=>t!=="sheet" && t!=="coating");
+const libraryTabs=priceKinds.filter(t=>t==="packaging" || t==="freight");
 
 function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
   kind: LibrarySection; select: (kind: LibrarySection) => void; target?: PriceTarget; canViewFacePrices: boolean;
@@ -346,21 +351,19 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
       <div className="price-library-bar">
         <div className="price-tabs-slot">
           <TabsList aria-label="价格资料分类">
-            {libraryTabs.flatMap(type => [
-              <TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>,
-              type === "auxiliary" && <TabsTrigger key="supplies" value="supplies">辅材库</TabsTrigger>,
-            ])}
-            {canViewFacePrices && <TabsTrigger value="quotes">柜体面价</TabsTrigger>}
-            <TabsTrigger value="standards">标准配置库</TabsTrigger>
+            <TabsTrigger value="accessory">物料总库</TabsTrigger>
             <TabsTrigger value="series">选型基础库</TabsTrigger>
+            <TabsTrigger value="standards">标准配置库</TabsTrigger>
+            {libraryTabs.map(type=><TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
+            {canViewFacePrices && <TabsTrigger value="quotes">柜体面价</TabsTrigger>}
           </TabsList>
         </div>
         <div className="price-library-tools" ref={setToolbarHost} />
       </div>
       {kind === "series" && <TabsContent value="series"><SeriesLibrary exit={seriesExit} openStandard={target=>{requested.current={target,item:""};select("standards");}}/></TabsContent>}
-      <TabsContent value="supplies" data-materials>
-        <SupplyLibrary toolbarHost={toolbarHost} target={kind==="supplies"?target:undefined}/>
-      </TabsContent>
+      {materials&&<TabsContent value="accessory" data-materials>
+        <MaterialLibrary toolbarHost={toolbarHost} target={target}/>
+      </TabsContent>}
       {libraryTabs.map((type) => <TabsContent key={type} value={type} data-materials={isModelKind(type)||undefined}>
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
@@ -370,26 +373,27 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
   </div></MaterialZoneProvider>;
 }
 
-export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySection) => void, canViewFacePrices = false,
+export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySection | "materials") => void, canViewFacePrices = false,
   canReviewAssembly = false) {
   const root = createRoot(host);
   let previous:LibrarySection="accessory";
   // The same trigger can report a change on both mouse-down and focus.
-  const switchTab=(next:LibrarySection)=>{if(next!==previous)select(next);};
+  const switchTab=(next:LibrarySection)=>{if(next!==previous)select(next==="accessory"?"materials":next);};
   let page:React.ReactElement|null=null;
   return (active: boolean, route: URLSearchParams) => {
     if(!active){page=null;previous="accessory";root.render(null);return;}
     const review=canReviewAssembly&&route.get("library")==="mount-rules";
     const tab = route.get("library");
-    const kind = tab==="sheet" || tab==="coating" ? "series" : tab === "series" || tab === "standards" || tab === "supplies" || (tab === "quotes" && canViewFacePrices) ? tab :
+    // Preserve the stable tab identity. Legacy item URLs narrow the source inside the same catalogue.
+    const kind = tab==="sheet" || tab==="coating" ? "series" : tab === "series" || tab === "standards" || (tab === "quotes" && canViewFacePrices) ? tab :
       libraryTabs.find((type) => type === tab) ?? "accessory";
     const id = route.get("priceItem");
-    const target = id && (kind==="supplies" || (kind !== "series" && kind !== "standards" && kind !== "quotes" && isModelKind(kind)))
+    const target = id && kind==="accessory"
       ? { id, version: route.get("modelVersion") } : undefined;
     if(!review){
       previous=kind;
       page=<PriceLibrary kind={kind} select={switchTab} target={target} canViewFacePrices={canViewFacePrices}/>;
     }
-    root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous)}/></>);
+    root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous==="accessory"?"materials":previous)}/></>);
   };
 }

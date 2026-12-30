@@ -9,6 +9,7 @@ export type ConfigNode = {
   enabled: boolean; replaceable: boolean; itemId: string; qty: Quantity; rules: ConfigRule[];
 };
 export type ConfigItem = {
+  section?:string; sectionGroup?:string; sectionRank?:number;
   id: string; name: string; code: string; unit: string; specification: string;
   kind: string; priced: boolean; measure: string;
   parts?: {id: string; name: string; code: string}[];

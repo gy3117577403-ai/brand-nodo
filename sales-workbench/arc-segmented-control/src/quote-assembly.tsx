@@ -9,6 +9,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { SearchField } from "./arc/search-field/search-field";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Input } from "./arc/input/input";
+import { usePriceCatalog } from "./price-catalog";
 import { modelKinds, type ModelContext, type PricePart, type QuoteParts } from "./price-library-api";
 import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyProcess, type AssemblyRow,
   type DoorLockChoice, type InnerAssembly, type InnerEquipment, type Specs } from "./selection-api";
@@ -208,6 +209,48 @@ function InnerDoorEquipment({ inner, draft, disabled, update }: {
   </div>;
 }
 
+
+// A series without a 3D adapter can use explicitly linked, sellable articles.
+// Keep the server's scoped catalogue, quote identity and sales rate resolver.
+export function LinkedAccessoryPicker({context,initial,fields,disabled,close,commit}:{
+  context:ModelContext; initial?:PricePart;fields:Specs;disabled:boolean;
+  close:()=>void;commit:(parts:QuoteParts)=>void;
+}){
+  const made=usePriceCatalog("accessory",context);
+  const purchased=usePriceCatalog("auxiliary",context);
+  const books={accessory:made,auxiliary:purchased};
+  const loading=made.busy||purchased.busy;
+  const error=made.error||purchased.error;
+  const positions=useRef(new Map<string,BrowsePosition>());
+  const prior=fields.catalogParts??{};
+  const selected=modelKinds.flatMap(k=>prior[k]??[]);
+  const entries=modelKinds.flatMap(kind=>books[kind].items.filter(p=>
+    p.selectable!==false&&p.applicable===true&&!!p.targets?.length&&!p.supplySource&&!p.kitId
+  ).map(p=>({...p,kind,perUnit:1,fixed:false})));
+  const directory={parts:new Map(entries.map(p=>[p.id,p])),categories:made.materialCatalog?.structure?.order??[]};
+  const refresh=()=>{made.reload();purchased.reload();};
+  return <DialogContent title={initial?"调整附件":"添加附件"} description="手动选配 · 三维装配待开发"
+    className="arc-workbench-theme assembly-picker-dialog" closeLabel="关闭附件选择">
+    {error?<div className="assembly-retry"><p role="alert">{error}</p><Button size="sm" onClick={refresh}>重新读取</Button></div>:
+      loading?<TimedLoad compact label="正在读取柜型物料"/>:
+      <AccessoryPicker options={entries} selected={selected} directory={directory} initial={initial}
+        quantity={fields.quantity} positions={positions.current} path="linked" checking={false} refreshing={false}
+        independent={false} disabled={disabled} refresh={refresh} notice="该柜型暂无可选附件" cancel={close}
+        save={async additions=>{
+          const next:QuoteParts={};
+          for(const kind of modelKinds)next[kind]=(prior[kind]??[]).filter(p=>p.id!==initial?.id);
+          const seen=new Set(modelKinds.flatMap(k=>next[k]!.map(p=>p.id)));
+          for(const {item,perUnit} of additions){
+            const current=directory.parts.get(item.id);
+            if(!current||seen.has(item.id))throw new Error("附件已变更或重复，请重新选择。");
+            seen.add(item.id);
+            next[current.kind]!.push(quotePart(item,perUnit));
+          }
+          commit(next);
+        }}/>}
+  </DialogContent>;
+}
+
 function AccessoryPicker({ options, directory, selected, initial, quantity, disabled, independent, save, cancel,
   refresh, notice, refreshing, checking, positions, path, inner }: {
   inner?: InnerAssembly;
@@ -242,6 +285,7 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const lastCount = useRef(0);
   const previous = initial ? undefined : positions.get(path);
   const category = useRef(previous?.category);
+  const [area, switchArea] = useState(previous?.category || "");
   const priorFilter = useRef("");
   const offsets = useRef({ browse: previous?.top ?? 0, search: 0, picked: 0 });
   // Keep the reading position only. Cancelling must never keep unsubmitted picks.
@@ -258,9 +302,9 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
   const unavailable = picks.some(row => !byId.has(row.id) || attached.has(row.id));
   const visible = options.map(item => {
     const part = directory?.parts.get(item.id);
-    return { item, name: optionName(item), category: (part && attachmentCategory(part)) || "待分类" };
+    return { item, name: optionName(item), category: part?.section || (part && attachmentCategory(part)) || "待分类" };
   }).filter(({ item, name, category }) => (!onlyPicked || chosen.has(item.id)) &&
-    [item.code, item.name, name, category, item.specification, kitFor(item.code)?.name]
+    [item.code, item.name, name, category, item.specification, directory?.parts.get(item.id)?.sectionGroup, kitFor(item.code)?.name]
       .join(" ").toLowerCase().includes(term));
   const countLabel = independent ? "独立数量" : multipleUnits(quantity) ? "每台用量" : "用量";
   const fixed = (item: AssemblyItem) => !independent && item.fixed;
@@ -337,8 +381,9 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
       </ul>,
     }];
   });
-  const openCategory = category.current === "" ? -1 : category.current ? Math.max(0, sections.findIndex(section => section.id === category.current))
-    : initial ? sections.findIndex(section => visible.some(row => row.category === section.id && initial.id === row.item.id)) : 0;
+  const activeArea = sections.some(s => s.id === area) ? area : (initial && visible.find(row => row.item.id === initial.id)?.category) || sections[0]?.id;
+  const oneArea = view === "browse" && !refreshing && sections.length > 1;
+  const groups = oneArea ? sections.filter(s => s.id === activeArea) : sections;
   useLayoutEffect(() => {
     if (list.current && !refreshing) list.current.scrollTop = offsets.current[view];
   }, [view, refreshing, term]);
@@ -365,23 +410,24 @@ function AccessoryPicker({ options, directory, selected, initial, quantity, disa
           aria-pressed={onlyPicked} onClick={togglePicked}>只看已选</Button>
         <Button type="button" size="sm" variant="ghost" disabled={!picks.length || checking} onClick={clear}>清空</Button>
       </div>}
-      <div className="assembly-areas" ref={list} role="group" aria-label="已适配的附件" data-searching={view !== "browse"}
-        onScroll={event => { if (!refreshing) offsets.current[view] = event.currentTarget.scrollTop; }}
-        onClickCapture={event => {
-          const button = event.target instanceof Element && event.target.closest("button[aria-expanded]");
-          if (button) category.current = button.getAttribute("aria-expanded") === "true" ? ""
-            : button.querySelector<HTMLElement>("[data-category]")?.dataset.category;
-        }}>
+      <div className="assembly-browser">
+        {oneArea && <nav aria-label="按安装位置查找附件">
+          {sections.map(s => <button key={s.id} type="button" aria-pressed={activeArea === s.id} onClick={() => {
+            category.current = s.id; switchArea(s.id); offsets.current.browse = 0;
+            if (list.current) list.current.scrollTop = 0;
+          }}>{s.title}</button>)}
+        </nav>}
+      <div className="assembly-areas" ref={list} role="group" aria-label="适用附件" data-searching={view !== "browse"}
+        onScroll={event => { if (!refreshing) offsets.current[view] = event.currentTarget.scrollTop; }}>
         {refreshing ? <TimedLoad compact label="正在匹配当前柜体" /> : !options.length
           ? <div className="assembly-retry">
             {!feedback && <p role="status">{notice || "暂无可选附件"}</p>}
             <Button type="button" variant="ghost" size="sm" onClick={() => { setError(""); refresh(); }}>重新匹配</Button>
           </div> : !sections.length ? <p role="status">没有匹配的附件。</p>
-          : view === "browse" ? <Accordion items={sections} defaultOpen={openCategory} />
-          : sections.map(section => <section key={section.id}>
-            <h3>{section.title}</h3>{section.content}
+          : groups.map(section => <section key={section.id}>
+            {!oneArea && <h3>{section.title}</h3>}{section.content}
           </section>)}
-      </div></>}
+      </div></div></>}
       {picks.length > 0 && <div ref={basket} className="assembly-basket" role="group" aria-label="已选附件">
         {picks.map(pick => {
           const item = byId.get(pick.id);

@@ -4,7 +4,7 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import type { DoorLockChoice, Specs } from "./selection-api";
 import { isAE } from "./fitting-layout";
-import { QuoteAssembly } from "./quote-assembly";
+import { LinkedAccessoryPicker, QuoteAssembly } from "./quote-assembly";
 import { useDrawerItem } from "./arc/drawer/drawer";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
 import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
@@ -194,7 +194,11 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
   onStandaloneReady?: (ready: boolean) => void;
 }) {
   // AE-101/202 use the existing technical BOM. New sales cabinets use assembly-approved parts only.
-  const assembly = !fields.kind || (fields.kind === "cabinet" && !isAE(fields.model));
+  const manual = fields.kind==="cabinet" && !!fields.series && !isAE(fields.model) && !isSalesAE(fields) &&
+    !["AE","JA","JE"].includes(fields.series) && !/^(AE|JA|JE)_(SINGLE|DOUBLE)$/.test(fields.model) &&
+    !fields.salesAssembly && !fields.materialBom && !fields.mountMaterial &&
+    !modelKinds.some(kind=>parts?.[kind]?.some(p=>"assemblyScope" in p));
+  const assembly = !fields.kind || (fields.kind === "cabinet" && !isAE(fields.model) && !manual);
   const allowAttached = !assembly && Boolean(onChange);
   const matched = isSalesAE(fields);
   const canPick = !matched && allowAttached;
@@ -221,7 +225,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
       standaloneRequest={standaloneRequest} standaloneTrigger={standaloneTrigger}
       onStandaloneConsumed={onStandaloneConsumed} onStandaloneReady={onStandaloneReady} /> : <section aria-label="附件">
       <div className="price-material-heading">
-        <h3>附件</h3>
+        <h3>附件</h3>{manual && <small>三维装配待开发</small>}
         {canPick && <Button ref={addTrigger} size="sm" variant="ghost" disabled={disabled} onClick={() => open("accessory")}>
           <Plus size={14} aria-hidden="true" />添加附件
         </Button>}
@@ -237,7 +241,11 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
         } : undefined} />
     </section>}
     {canPick && <Dialog open={Boolean(picking)} onOpenChange={(next) => { if (!next && !disabled) setPicking(undefined); }}>
-      <MaterialDialog picking={picking} context={context} productUnit={base}
+      {manual ? (picking && <LinkedAccessoryPicker context={context} initial={picking.initial} fields={fields}
+        disabled={disabled} close={()=>setPicking(undefined)} commit={updated=>{
+          if(disabled||!onChange)return;
+          onChange(updated);setPicking(undefined);
+        }}/>) : <MaterialDialog picking={picking} context={context} productUnit={base}
         afterClose={() => (trigger.current ?? addTrigger.current)?.focus({ preventScroll: true })}
         onAdd={(kind, part) => {
           if (!allowAttached) return;
@@ -248,7 +256,7 @@ export function QuoteMaterials({ fields, revision, onPreview, parts, context, ba
             [kind]: items.some((entry) => entry.id === part.id)
             ? items.map((entry) => entry.id === part.id ? part : entry) : [...items, part] });
           setPicking(undefined);
-        }} />
+        }} />}
     </Dialog>}
   </div>;
 }

@@ -46,11 +46,11 @@ function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "
   const { itemId, qty } = target;
   const item = items.find(part => part.id === itemId);
   const options = useMemo(() => items.map(part => ({
-    value: part.id, label: [...new Set([part.name, part.specification, part.code].filter(Boolean))].join(" · "),
+    value: part.id, label: [...new Set([part.section, part.name, part.specification, part.code].filter(Boolean))].join(" · "),
   })), [items]);
   return <>
     <div className="snde-item">
-      <Combobox label="关联物料" placeholder="搜索名称、规格或编码" emptyMessage="无匹配物料"
+      <Combobox label="关联物料" placeholder="搜索结构分类、名称、规格或编码" emptyMessage="无匹配物料"
         disabled={readOnly} value={itemId} options={options} onValueChange={id => update({ itemId: id })} />
       {itemId && !item && <small role="alert">原物料不可用，请重新选择</small>}
       {item && !item.priced && <small>待补价</small>}

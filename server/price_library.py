@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 import ae_kits
 import catalog_corrections
 import material_catalog
+import material_structure
 import material_face_prices
 import material_standards as standards
 import price_changes
@@ -449,6 +450,8 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
                 if scoped and role in ("sales", "admin"):
                     item["hasSalesPrice"] = sales_price(item) is not None
                 item.pop("salesPrice", None)
+        info["structure"] = material_structure.describe(db, company, rows)
+        info["canRetire"] = manager and role == "admin" and not ctx and not scoped and editable
         management = dict(materialCatalog=info, picking=ctx, canInspect=manager,
                           canManage=manager and not ctx)
         if (kind == "accessory" and picking is None and not scoped and not assembly

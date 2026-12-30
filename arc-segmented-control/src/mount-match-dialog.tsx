@@ -5,7 +5,8 @@ import {SearchField} from "./arc/search-field/search-field";
 import Segments from "./arc/segmented-control/segmented-control";
 import Button from "./arc/button/button";
 import {Accordion} from "./arc/accordion/accordion";
-import {areaOf,groups,optionName} from "./cabinet-areas";
+import {sectionsFor,fallbackSection} from "./material-sections";
+import {areaOf,optionName} from "./cabinet-areas";
 import {stripId} from "./assembly-structure";
 import {MatchPreview} from "./mount-match-preview";
 import {adapted,canPreviewRule} from "./mount-directory-data";
@@ -78,11 +79,11 @@ export function MatchDialog({open,close,start}:Props){
     if(!data)return [];
     const all=data.items.filter(p=>data.directory.adaptations?.[p.id]?.admitted.includes(scope)).map(p=>{
       const slot=data.directory.doorStripRule?.code===p.code?{...p,id:stripId}:p;
-      const area=areaOf(slot.id,p.code,p.name),title=titleOf(slot);
+      const area=p.section||fallbackSection(areaOf(slot.id,p.code,p.name)),title=titleOf(slot);
       return {p,area,title,done:adapted(data.directory,p,scope),ready:canPreviewRule(data.directory,p,scope),
         text:tidy([area,title,p.name,p.code,p.modelCode,p.specification,p.material].filter(Boolean).join(" "))};
     });
-    return groups.flatMap(([area])=>all.filter(r=>r.area===area).sort((a,b)=>
+    return sectionsFor(data.info.structure?.order).flatMap(([area])=>all.filter(r=>r.area===area).sort((a,b)=>
       Number(b.ready)-Number(a.ready)||a.title.localeCompare(b.title,"zh-CN",{numeric:true})||a.p.code.localeCompare(b.p.code)));
   },[data,scope]);
   const found=rows.filter(r=>r.text.includes(words));
@@ -112,7 +113,7 @@ export function MatchDialog({open,close,start}:Props){
     const target=tree.current.querySelector<HTMLElement>('[aria-current="true"]');
     if(target)target.scrollIntoView({block:"nearest"});
   },[p?.id,done,scope,folded,loading]);
-  const sections=groups.flatMap(([area,Icon])=>{
+  const sections=sectionsFor(data?.info.structure?.order).flatMap(([area,Icon])=>{
     const members=shown.filter(r=>r.area===area);
     if(!members.length&&(words||!shown.length))return [];
     return [{id:area,title:<span className="am-group"><Icon/>{area}<small>{members.length}</small></span>,

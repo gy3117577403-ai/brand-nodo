@@ -233,7 +233,11 @@ def read(db, company, query, editable):
     else:
         nodes = _example(items, target)
     hidden = set().union(*_members(items).values())
-    return dict(targets=targets, target=target, items=[v for k, v in items.items() if k not in hidden],
+    import material_structure
+    choices = [v for k, v in items.items() if k not in hidden]
+    material_structure.describe(db, company, choices)
+    choices.sort(key=lambda item: (item["sectionRank"], item["sectionGroup"]))
+    return dict(targets=targets, target=target, items=choices,
                 editable=editable, nodes=nodes, source=source, live=live,
                 revision=current, published=next((r["revision"] for r in history if r["published"]), 0),
                 history=history, sample=bool(nodes and not current))

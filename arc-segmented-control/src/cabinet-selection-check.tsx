@@ -159,7 +159,7 @@ export function useStructureChoices(source?:PickProject,sheet?:Sheet){
     const scope=model==="AE-101"?model+":"+draft?.doorHinge:model;
     return lockOptions(sheet,replacementChoices(catalog.records,scope,catalog.registry));
   },[catalog,sheet,model,draft?.doorHinge]);
-  return {entries,lockVariants,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
+  return {entries,lockVariants,structure:catalog?.info.structure,records:catalog?.model===model?catalog?.records:undefined,error,retry,loading:!!model&&!error&&(catalog?.model!==model||!sheet)};
 }
 
 export function useCabinetDirectory({draft:d,project,roofMount}:PickProject,kind:ModelKind,visible:boolean,replaceId?:string) {

@@ -14,13 +14,12 @@ import { specificationCategory, specificationLabel } from "./material-cost";
 import { MaterialProgress } from "./material-zone-controls";
 import { MaterialTags } from "./material-management";
 
-type RowProps={row:Entry;manager:Manager;manage:boolean;info:MaterialCatalog};
+import type {Layer} from "./material-hub";
+import {isAE,sourceLabel} from "./material-hub-data";
+type RowProps={launch?:(layer:Layer)=>void;row:Entry;manager:Manager;manage:boolean;info:MaterialCatalog};
 type Detail={open:(p:PriceRecord,trigger:HTMLElement)=>void;preview:(p:PriceRecord)=>void};
 const tones:Record<string,string>={"标配":"green","条件标配":"sky","选配":"violet","仅参考":"gray","待设置":"amber"};
-const cabinetTones:Record<string,string>={"AE-101":"sky","AE-202":"violet",AE:"cyan",JA:"green",JE:"amber","*":"slate"};
-const palette=["sky","violet","teal","orchid","green","rose"];
 const listedCode=(p:PriceRecord,group?:Entry["group"])=>group?.paired?"1 套 · 2 根":p.code||p.modelCode;
-
 export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<RowProps,"info"|"row">&Detail&{
   row:Pick<Entry,"p"|"warnings">&Partial<Pick<Entry,"name"|"review"|"group">>;code:boolean;selected:boolean;
 }){
@@ -34,7 +33,7 @@ export function Identity({row,manager:m,manage,open,preview,code,selected}:Omit<
     <Thumbnail key={posterKey(p)} item={name===p.name?p:{...p,name}}
       preview={()=>group?.paired&&target.current?open(p,target.current):preview(p)}/>
     <button ref={target} type="button" className="md-name" title={title} aria-label={"查看 "+title} onClick={e=>open(p,e.currentTarget)}>
-      <strong>{name}</strong>{(code||group?.paired)&&caption&&<small>{caption}</small>}
+      <strong>{name}</strong><small>{sourceLabel(p)}{(code||group?.paired)&&caption?" · "+caption:""}</small>
     </button>
     {!!warnings.length&&<Tooltip content={<span className="pc-tip">{warnings.join(" · ")}</span>}>
       <button type="button" className="md-alert" aria-label={warnings.join("、")} onClick={e=>open(p,e.currentTarget)}>
@@ -54,9 +53,8 @@ export function ScopeTags({row,info,manager:m,manage,trial}:RowProps&{trial?:str
     <button type="button" className="pc-tag pc-scopes" data-trial={trial||undefined} aria-label={"适用柜型 "+(row.group?.name??titleOf(p))+" "+caption}
       aria-disabled={!active} onClick={()=>{if(active)m.edit("scope",p);}}>
       {targets.slice(0,2).map(code=>{
-        const index=Array.from(code).reduce((i,k)=>i+k.charCodeAt(0),0)%palette.length;
-        const color=code?cabinetTones[code]??palette[index]:"gray";
-        const label=code?targetName(info,code):"待分类";
+        const color=code&&code!=="*"?"teal":"gray";
+        const label=code?targetName(info,code):"未关联";
         return <Badge key={code} pill size="sm" outline={!code} className="md-label" style={tint(color)}>{label}</Badge>;
       })}
       {targets.length>2&&<small>+{targets.length-2}</small>}
@@ -83,7 +81,7 @@ export function Rule({row,manager:m,manage,matched}:RowProps&{matched?:PriceReco
     </button>
   </Tooltip>;
 }
-export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail){
+export function Actions({row,manager:m,manage,open,preview,info,launch}:RowProps&Detail){
   const p=row.p;
   const target=useRef<HTMLDivElement>(null);
   const disabled=m.batch;
@@ -97,16 +95,20 @@ export function Actions({row,manager:m,manage,open,preview,info}:RowProps&Detail
   </div>;
   return <div className="pc-more" ref={target}>
     <Menu title={"管理 "+title} icon align="end" trigger={<Ellipsis size={17}/>}>
-      <strong>{title}</strong>
+      <strong>{title} · {sourceLabel(p)}</strong>
       <Command onClick={details}><FileText/>物料详情</Command>
       {p.meshUrl&&<Command onClick={()=>preview(p)}><Box/>预览模型</Command>}
       {manage&&!disabled&&<>
-        <Command onClick={()=>m.review(p.id)}><BookOpenCheck/>查看装配</Command>
+        {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>查看装配</Command>}
+        <Command onClick={()=>launch?.({mode:"classify",items:[p]})}><Folder/>结构分类</Command>
+        {m.active&&!p.targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出当前柜型</Command>}
         <Command onClick={()=>m.edit("scope",p)}><Settings2/>适用柜型</Command>
         {p.selectable!==false&&<Command onClick={()=>m.edit("standards",p)}><Settings2/>配置规则</Command>}
-        {!p.supplySource&&<><Command onClick={()=>m.edit("category",p)}><Folder/>修改分类</Command>
+        {!p.supplySource&&<><Command onClick={()=>m.edit("category",p)}><Folder/>用途分类</Command>
         <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command></>}
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
+        {!m.filter&&info.canRetire&&!p.targets?.length&&!p.supplySource&&!p.kitId&&p.selectable!==false&&
+          <Command onClick={()=>launch?.({mode:"retire",items:[p]})}><Folder/>停用物料</Command>}
       </>}
       <MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter)} full/>
     </Menu>

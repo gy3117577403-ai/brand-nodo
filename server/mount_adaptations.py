@@ -166,12 +166,20 @@ def catalog(db, company, directory, cases, records, editing=None):
         # New confirmations pin each door separately. Reading never migrates user data.
         bindings = {v[0]: reviews.digest([company, key, record["version"], v]) for v in identities}
         confirmed = list(candidates) if stored == signature else []
+        per_door = {}
         if stored.startswith("{"):
             try:
                 per_door = json.loads(stored)
             except ValueError:
                 per_door = {}
             confirmed = [k for k, stamp in bindings.items() if per_door.get(k) == stamp]
+        # Keep expired confirmations visible to managers without granting a new fit.
+        if isinstance(per_door, dict):
+            stale = [s for s in per_door if s in record["admitted"] and s not in confirmed]
+            if stale:
+                record["expired"] = stale
+        if stored and not stored.startswith("{") and stored != signature:
+            record["expired"] = record["admitted"]
         record.update(available=candidates, scopes=confirmed,
                       matchToken=reviews.digest([signature, record["managementVersion"], revision]))
         if key == editing:

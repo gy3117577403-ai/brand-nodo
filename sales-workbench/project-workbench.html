@@ -7341,9 +7341,7 @@
         viewLink("技术报表", "quote", { view: technicalReportView })
       ] } : {}),
       prices: [
-        viewLink("自制件库", "projects", { view: "prices", library: "accessory" }),
-        viewLink("采购件库", "projects", { view: "prices", library: "auxiliary" }),
-        viewLink("辅材库", "projects", { view: "prices", library: "supplies" }),
+        viewLink("物料总库", "projects", { view: "prices", library: "materials" }),
         viewLink("选型基础库", "projects", { view: "prices", library: "series" }),
         viewLink("包装价格", "quote", { view: "prices", library: "packaging" }),
         viewLink("柜体面价", "quote", { view: "prices", library: "quotes" })
@@ -7365,7 +7363,7 @@
       if (isComplaintQueue(route) || (salesNavigation && route.get("view") === "order-complaints")) return navigationViews.quality[0].href;
       if (activeView === templateView) return navigationViews.knowledge[route.get("view") === "invoice-information" ? 2 : 1].href;
       if (activeView === priceView) return salesNavigation ? navigationViews.knowledge[0].href :
-        workspaceDestination({ view: "prices", library: route.get("library") || "accessory" });
+        workspaceDestination({ view: "prices", library: route.get("library") || "materials" });
       if (canUseSales || activeView === homeView) return null;
       if (state.orders) return workspaceDestination({ scope: supervisorLayout && state.scope !== "mine" ? "all" : "mine" });
       if (state.role === "all") return null;

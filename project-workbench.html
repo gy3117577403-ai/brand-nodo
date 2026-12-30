@@ -2039,9 +2039,7 @@
         viewLink("销售报表", "overview", { view: "order-sales" })
       ],
       prices: [
-        viewLink("自制件库", "projects", { view: "prices", library: "accessory" }),
-        viewLink("采购件库", "projects", { view: "prices", library: "auxiliary" }),
-        viewLink("辅材库", "projects", { view: "prices", library: "supplies" }),
+        viewLink("物料总库", "projects", { view: "prices", library: "materials" }),
         ...(["admin", "engineering"].includes(workspaceRole) ? [
           viewLink("装配规则库", "projects", { view: "prices", library: "mount-rules" })
         ] : []),
@@ -2320,7 +2318,7 @@
         document.title = title + " · NODO";
         engineeringView.page.setAttribute("aria-label", title);
         renderEngineering ??= window.WorkbenchArcScope?.mountEngineeringWorkspace?.(
-          engineeringView.page, workspaceDestination({ view: "prices", library: "accessory" }),
+          engineeringView.page, workspaceDestination({ view: "prices", library: "materials" }),
           (href, replace) => openWorkspaceDestination(new URL(href), null, replace)
         );
         renderEngineering?.(engineeringSection, engineeringSection === "models"

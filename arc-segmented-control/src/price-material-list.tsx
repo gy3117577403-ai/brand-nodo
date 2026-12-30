@@ -1,26 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CircleCheck, SearchX } from "lucide-react";
+import { SearchX } from "lucide-react";
 import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
 import { modelPriceRows, specificationCategory, specificationLabel } from "./material-cost";
-import { amount, priceLabels, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
+import { amount, type ModelKind, type MaterialCatalog, type PriceRecord, type FacePrice } from "./price-library-api";
 import type { CatalogProps } from "./price-catalog";
 import { Preview } from "./mount-directory-parts";
 import { Actions, GridCard, Identity, ScopeTags, Rule } from "./price-list-cells";
-import { Categories, CatalogTools, Filters } from "./price-list-filters";
+import { CatalogTools, Filters } from "./price-list-filters";
 import { PriceTable } from "./price-list-table";
 import { Rate, TrialAmount } from "./price-list-rate";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { FacePriceManager } from "./face-price-manager";
-import { categoryOf, costLabel, catalogEntries, specificationParents, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, jpPanelFamily, editable, emptyQuery, inGroup, listProgress, matchingPart, normalize, preferences, extraTrialModels, coversTrial, trialLabel,
+import { categoryOf, costLabel, catalogEntries, specificationParents, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, jpPanelFamily, editable, emptyQuery, listProgress, matchingPart, normalize, preferences,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
 import {useRegister} from "./assembly-register";
-import {matchedScopes} from "./mount-directory-data";
-import {labels} from "./mount-review";
+import {HubHeader, HubDialog, StructureTree, MatchBadge, type Layer} from "./material-hub";
+import {assigned, affiliation, doors, inArea, isAE, sourceLabel, sourceOf, verdict} from "./material-hub-data";
 import { attachmentCategories } from "./attachment-categories";
 
 type Props=CatalogProps&{kind:ModelKind;supplies?:boolean};
@@ -28,13 +28,13 @@ type Trial={id?:string;mode:"cost"|"faces";origin:HTMLButtonElement};
 type FaceEdit={price?:FacePrice;seed?:{material:string;dims:Record<string,number>}};
 export function MaterialCatalogView(props:Props) {
   const {data,kind}=props;
-  if(data.busy)return <div className="price-empty" role="status">正在读取{props.supplies?"辅材库":priceLabels[kind]}…</div>;
+  if(data.busy)return <div className="price-empty" role="status">正在读取物料总库…</div>;
   if(data.error||!data.materialCatalog)return <div className="price-empty" role="alert">
     {data.error||"暂时无法读取物料目录"}<Button size="sm" variant="secondary" onClick={data.reload}>重新读取</Button>
   </div>;
   const info=data.materialCatalog;
   const section=props.supplies?"supplies":kind;
-  const storage=info.preferenceKey?"nodo.price.list.1."+info.preferenceKey+"."+section:"";
+  const storage=info.preferenceKey?"nodo.price.hub.1."+info.preferenceKey+"."+section:"";
   return <Catalog key={storage||section} {...props} info={info} storage={storage}/>;
 }
 
@@ -46,7 +46,19 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const library=!hidden&&kind==="accessory"?data.costLibrary:undefined;
   const [{layout:initial,resume}]=useState(()=>preferences(storage,scope,hidden));
   const [layout,saveLayout]=useState(initial);
-  const [query,setQuery]=useState(resume.query);
+  const [query,setQuery]=useState<Query>(()=>{
+    const view=new URLSearchParams(location.search).get("library");
+    return {...resume.query,origin:view==="accessory"||view==="auxiliary"||view==="supplies"?view:"all"};
+  });
+  const [layer,launch]=useState<Layer>();
+  const [compact,condense]=useState(false);
+  useEffect(()=>{
+    if(!storage)return;
+    try{
+      const mode=localStorage.getItem(storage+".layout");
+      if(mode){condense(mode==="紧凑");showList(mode!=="图库");}
+    }catch{/* Browser storage is optional. */}
+  },[storage]);
   const [sort,sortBy]=useState(resume.sort);
   const [byCode,setByCode]=useState(resume.byCode);
   const [sortReset,resetSort]=useState(0);
@@ -61,7 +73,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   const memory=useRef(resume);
   const grid=useRef<HTMLDivElement>(null);
   const catalog=useMemo(()=>catalogEntries(data.items,info,scope,library).sort((a,b)=>
-    (hidden||byCode?0:Number(b.price!==null)-Number(a.price!==null)) ||
+    (a.p.sectionRank??99)-(b.p.sectionRank??99) || (hidden||byCode?0:Number(b.price!==null)-Number(a.price!==null)) ||
     orderByCode.compare(a.p.code||a.name,b.p.code||b.name)||orderByCode.compare(a.spec,b.spec)),
     [data.items,info,scope,hidden,byCode,library]);
   const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
@@ -87,26 +99,34 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   },[models,parents]);
   const words=normalize(query.text).split(/\s+/).filter(Boolean);
   const {book,failed,reload}=useRegister(data.items,info,manage);
-  const verdicts=useMemo(()=>new Map(catalog.map(({p,group})=>{
-    const scopes=matchedScopes(book?.directory,p,scope);
-    const shared=group?.paired?scopes.filter(s=>group.parts.every(part=>matchedScopes(book?.directory,part,scope).includes(s))):scopes;
-    return [p.id,{label:shared.length?"已匹配":"未匹配",scopes:shared}];
-  })),[catalog,book,scope]);
-  const extra=useMemo(()=>new Map(data.items.map(p=>[p.id,extraTrialModels(p,info,book?.directory)])),[data.items,info,book]);
+  const verdicts=useMemo(()=>new Map(catalog.map(row=>[row.id,verdict(row,scope,query.hand||"",book?.directory)])),[catalog,book,scope,query.hand]);
+  const masters=useMemo(()=>catalog.filter(r=>parents.get(r.id)?.kind!=="auxiliary"||parents.get(r.id)?.id===r.id),[catalog,parents]);
+  const progress=useMemo(()=>doors(scope,query.hand).map(key=>{
+    const cells=masters.filter(r=>assigned(r.p,info,scope)).map(r=>verdicts.get(r.id)?.cells.find(c=>c.key===key)).filter(c=>c?.counts);
+    return {key,confirmed:cells.filter(c=>c?.done).length,total:cells.length};
+  }),[scope,query.hand,masters,info,verdicts]);
   const matchedItems=new Map<string,PriceRecord>();
   const candidates=catalog.filter(r=>{
-    const match=matchingPart(r,query,words,trialLabel(extra.get(r.id)??[]));
+    const match=matchingPart(r,query,words);
     if(!match)return false;
     if(r.group?.paired)matchedItems.set(r.id,match.p);
     const model=parents.get(r.id);
-    const matchId=model?.kind==="auxiliary"?model.id:r.id;
-    if(manage&&query.assembly&&book&&verdicts.get(matchId)!.label!==query.assembly)return false;
+    const owner=model?.kind==="auxiliary"?model:r.p;
+    if(!assigned(owner,info,scope))return false;
+    if(query.origin&&query.origin!=="all"&&sourceOf(owner)!==query.origin)return false;
+    if(query.origin==="supplies"&&query.supplyKind&&sourceLabel(owner)!==query.supplyKind)return false;
+    if(!scope&&query.affiliation&&(query.affiliation==="已关联"?!owner.targets?.length:affiliation(owner)!==query.affiliation))return false;
+    const value=verdicts.get(owner.id);
+    if(manage&&isAE(scope)){
+      if(query.assembly&&(!book||value?.label!==query.assembly))return false;
+      if(query.automatic&&(!book||!value?.automatic||!value.full))return false;
+    }
     if(!query.progress.length)return true;
     const states=listProgress(r,info,scope);
     return query.progress.every(value=>states.some(s=>s===value));
   }).map(r=>r.p);
-  const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,(p,f)=>coversTrial(extra.get(p.id)??[],info,f));
-  const trialText=(p:PriceRecord)=>manager.batch?"":trialLabel(extra.get(p.id)??[]);
+  const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true);
+  const structureOf=(p:PriceRecord)=>parents.get(p.id)?.kind==="auxiliary"?parents.get(p.id)!:p;
   const families=useMemo(()=>{
     const members=specificationPrices(catalog.map(row=>row.p),specificationKey);
     return new Map([...members].map(([key,items])=>[key,modelPriceRows(items,library)]));
@@ -116,7 +136,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     ?undefined:families.get(specificationKey(item));
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   // Filter first so an exact code or size search selects that archive, even in a collapsed family.
-  const groups=specificationGroups(manager.rows.filter(p=>inGroup(p,query.category)),specificationKey);
+  const groups=specificationGroups(manager.rows.filter(p=>inArea(structureOf(p),query.category)),specificationKey);
   // Keep the family in place when switching from a priced variant to an unpriced one.
   const byId=new Map(catalog.map(row=>[row.id,row]));
   // A purchased specification supplies the prices, while the model owns the
@@ -197,14 +217,14 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     saveLayout(old=>({...old,...partial}));
   }
   function reset(){
-    update(emptyQuery);manager.setFilter("");manager.batchMode(false);
+    setQuery({...emptyQuery,origin:query.origin,hand:query.hand});edit("");resetTop();manager.batchMode(false);
   }
   function open(p:PriceRecord,trigger:HTMLElement){
     mark(p.id);
     onOpen(matchedItems.get(p.id)??p,ids,trigger);
   }
   function common(row:Entry){
-    return {row,info,manager,manage,open,preview:(p:PriceRecord)=>{
+    return {row,info,manager,manage,launch,open,preview:(p:PriceRecord)=>{
       show(row.name===p.name?p:{...p,name:row.name});mark(p.id);
     }};
   }
@@ -251,8 +271,6 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
   }
   useEffect(()=>{
     if(scope!==memory.current.scope){resetTop();edit("");}
-    const group=query.category;
-    if(group&&group!==":pending"&&group!==":reference"&&!categories.includes(group))update({category:""});
     if(query.firstCategory&&!firstCategories.includes(query.firstCategory))update({firstCategory:""});
   },[categories,firstCategories,scope,query.category,query.firstCategory]);
   useEffect(()=>{
@@ -272,8 +290,11 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     if(price&&!priceVisible)edit("");
   },[price,priceVisible]);
 
-  const libraryName=supplies?"辅材库":priceLabels[kind];
-  const controls={supplies,manager,specificationKey,info,manage,hidden,kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
+  const libraryName="物料总库";
+  const controls={supplies:query.origin==="supplies",manager,specificationKey,info,manage,hidden,
+    compact,condense,launch,
+    rememberMode:(v:string)=>{if(storage)try{localStorage.setItem(storage+".layout",v);}catch{/* optional */}},
+    kind:query.origin==="auxiliary"?"auxiliary" as const:kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
     tryCost:library?.rules.length&&library.materials.length?(origin:HTMLButtonElement)=>setTrial({mode:"cost",origin}):undefined,
     order:sort?"":byCode?"code":"priced",orderBy:(code:boolean)=>{resetTop();sortBy(undefined);setByCode(code);resetSort(n=>n+1);},
     canMaintain:!!data.canMaintain&&!hidden&&actionRows.some(editable),list,showList:(on:boolean)=>{resetTop();edit("");showList(on);}};
@@ -284,8 +305,8 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     <span className="pc-spec" title={[r.spec,r.p.material,specificationCategory(r.p)].filter(Boolean).join(" · ")}>
       {r.spec.replace(/(\d) × (?=\d)/g,"$1×")||r.p.material||"—"}{specificationCategory(r.p)&&<small>{r.firstCategory}</small>}
     </span>});
-  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:supplies?"单价":costLabel(kind),numeric:true,render:(_,r)=>
-    <><small className="pc-money-caption">{costLabel(kind)}</small>{rate(r,"cost")}</>});
+  if(!hidden&&!layout.hidden.includes("price"))columns.push({key:"price",label:query.origin==="all"?"价格":controls.supplies?"单价":costLabel(controls.kind),numeric:true,render:(_,r)=>
+    <><small className="pc-money-caption">{costLabel(r.p.kind)}</small>{rate(r,"cost")}</>});
   if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});
   function badge(row:Entry){
@@ -294,26 +315,26 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
     if(!manage||layout.hidden.includes("assembly"))return null;
     if(failed)return <button className="ae-retry" type="button" onClick={reload}>重新读取</button>;
     if(!book)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
-    const matched=value.scopes.length>0;
-    const content=<>{matched?<CircleCheck size={14}/>:<i/>}{value.label}</>;
-    const hint=matched?value.scopes.map(v=>labels[v]).join("、"):book.directory.adaptations?.[p.id]?.available?.length?"预览并匹配":"查看未匹配原因";
-    return !manager.batch?<button type="button" className="pc-fit-state" data-match={matched} data-match-item={p.id}
-      aria-label={value.label+" · "+row.name} title={row.group?.paired?"分别查看"+row.group.labels.join("和")+"的装配状态":hint}
-      onClick={e=>{e.stopPropagation();if(row.group?.paired)open(p,e.currentTarget);else{mark(p.id);manager.review(p.id);}}}>{content}</button>:
-      <span className="pc-fit-state" data-match={matched}>{content}</span>;
+    return <MatchBadge wide={list&&scope==="AE"} value={value} name={row.name} id={p.id}
+      onClick={manager.batch||!value.cells.some(c=>c.label!=="—")?undefined:(el,door)=>{
+        if(row.group?.paired)open(p,el);else{mark(p.id);manager.review(p.id,false,door);}
+      }}/>;
   }
-  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:"装配状态",render:(_,r)=>badge(r)});
+  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:scope==="AE"?"左开　右开　双开":"装配状态",render:(_,r)=>badge(r)});
   columns.push(
-    {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)} trial={trialText(r.p)}/>},
+    {key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)}/>},
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)} matched={matchedItems.get(r.id)}/>},
     {key:"actions",label:"操作",sortable:false,render:(_,r)=><Actions {...common(r)}/>});
 
-  return <section className="price-catalog pc-library" aria-label={libraryName}>
+  return <section className="price-catalog pc-library mh-library" data-density={list&&compact?"compact":"normal"} aria-label={libraryName}>
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
+    <HubHeader {...controls} progress={progress} ready={!!book&&!failed}/>
     <Filters {...controls}/>
+    {layer&&manage&&<HubDialog manager={manager} info={info} layer={layer} progress={progress}
+      items={masters.filter(r=>!r.group?.paired).map(r=>r.p)} close={()=>launch(undefined)}/>}
     {manager.tools(actionRows,item=>activeRates.get(item.id)?.p??item)}
     <div className="pc-content" data-fold={layout.collapsed||undefined}>
-      {!layout.collapsed&&<Categories {...controls}/>}
+      {!layout.collapsed&&<StructureTree {...controls} items={manager.rows.map(structureOf)} keyOf={specificationKey}/>}
       <div className="pc-results">
         {!rows.length?<div className="pc-empty">
           <SearchX/><strong>{catalog.length?"没有符合条件的物料":"暂无物料档案"}</strong>
@@ -330,7 +351,7 @@ function Catalog({kind,data,toolbarHost,onOpen,info,storage,supplies}:Props&{sto
               if(p)manager.batch&&actionRows.includes(p)?manager.toggle(id):open(p,trigger);
             }}/>:
           <div className="pc-scroll" ref={grid}><div className="price-grid" aria-label={libraryName}>
-            {ordered.map(r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} trial={trialText(r.p)} evidence={badge(r)}
+            {ordered.map(r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} evidence={badge(r)}
               rate={rate(r,"cost")} face={rate(r,"faces")}/>)}
           </div></div>}
       </div>

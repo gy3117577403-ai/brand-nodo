@@ -4,7 +4,6 @@ import { loadPrices, modelKinds, type ModelContext, type PriceRecord, type Quote
 import { explain, previewQuoteAssembly, readAssemblyVersion, type AssemblyPreview, type DoorLockChoice, type Specs } from "./selection-api";
 import { recent, refreshSnapshot, remember, onSnapshotClear } from "./workspace-snapshot";
 import { cabinetCategory, cabinetLabel } from "./selection-mount-material";
-import { attachmentCategories, attachmentCategory } from "./attachment-categories";
 import linkage from "./ae-linkage.json" with { type: "json" };
 
 export const isAssemblyOption = (item?: PriceRecord) =>
@@ -125,14 +124,13 @@ export function useAssemblyDirectory(active: boolean) {
         if (id !== sequence) return;
         const books = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
         const records = books.flatMap(book => book.items);
-        const folders = books.flatMap(book => book.materialCatalog?.categories ?? []);
-        const categories = attachmentCategories(folders, modelKinds, records.filter(isAssemblyOption).map(attachmentCategory));
+        const categories = books.find(book => book.materialCatalog?.structure)?.materialCatalog?.structure?.order ?? [];
         const value = { parts: new Map(records.map(item => [item.id, item])), categories };
         if (books.length === modelKinds.length) remember(directoryKey, value);
         setDirectory(value);
       });
     };
-    const saved = recent<PartDirectory>(directoryKey, Infinity);
+    const saved = recent<PartDirectory>(directoryKey, 30_000);
     if (saved) setDirectory(saved);
     else load();
     window.addEventListener(materialsChanged, load);

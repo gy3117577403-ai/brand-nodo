@@ -1,7 +1,8 @@
 import {useEffect, useRef, useState} from "react";
 import {ArrowLeftRight,Check,ChevronRight,Plus,Search,Trash2,X} from "lucide-react";
 import {filterRows,type FilterAction,type FilterRow} from "./cabinet-filters";
-import {groups,areaOf,optionName,type Area} from "./cabinet-areas";
+import {sectionsFor,fallbackSection} from "./material-sections";
+import {areaOf,optionName} from "./cabinet-areas";
 import {Select} from "./arc/select/select";
 import {engineeringSelectPopup} from "./engineering-project-picker";
 import {useDirectChoice,type DirectSource} from "./cabinet-direct-choice";
@@ -27,7 +28,7 @@ type Props=StructureView & {
   onLocate:(id:string)=>void;onPreview:(kind:ModelKind,id:string,button:HTMLElement)=>void;
   onInspect:(p:CabinetPart|Stock,button:HTMLElement)=>void;
 };
-type Option=Supplement & {area:Area};
+type Option=Supplement & {area:string};
 
 function modelLabel(o:Option){
   const group=family(o);
@@ -110,7 +111,7 @@ export function StructureOptions(props:Props){
   useEffect(()=>{if(sheet||!source)setLast(sheet);},[sheet,!!source]);
   const pending=!!source&&!sheet&&!issue;
   const visibleSheet=sheet??(pending&&last?.spec.model===source?.draft.model?last:undefined);
-  const {entries,lockVariants,records,loading,error,retry}=useStructureChoices(source,visibleSheet);
+  const {entries,lockVariants,structure,records,loading,error,retry}=useStructureChoices(source,visibleSheet);
   const {toggle,changeLock,setFilter,busy,message,clear}=useDirectChoice(source,sheet,records,disabled);
   useEffect(()=>{
     if(!busy)return;
@@ -121,7 +122,7 @@ export function StructureOptions(props:Props){
   const [preferred,prefer]=useState<Record<string,string>>({});
   const q=search?.trim().toLowerCase();
   const all=supplementsFor({sheet:visibleSheet,items:props.items,extras:props.extras,model:source?.draft.model},entries)
-    .map(o=>({...o,area:areaOf(o.id,o.code,o.name),name:optionName(o)}));
+    .map(o=>({...o,area:o.entry?.p.section||records?.find(p=>p.id===o.id)?.section||fallbackSection(areaOf(o.id,o.code,o.name)),name:optionName(o)}));
   const locked=!!(disabled||pending||issue||busy||loading||error||!source);
   const matches=(o:Option)=>!q||[o.code,o.name,o.area,o.search,family(o)].join(" ").toLowerCase().includes(q);
 
@@ -277,11 +278,11 @@ export function StructureOptions(props:Props){
     {!withLock&&!withFilters&&!list.length&&!pending&&!loading&&<small className="ae-empty">{source?"当前规格暂无可补选配件":"暂无已选配件"}</small>}
     </div>;
   }
-  const sections=groups.flatMap(([area,Icon])=>{
+  const sections=sectionsFor(structure?.order).flatMap(([area,Icon])=>{
     const list=all.filter(r=>r.area===area);
-    const withLock=area==="外门板"&&!!showLock;
-    const withFilters=area==="围板"&&!!filters&&(!q||"围板 9803 过滤网 1238 风机 通风".includes(q));
-    if(q&&!withLock&&!withFilters&&!list.some(matches))return [];
+    const withLock=area==="外门组件"&&!!showLock;
+    const withFilters=area==="通风温控"&&!!filters&&(!q||"围板 9803 过滤网 1238 风机 通风".includes(q));
+    if(!withLock&&!withFilters&&!list.some(matches))return [];
     const count=list.filter(o=>o.count!=null&&matches(o)).length+(withLock&&manualLock?1:0)+(withFilters&&(filters?.top||filters?.bottom)?1:0);
     return [{id:area,title:<span className="ae-area"><Icon size={16}/>{area}{count>0&&<small aria-label={"已选 "+count+" 项"}>{count}</small>}</span>,content:content(list,withLock,withFilters)}];
   });

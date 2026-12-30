@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Calculator, ChevronDown, ChevronRight, CircleAlert,
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { StandardNodeEditor } from "./standard-node-editor";
-import { notifyMaterialsChanged } from "./material-events";
+import { materialsChanged, notifyMaterialsChanged } from "./material-events";
 import { loadBook, previewBook, saveBook, type ConfigBook, type ConfigNode, type ConfigResult, type ConfigSpec } from "./standard-api";
 import profile from "./ae-linkage.json" with {type:"json"};
 import "./standard-library.css";
@@ -130,6 +130,8 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
   const leave = useRef<()=>void>(()=>{});
   const token = useRef<AbortController|null>(null);
   const current = nodes.find(n=>n.id===focused);
+  const [changed,markChanged] = useState(false);
+  const publishing = useRef(false);
   const dirty = !!book && nodes !== book.nodes;
   const editable = !!book?.editable && !busy;
   const ask = (action:()=>void) => {
@@ -146,7 +148,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
   },[dirty,busy,guard]);
 
   function adopt(next:ConfigBook, historical=false) {
-    setBook(next);setNodes(historical ? [...next.nodes] : next.nodes);
+    markChanged(false);setBook(next);setNodes(historical ? [...next.nodes] : next.nodes);
     setFocused(next.nodes[0]?.id || "");setFold(new Set());setSpec(initialSpec(next.target));
     setResult(undefined);show(undefined);
   }
@@ -170,6 +172,17 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
   }
   useEffect(()=>{void read(start?.target);return ()=>token.current?.abort();},[]);
 
+  useEffect(()=>{
+    const update=()=>{if(!publishing.current)markChanged(true);};
+    window.addEventListener(materialsChanged,update);
+    return ()=>window.removeEventListener(materialsChanged,update);
+  },[]);
+  useEffect(()=>{
+    if(changed&&book&&!dirty&&!busy&&!panel){
+      markChanged(false);
+      void read(book.target);
+    }
+  },[changed,book,dirty,busy,panel]);
   function edit(next:ConfigNode[],active=focused) {
     setNodes(next);setFocused(active);setResult(undefined);setError("");
     const ids=new Set(next.map(n=>n.id));
@@ -257,7 +270,10 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
     try {
       const next=await saveBook(target,revision,nodes,spec,publish);
       setBook(next);setNodes(next.nodes);setResult(undefined);show(undefined);
-      if(publish)notifyMaterialsChanged();
+      if(publish){
+        publishing.current=true;
+        try{notifyMaterialsChanged();}finally{publishing.current=false;}
+      }
     } catch(e){setError(failure(e));}
     finally{setBusy("");}
   }
@@ -266,6 +282,7 @@ export function StandardLibrary({guard,start}:{guard:Guard;start?:{target:string
   return <section className="std-lib" aria-label="标准配置库">
     <div className="std-head">
       <div className="std-actions"><strong>{label}</strong>
+        {changed&&dirty&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>ask(()=>read(target))}>总库已更新 · 重新读取</Button>}
         <span role="status">{busy&&!panel?<Loading label={busy}/> : dirty?"有未保存的修改":versions}</span>
       </div>
       <div className="std-actions">
