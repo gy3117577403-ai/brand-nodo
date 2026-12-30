@@ -16,6 +16,7 @@ import engineering_orders
 import engineering_inbox
 import customer_complaints
 import drawing_threads
+import workspace_assets
 from customers import normalized
 import fulfillment
 from staff_access import Policy, Resource
@@ -954,7 +955,8 @@ def attach_original(c, task, source):
     if not content.startswith(signature):
         mime = "application/octet-stream"
     file_id = str(uuid.uuid4())
-    c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)", (c.company, c.id, file_id, name, mime, content))
+    c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)",
+                 (c.company, c.id, file_id, name, mime, workspace_assets.save(c.db, "files", content)))
     drawing_threads.handoff(c, source["fileId"], file_id)
     c.data.setdefault("files", []).append({
         "id": file_id, "name": name, "category": "技术资料", "at": c.now, "by": "系统",
@@ -1833,6 +1835,8 @@ def upload(c, data, task=None):
     if isinstance(c, customer_complaints.Case):
         c.store_file(file_id, name, mime, content)
     else:
+        if category in ("技术资料", "整改资料"):
+            content = workspace_assets.save(c.db, "order_files", content, name)
         c.db.execute("INSERT INTO order_files VALUES(?,?,?,?,?,?)", (c.company, c.id, file_id, name, mime, content))
     files.append(record)
     if task:

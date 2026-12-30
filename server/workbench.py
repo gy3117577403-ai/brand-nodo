@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import workspace_update
+import workspace_assets
 import workspace_drafts
 import hashlib
 import hmac
@@ -226,7 +227,7 @@ def connect(path, *, owner=OWNER, team_read=False, principal=None):
     db.owner = principal.id if principal else owner
     db.team_read = principal.role == "admin" if principal else team_read
     db.principal = principal
-    db.row_factory = sqlite3.Row
+    workspace_assets.bind(db)
     db.execute("PRAGMA foreign_keys=ON")
     return db
 
@@ -725,15 +726,16 @@ def register(db, header, parts, *, draft_code=None, importing=False, direct_flow
         insert_draft_line(db, qid, key, seed, row.get("selectionFields"))
         for item in row.get("files", []):
             name = string(item.get("name"), 450)
-            part = parts.pop(item.get("part"), None)
-            need(name and part is not None, "原图传输不完整，请重试。")
+            original = parts.pop(item.get("part"), None)
+            need(name and original is not None, "原图传输不完整，请重试。")
+            part = workspace_assets.save(db, "files", original)
             fid = str(uuid.uuid4())
             meta = {
                 "id": fid,
                 "name": name,
-                "size": len(part),
+                "size": len(original),
                 "revisionLabel": seed["revisionLabel"],
-                "sha256": hashlib.sha256(part).hexdigest(),
+                "sha256": hashlib.sha256(original).hexdigest(),
             }
             db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (fid, qid, key, encoded(meta), part))
     need(not parts, "收到未关联到明细的文件。")
@@ -1013,19 +1015,20 @@ def add_originals(db, qid, lid, header, parts, *, replace_id=None):
     for item in items:
         need(isinstance(item, dict) and isinstance(item.get("part"), str), "原件信息无效。")
         name = string(item.get("name"), 450)
-        content = parts.pop(item.get("part"), None)
-        need(name and content, "文件内容为空。")
+        original = parts.pop(item.get("part"), None)
+        need(name and original, "文件内容为空。")
         if replaced:
             need(Path(name).suffix.lower() in {".pdf", ".dwg", ".dxf", ".step", ".stp", ".png", ".jpg", ".jpeg", ".webp"},
                  "请选择 PDF、图片或 CAD 原件。")
-            need(len(content) <= 50 * 1024 * 1024, "新图纸不得超过 50 MiB。", 413)
+            need(len(original) <= 50 * 1024 * 1024, "新图纸不得超过 50 MiB。", 413)
+        content = workspace_assets.save(db, "files", original)
         fid = str(uuid.uuid4())
         meta = {
             "id": fid,
             "name": name,
-            "size": len(content),
+            "size": len(original),
             "revisionLabel": revision,
-            "sha256": hashlib.sha256(content).hexdigest(),
+            "sha256": hashlib.sha256(original).hexdigest(),
         }
         if replaced and replaced.get("importPath"):
             meta["importPath"] = replaced["importPath"]
@@ -1885,7 +1888,7 @@ def save_draft_drawing(db, qid, header, parts, *, replace_id=None):
             meta["revisionLabel"] = revision
     db.execute(
         "INSERT INTO draft_drawings VALUES(?,?,?,?,?,?)",
-        (fid, qid, COMPANY, db.owner, encoded(meta), content),
+        (fid, qid, COMPANY, db.owner, encoded(meta), workspace_assets.save(db, "draft_drawings", content)),
     )
     if replaced:
         db.execute("UPDATE draft_drawings SET meta=? WHERE id=? AND quote_id=? AND company=? AND owner=?",
@@ -2315,7 +2318,7 @@ def append_product(db, qid, data, *, drawing=None):
     invalidate_generated_sheet(db, qid)
     if drawing:
         meta, content = drawing
-        db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (meta["id"], qid, key, encoded(meta), content))
+        db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (meta["id"], qid, key, encoded(meta), workspace_assets.save(db, "files", content)))
         return {"status": "added", "key": key, "fileId": meta["id"], "revision": 0}
     return documents(db, qid)
 
@@ -5797,7 +5800,7 @@ class Handler(BaseHTTPRequestHandler):
                 base + """ AND (q.owner=? OR (
                     json_extract(f.meta,'$.supersededBy') IS NULL
                     AND lower(json_extract(f.meta,'$.name')) LIKE '%.pdf'
-                    AND instr(substr(f.content,1,1024),x'255044462D')>0))""",
+                    AND workspace_pdf(f.content)=1))""",
                 (*params, self.owner),
             ).fetchone()
         if self.principal:

@@ -26,6 +26,7 @@ import engineering_handoff as engineering
 import engineering_openings as openings
 import engineering_stock as stock
 import engineering_takeoff as takeoff
+import workspace_assets
 from workspace_common import encoded, need
 
 SCHEMA = """
@@ -663,7 +664,8 @@ def upgrade_layout(db, project, revision, exchange, root, roots):
     need(len(raw) <= cabinet.MAX_MESH_BYTES, "该工程的三维模型过大。", 409)
     db.execute("""INSERT INTO engineering_project_previews(task_id,revision,token,payload,state,mesh,created)
                   VALUES(?,?,?,?,'ready',?,?)""",
-               (project_id, new, uuid.uuid4().hex, encoded(source), gzip.compress(raw, compresslevel=4, mtime=0),
+               (project_id, new, uuid.uuid4().hex, encoded(source),
+                workspace_assets.save(db, "engineering_project_previews", gzip.compress(raw, compresslevel=4, mtime=0)),
                 engineering.timestamp()))
     start(db, project_id, new, True, exchange, root, request, True)
     need(lookup(db, project_id, new, True), "当前工程没有可生成的新版图纸。", 409)
@@ -1009,7 +1011,8 @@ def settle(db, task_id, revision, workspace, job, exchange, root, payload):
         ).rowcount
         if changed and manifest:
             db.executemany("INSERT INTO engineering_drawing_files VALUES(?,?,?,?)",
-                           ((job["token"], asset, name, content) for asset, (name, content) in files.items()))
+                           ((job["token"], asset, name, workspace_assets.save(db, "engineering_drawing_files", content, name))
+                            for asset, (name, content) in files.items()))
     return None, "", 0
 
 

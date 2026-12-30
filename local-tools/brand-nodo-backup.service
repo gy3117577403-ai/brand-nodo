@@ -1,0 +1,20 @@
+[Unit]
+Description=NODO verified backup on published version change
+After=brand-nodo.service
+ConditionPathExists=/data/brand-nodo/release-center/journal.json
+
+[Service]
+Type=oneshot
+User=brand-nodo
+Group=brand-nodo
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/data/brand-nodo/workspace-backups /data/brand-nodo/state
+TimeoutStartSec=30min
+ExecStart=/usr/bin/python3 -IB -c "import sys,subprocess; from pathlib import Path; root=Path(subprocess.check_output(['systemctl','show','-P','WorkingDirectory','brand-nodo.service'],text=True).strip()); sys.path.insert(0,str(root/'server')); from workspace_backup import capture_release; data=Path('/data/brand-nodo'); print(capture_release(data/'workspace-backups',data/'state',data/'release-center/journal.json',root))"

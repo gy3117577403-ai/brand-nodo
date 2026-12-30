@@ -13,6 +13,7 @@ import cad_runtime
 import engineering_cabinet as cabinet
 import engineering_openings as openings
 from engineering_takeoff import output_folder, read_output
+import workspace_assets
 from workspace_common import encoded, need, string
 
 
@@ -177,7 +178,8 @@ def start(db, project, face, data, exchange):
     reference = uuid.uuid4().hex
     db.execute(
         """INSERT INTO engineering_hole_sources(id,project_id,face,name,format,digest,content)
-           VALUES(?,?,?,?,?,?,?)""", (reference, project, face, name, kind, digest, original),
+           VALUES(?,?,?,?,?,?,?)""", (reference, project, face, name, kind, digest,
+                                      workspace_assets.save(db, "engineering_hole_sources", original)),
     )
     cabinet.queue_file(exchange / reference, encoded({
         "operation": "hole_dxf", "source_format": kind, "content": content, "contour_version": 4,

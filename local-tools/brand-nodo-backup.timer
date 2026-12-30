@@ -1,0 +1,11 @@
+[Unit]
+Description=Detect a new published NODO version for backup
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+AccuracySec=20s
+Unit=brand-nodo-backup.service
+
+[Install]
+WantedBy=timers.target

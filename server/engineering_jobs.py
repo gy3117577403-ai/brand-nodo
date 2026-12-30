@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import sqlite3
+import workspace_assets
 from statistics import median
 import threading
 import time
@@ -225,7 +226,7 @@ def observe(db, folder, kind, subject, revision, table, exchange, params, finish
                     time.sleep(.45)
                     continue
                 with closing(sqlite3.connect(Path(db_path).as_uri() + "?mode=rw", uri=True, timeout=12)) as conn:
-                    conn.row_factory = sqlite3.Row
+                    workspace_assets.bind(conn)
                     conn.execute("PRAGMA foreign_keys=ON")
                     def current():
                         return conn.execute(f"SELECT state FROM {table} WHERE token=?", (token,)).fetchone()

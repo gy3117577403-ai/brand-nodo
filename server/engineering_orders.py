@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 import engineering_cabinet as cabinet
 import engineering_drawings as drawings
 import engineering_order_model as model
+import workspace_assets
 from workspace_common import Problem, need, encoded
 
 
@@ -133,8 +134,10 @@ def change(db,pid):
 
 
 def files(db, job):
-    return db.execute("""SELECT asset,filename,length(content) AS size FROM engineering_drawing_files
-                         WHERE token=? ORDER BY asset""", (job["token"],)).fetchall()
+    return db.execute("""SELECT asset,filename,
+                         CASE WHEN typeof(content)='text' THEN CAST(substr(content,?) AS INTEGER)
+                              ELSE length(content) END AS size FROM engineering_drawing_files
+                         WHERE token=? ORDER BY asset""", (len(workspace_assets.PREFIX) + 1, job["token"])).fetchall()
 
 
 def allowed_asset(asset):

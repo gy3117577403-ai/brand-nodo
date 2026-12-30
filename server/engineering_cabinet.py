@@ -22,6 +22,7 @@ import engineering_jobs as jobs
 import engineering_opening_jobs as opening_jobs
 import engineering_openings as openings
 import engineering_stock as stock
+import workspace_assets
 from workspace_common import Problem, encoded, need
 
 PREVIEWS = "engineering_cabinet_previews"
@@ -217,7 +218,8 @@ def synchronize(db, preview, exchange, worker, *, workspace=False, plate_review=
                 db.execute(
                     f"""UPDATE {table} SET state=?,message=?,mesh=?
                         WHERE task_id=? AND revision=? AND token=? AND state='queued'""",
-                    ("ready" if mesh else "failed", message, mesh, preview["task_id"], preview["revision"], preview["token"]),
+                    ("ready" if mesh else "failed", message, workspace_assets.save(db, table, mesh),
+                     preview["task_id"], preview["revision"], preview["token"]),
                 )
             return {}, ""
     if worker == "online":

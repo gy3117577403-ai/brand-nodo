@@ -11,6 +11,7 @@ import quote_bom
 import sales_assembly
 import sales_mount
 from price_library import LEGACY_PART_LABELS
+import workspace_assets
 from workspace_common import drawing_point, encoded, need, string, uid
 
 BASE = "/api/engineering"
@@ -405,7 +406,7 @@ def supplement(db, row, data, uploads):
             "id": ident, "name": name, "size": len(content), "sha256": digest,
             "revisionLabel": original["revisionLabel"], "engineeringSupplement": row["id"],
         }
-        db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (ident, qid, lid, encoded(file), content))
+        db.execute("INSERT INTO files VALUES(?,?,?,?,?)", (ident, qid, lid, encoded(file), workspace_assets.save(db, "files", content)))
         known_hashes.add(digest)
         added.append(file)
     salesperson = json.loads(row["packet"])["salesperson"]
