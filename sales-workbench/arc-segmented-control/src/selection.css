@@ -86,17 +86,30 @@
 .sel-product-workspace[data-fixed-drawing] {
   block-size: clamp(490px, calc(100dvh - 224px), 1100px);
 }
-#sales-record .sel-workspace-with-products:has(.sel-viewer[data-has-drawing]) { padding-inline:10px; }
+#sales-record .sel-workspace-with-products:not([data-checking]) {
+  padding:8px 10px; background:#eaf1f4;
+}
+.sel-product-workspace #products > div { padding-inline-end:7px; box-sizing:border-box; }
+.sel-product-workspace #specification > div { padding-inline-start:7px; box-sizing:border-box; }
+.sel-product-workspace [role=separator][data-edge]:not(:hover,:focus-visible,[data-active]) { background:transparent; }
+#sales-record .sel-viewer :is(.draft-pdf-container,.sel-canvas-frame) {
+  background:radial-gradient(#728ea51f .85px,transparent 1px) 0 0 / 17px 17px,
+    linear-gradient(155deg,#dce6eb,#eef4f7 74%,#dce6eb);
+}
+#sales-record .sel-viewer .dw-threads {
+  --ink:#1e3746; --dim:#586f80; --a:#146b76;
+  --frost:linear-gradient(152deg,#fff,#f9fcfdf5 52%,#edf5f8f0);
+}
 .sel-product-workspace[data-fixed-drawing]:has(.sel-viewer[data-has-drawing]) {
-  block-size:max(390px,calc(100dvh - 105px));
+  block-size:max(390px,calc(100dvh - 114px));
 }
 .sel-viewer[data-has-drawing] {
   container: drawing-file / inline-size;
-  border:1px solid #e2e6ea; border-radius:14px; overflow:hidden;
+  border:1px solid var(--line,#dfe9ed); border-radius:12px; overflow:hidden;
   background:white; box-shadow:0 2px 8px #23445308;
 }
 .sel-viewer[data-has-drawing] .sel-filebar {
-  min-height:46px; padding:4px 9px; border-bottom:1px solid #e2e6e9;
+  min-height:46px; padding:4px 9px; border-bottom:1px solid var(--line,#dfe9ed);
   font:550 12.5px var(--quote-serif,"Noto Serif SC",SimSun,serif);
 }
 .sel-viewer[data-has-drawing] .sel-filebar .sel-filename strong {
@@ -126,9 +139,10 @@
   .sel-viewer .sel-filebar:has(.dw-inline) .sel-filename :is(a,[role=combobox]) { width:auto; opacity:1; }
   .sel-tool-slot { grid-row:2; grid-column:1/-1; }
 }
-#sales-record .sel-product-workspace:has(.sel-viewer[data-has-drawing]) .sel-form-pane[aria-label="逐项选型"] {
+#sales-record .sel-form-pane[aria-label="逐项选型"] {
+  background:white; border:1px solid var(--line); border-radius:12px; overflow:hidden;
   --selection-face:var(--quote-serif,"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif);
-  --selection-ink:#293945;
+  --selection-ink:#1e3746;
   color:var(--selection-ink);
   font-family:var(--selection-face);
   -webkit-font-smoothing:auto;
@@ -355,6 +369,8 @@
   padding-block: 15px 20px;
   overscroll-behavior: contain;
 }
+.sel-form-pane[aria-label="逐项选型"] .sel-save-actions { flex-wrap:wrap; gap:5px; }
+.sel-form-pane[aria-label="逐项选型"] .sel-save-actions button { padding-inline:7px; }
 .sel-save-actions {
   display: flex;
   align-items: center;

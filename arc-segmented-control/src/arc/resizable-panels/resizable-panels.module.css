@@ -3,7 +3,12 @@
 .group { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
 .group[data-resizing] { cursor: col-resize; user-select: none; -webkit-user-select: none; }
 /* Content ignores the pointer while a divider moves, so hover states never flicker underneath it. */
-.group[data-resizing] .content { pointer-events: none; }
+.group[data-resizing] .content, .group[data-sliding] .content { pointer-events: none; }
+/* A closed edge remains paintable for the duration of its exit only. */
+.group[data-sliding] .panel:is(:first-child,:last-child) { overflow: visible; z-index: 2; }
+.group[data-sliding] .panel:not(:first-child,:last-child) { overflow: visible; }
+.group:has(.handle[data-edge]) .panel:is(:first-child,:last-child) .content { will-change: transform; }
+.group:has(.handle[data-edge]) .panel:not(:first-child,:last-child) .content { background: #eaf1f4; }
 
 /* CSS enforces each pane's limits until an interaction frees it; JS hands them back once the pane settles inside them. */
 .panel { position: relative; display: flex; min-width: var(--panel-min); max-width: var(--panel-max); min-height: 0; flex: 0 1 0px; overflow: hidden; }
@@ -40,9 +45,9 @@
 .handle[data-edge][data-collapsed]::before { inset-inline: -5px; }
 .handle[data-edge]:is(:hover,:focus-visible,[data-active]) { background:#398d8e; box-shadow:0 0 0 1px #27888720; }
 .edgeTab {
-  position:absolute; top:50%; margin-top:-21px; width:19px; height:42px; display:grid; place-items:center;
+  position:absolute; top:50%; margin-top:-23px; width:22px; height:46px; display:grid; place-items:center;
   cursor:pointer; border-radius:16px; color:#405860; border:1px solid #cfdcde;
-  background:linear-gradient(145deg,#fffffffa,#f1f6f5e8); backdrop-filter:blur(12px);
+  background:linear-gradient(145deg,#fff,#eff7faef);
   box-shadow:inset 0 1px 1px white,0 2px 6px #17384215; user-select:none;
   transition:color .15s,border-color .15s,box-shadow .18s,transform .21s cubic-bezier(.2,.8,.2,1);
 }

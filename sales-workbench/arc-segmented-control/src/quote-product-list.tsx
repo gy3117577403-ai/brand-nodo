@@ -7,7 +7,7 @@ import { TimedLoad } from "./quote-cost-progress";
 import { statusNames, type SelectionLine, type Specs } from "./selection-api";
 import { QuoteProductMenu, type ProductActions } from "./quote-product-menu";
 
-export const progressText = { idle: "待配置", editing: "配置中", confirmed: "已确认", error: "保存异常" };
+export const progressText = { idle: "待配置", editing: "配置中", confirmed: "已完成配置", error: "保存异常" };
 export type ProductProgress = keyof typeof progressText;
 
 type Props = {
@@ -54,6 +54,13 @@ export function QuoteProductList({ lines, selected, disabled, actions, batch, dr
     if (batch) selectAll.current?.focus({ preventScroll: true });
   }, [Boolean(batch)]);
 
+  useLayoutEffect(() => {
+    if (batch) return;
+    listRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({
+      block: "nearest", inline: "nearest", behavior: "instant",
+    });
+  }, [selected, Boolean(batch)]);
+
   function capturePositions() {
     if (!listRef.current || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     before.current = new Map(Array.from(listRef.current.querySelectorAll<HTMLElement>(".quote-product-row"))
@@ -96,7 +103,7 @@ export function QuoteProductList({ lines, selected, disabled, actions, batch, dr
     const row = button.parentElement!;
     const list = listRef.current!;
     const horizontal = getComputedStyle(list).display === "flex";
-    const scroller = horizontal ? list : list.parentElement!;
+    const scroller = list;
     const { pointerId, clientX, clientY } = event;
     const origin = button.getBoundingClientRect();
     const offsetX = clientX - origin.left;
@@ -206,10 +213,13 @@ export function QuoteProductList({ lines, selected, disabled, actions, batch, dr
   const itemStatus = (item: SelectionLine) => {
     const fields = drafts[item.key]?.fields ?? item.fields;
     const state = progress(item);
-    return <span className="sel-product-status" data-state={state}>
-      {item.status === "missing" && state === "idle" ? statusNames.missing : progressText[state]}
-      {" · "}{fields.quantity || item.quantity} {fields.unit || item.unit}
-    </span>;
+    const missing = item.status === "missing" && state === "idle";
+    const text = missing ? statusNames.missing : progressText[state];
+    return <>
+      <span className="sel-product-status" data-state={missing ? "missing" : state} data-tip={text}
+        title="" aria-label={text} role="img" />
+      <span className="sel-product-qty">{fields.quantity || item.quantity} {fields.unit || item.unit}</span>
+    </>;
   };
   const order = [...lines];
   if (pending) {

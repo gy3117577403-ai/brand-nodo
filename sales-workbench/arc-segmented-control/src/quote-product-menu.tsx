@@ -1,7 +1,7 @@
 import { useRef, type Ref } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronRight, Copy,
-  Box, Download, FilePlus2, FileUp, Menu, Pencil, Plus, Puzzle, Trash2, type LucideIcon } from "lucide-react";
+  Box, Download, FilePlus2, FileUp, Ellipsis, Pencil, Plus, Puzzle, Trash2, type LucideIcon } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import menu from "./arc/button-group/button-group.module.css";
@@ -124,7 +124,7 @@ export function QuoteProductMenu(props: Props) {
   return <Dropdown.Root modal={false} onOpenChange={opened => { if (opened) handoff.current = false; }}>
     <Dropdown.Trigger asChild>
       <Button ref={trigger} type="button" variant="ghost" size="sm" className="quote-product-more"
-        aria-label={label} title={label} disabled={props.disabled}><Menu size={16} aria-hidden /></Button>
+        aria-label={label} title={label} disabled={props.disabled}><Ellipsis size={16} aria-hidden /></Button>
     </Dropdown.Trigger>
     <Dropdown.Portal>
       <Dropdown.Content className={surface} aria-label={label} sideOffset={5} align="start" collisionPadding={8}

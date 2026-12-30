@@ -1265,13 +1265,12 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     };
     if (canAdd) {
       const host = element.querySelector("[data-workspace-product-entry]");
+      element.querySelector(".sales-workspace-products-heading").after(host);
       if (emptyConfig) {
-        const start = document.createElement("button");
-        start.type = "button";
-        start.className = "button";
-        start.textContent = "新增产品";
-        host.before(start);
-        start.addEventListener("click", () => addProduct.click());
+        const tip = document.createElement("p");
+        tip.className = "sales-workspace-product-hint";
+        tip.textContent = "从产品栏添加柜体，或上传图纸开始选型。";
+        emptyConfig.prepend(tip);
       }
       productEntry = api.mountQuoteProductEntry(host, async product => {
         if (addProduct.disabled) throw new Error("请等待当前图纸上传完成。");
@@ -1325,7 +1324,6 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       });
     }
     addProduct.addEventListener("click", () => {
-      selectWorkspaceTab(tabs[0]);
       productEntry?.open(addProduct);
     });
 

@@ -6,6 +6,7 @@
   color: var(--operation-ink);
 }
 .quote-batch-products {
+  display:flex; flex-direction:column; min-height:0; padding:8px 3px;
   min-width: 0;
   --control-height-md: 30px;
   --control-on: var(--operation-ink);
@@ -62,7 +63,10 @@
   background: var(--selected);
   color: var(--focus);
 }
-.quote-batch-name { display: grid; gap: 2px; min-width: 0; pointer-events: none; }
+.quote-batch-name { flex:1; pointer-events:none; }
+.quote-batch-name .sel-product-status { pointer-events:auto; }
+.quote-batch-products .sel-product-list { gap:3px; padding:2px; }
+.quote-batch-products .quote-batch-row { min-height:43px; padding-inline:30px 6px; }
 .quote-batch-delete-list {
   margin: 0 0 12px;
   padding: 0;
@@ -87,11 +91,14 @@
   opacity: 0;
   pointer-events: none;
 }
-.sel-product-list .quote-product-row:has(.quote-product-more) > [data-product-key] { padding-inline-end: 36px; }
+.quote-product-row:has(.quote-product-more):is(:hover,:focus-within,:has([data-state=open])) .sel-product-qty { opacity:0; }
 .quote-product-row .quote-product-more {
   position: absolute;
   inset-inline-end: 4px;
-  inset-block-start: 4px;
+  inset-block-start: 50%;
+  translate:0 -50%;
+  pointer-events:none;
+  background:var(--surface);
   width: 28px;
   height: 28px;
   min-height: 28px;
@@ -100,7 +107,7 @@
   transition: opacity var(--duration-fast, 130ms) var(--ease-standard, ease);
 }
 .quote-product-row:is(:hover, :focus-within) .quote-product-more,
-.quote-product-more[data-state="open"] { opacity: 1; }
+.quote-product-more[data-state="open"] { opacity: 1; pointer-events:auto; }
 .quote-product-row .quote-product-more:is(:hover, [data-state="open"]) { background: var(--operation-surface); }
 .sel-product-list[data-sorting] .quote-product-more { visibility: hidden; }
 .quote-product-menu[role="menu"] {
@@ -124,7 +131,8 @@
 .quote-product-delete-dialog [role="alert"] { color: var(--rose-ink); }
 .quote-product-delete-actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (hover: none), (any-pointer: coarse) {
-  .quote-product-row .quote-product-more { opacity: 1; width: 34px; height: 34px; }
+  .quote-product-row .quote-product-more { opacity:1; pointer-events:auto; width:34px; height:34px; }
+  .quote-product-row:has(.quote-product-more):is(:hover,:focus-within,:has([data-state=open])) .sel-product-qty { opacity:1; }
   .sel-product-list .quote-product-row:has(.quote-product-more) > [data-product-key] { padding-inline-end: 42px; }
 }
 @media (prefers-reduced-motion: reduce) {

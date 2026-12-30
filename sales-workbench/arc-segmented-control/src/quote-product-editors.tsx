@@ -61,7 +61,8 @@ export function QuoteProductEntry({ open, initialName, draftName, onNameChange, 
         onClose();
       }
     }} noValidate>
-    <Input ref={nameInput} label="产品名称" value={name} onChange={event => {
+    <Input ref={nameInput} label={initialName === undefined ? "新增柜体产品" : "修改产品名称"}
+      aria-label="产品名称" placeholder="输入产品名称" value={name} onChange={event => {
       setName(event.target.value); onNameChange?.(event.target.value); setError("");
     }} required maxLength={initialName === undefined ? 200 : 450} disabled={busy || disabled} aria-invalid={Boolean(error)} />
     {error && <p role="alert">{error}</p>}

@@ -121,8 +121,18 @@
 #sales-record-copy-status { order: 1; color: var(--text); }
 #sales-record-copy .quote-copy-check, #quote-record-picker .quote-chevron, #sales-output-discuss > svg { display: none; }
 
-/* The contract, order and inquiry paths retain their original breadcrumbs. */
-#sales-record .quote-compact, #quote-header-card, .quote-journey, #document-picker[data-quote-switcher] {
+/* Local to the full quote. Contract, order and inquiry pages retain their own theme. */
+#sales-record:has(.quote-compact), .workspace:has(#sales-record:not([hidden]) .quote-compact) > .workspace-sidebar {
+  --text:#1e3746; --ink:#1e3746; --secondary:#586f80; --muted:#586f80;
+  --line:#dfe9ed; --edge:#cedfe5; --well:#f0f7f8; --raised:#fff;
+  --selected:#d8edef; --selected-outline:#badde1; --focus:#075e69;
+  --operation-ink:#146b76; --operation-surface:#e7f3f5; --rock-green:#146b76;
+  --action-bottom:#076773; --action-ink:white; --action-hover:#075e69;
+}
+.workspace:has(#sales-record:not([hidden]) .quote-compact) > .workspace-sidebar {
+  background:#e3eff2; border-color:var(--edge); color:var(--text);
+}
+#sales-record:has(.quote-compact), #sales-record .quote-compact, #quote-header-card, .quote-journey, #document-picker[data-quote-switcher] {
   --quote-serif: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
   --quote-ink: color-mix(in srgb, var(--text) 80%, var(--rock-green));
   --quote-tool: color-mix(in srgb, var(--secondary) 66%, var(--rock-green));
@@ -411,8 +421,8 @@
 .quote-journey {
   --hit: 34px;
   --band: clamp(640px, 50cqw, 696px);
-  --milk: color-mix(in srgb, #fff9ee 22%, #fcfcfd);
-  --haze: color-mix(in srgb, #f4ebdd 22%, #f3f4f7);
+  --milk: #f8fcfd;
+  --haze: #eef5f7;
   position: relative;
   z-index: 2;
   isolation: isolate;
@@ -424,7 +434,7 @@
   min-width: 0;
   height: var(--hit);
   border-radius: calc(var(--hit) / 2);
-  color: #54565e;
+  color: #394f60;
   font: 550 12.5px/1.35 var(--quote-serif);
   letter-spacing: .035em;
   white-space: nowrap;
@@ -520,8 +530,8 @@
 .quote-journey button.sales-step-help { cursor: help; }
 .quote-journey li[data-phase="done"], .quote-journey li[data-phase="reached"] { color: #46454e; }
 .quote-journey li[data-phase="reached"] { font-weight: 645; }
-.quote-journey li[aria-current] { color: #383445; font-weight: 710; }
-.quote-journey button:focus-visible { outline: 2px solid #71658d; outline-offset: -3px; }
+.quote-journey li[aria-current] { color: #075e69; font-weight: 710; }
+.quote-journey button:focus-visible { outline: 2px solid #146b76; outline-offset: -3px; }
 .quote-journey li:not([aria-current]) button::after {
   inset: 4.5px var(--pad);
   z-index: -1;
@@ -545,7 +555,7 @@
   transition: transform .28s cubic-bezier(.22,.88,.29,1.24);
 }
 .quote-journey button:active .quote-word { transform: scale(.975) translateY(.25px); transition-duration: 70ms; }
-.quote-bead { display: inline-grid; place-items: center; width: 9px; height: 12px; margin-right: 6px; color: #71658d; }
+.quote-bead { display: inline-grid; place-items: center; width: 9px; height: 12px; margin-right: 6px; color: #1d8893; }
 .quote-journey [data-phase="waiting"] .quote-bead { display: none; }
 .quote-journey [data-phase="returned"] .quote-bead { color: #bb5253; }
 .quote-bead::before { content: ""; width: 4.5px; height: 4.5px; border-radius: 50%; background: currentColor; }
@@ -571,7 +581,7 @@
   background:
     radial-gradient(ellipse 96% 95% at 52% -26%, #fff, #ffffffa8 59%, transparent 94%),
     radial-gradient(ellipse 68% 57% at 51% 119%, #fff 5%, transparent),
-    linear-gradient(180deg, #fffefaeb 1%, #ffffffbe 47%, #ececf492 97%);
+    linear-gradient(152deg, #fff, #f9fcfdf5 52%, #d8edeff0);
   backdrop-filter: blur(8px) saturate(1.04);
   box-shadow: inset 0 0 0 .85px #fffffffa, inset 0 1.6px 1.4px #fff, inset 0 -1.5px 1.4px #8d849e13,
     0 0 0 .7px #625b7428, 0 1px 2px -.2px #3a374c17, 0 2.5px 5px -2px #372e4c16;
@@ -1279,11 +1289,17 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
 .sales-workspace-grid h2 { font-size: var(--workspace-section-size); line-height: var(--workspace-section-leading); font-weight: 700; }
 .sales-workspace-products h2:focus { outline: none; }
 .sales-workspace-products-heading small { margin-inline-start: auto; color: var(--secondary); font-size: 12px; white-space: nowrap; }
-.quote-product-tools:not([hidden]) { display: flex; gap: 3px; align-items: center; }
+.quote-product-tools:not([hidden]) { display: flex; margin-inline-start:auto; gap: 3px; align-items: center; }
 #sales-record .quote-product-tools .button {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; min-width: 0; min-height: 0;
   border-radius: 7px; padding: 0; font-size: 16px; line-height: 1; color: var(--operation-ink);
 }
+#sales-record .quote-product-tools .button.quote-product-add {
+  background:#076773; color:white; border-color:#076773; width:30px; height:30px; border-radius:9px;
+  box-shadow:inset 0 1px #ffffff40,0 2px 6px #0c49671a; transition:background .16s,transform .16s;
+}
+#sales-record .quote-product-tools .button.quote-product-add:enabled:hover { background:#075e69; }
+#sales-record .quote-product-tools .button.quote-product-add:enabled:active { transform:scale(.95); }
 #sales-record .quote-product-tools .button:disabled { opacity: .45; cursor: not-allowed; }
 #sales-record .quote-product-tools .quote-product-delete:enabled:hover {
   background: #fff2f3; color: #ad2b3a; border-color: #edbcc3;
@@ -1587,7 +1603,7 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   .sales-workspace-drawing p, .sales-workspace-drawing-empty, .sales-workspace-products-heading small,
   .sales-workspace-product span, .quote-coefficient-status,
   .sel-muted, .sel-reason,
-  .sel-filename strong, .sel-product-list button span, .sel-read dt, .sel-version-list, .sel-load p,
+  .sel-filename strong, .sel-product-list .sel-product-qty, .sel-read dt, .sel-version-list, .sel-load p,
   .quote-flow-heading p, .quote-flow-drawing, .quote-flow-facts dt, .quote-flow-lines p, .quote-flow-total span,
   .quote-flow-log-heading time, .quote-flow-line-ref, .quote-flow-message, .quote-flow-empty, .quote-flow-saved,
   .quote-detail-group-empty td) {
@@ -1816,6 +1832,21 @@ textarea.sales-output-edit-control { resize: vertical; field-sizing: content; }
   font-weight: 650;
 }
 #sales-record .sales-workspace-tabs button[aria-selected="true"] { box-shadow: var(--queue-card-shadow); }
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tablist"] {
+  display:flex; justify-content:flex-start; align-items:stretch; gap:12px; padding:0 12px; margin:0;
+  min-height:46px; border:0; border-bottom:1px solid var(--line); border-radius:0; background:#f4f9fa;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"] {
+  padding:0 3px; border-radius:0; background:transparent; color:var(--muted); box-shadow:none;
+  transition:color .16s,box-shadow .16s;
+}
+#sales-record .sel-form-pane[aria-label="逐项选型"] .sel-workspace-tabs [role="tab"][aria-selected="true"] {
+  color:var(--focus); box-shadow:inset 0 -2px #1d8893;
+}
+#sales-record :is(.sel-product-head header, .sales-workspace-products-heading) h2 {
+  font:700 17px/1.35 var(--quote-serif,serif); color:var(--text);
+}
+#sales-record .sel-product-head .quote-batch-enter { font:600 13px/1.4 var(--quote-serif,serif); }
 
 #sales-record .sales-workspace-grid { --sales-workspace-side: clamp(320px, 23vw, 340px); }
 #sales-record .sel-workspace-with-products { padding-inline: var(--sales-record-inset); }

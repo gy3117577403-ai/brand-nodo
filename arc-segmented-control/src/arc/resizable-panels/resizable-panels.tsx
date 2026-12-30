@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, Fragment, isValidElement, useEffect, useRef, useState } from "react";
+import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
 import { AnimatePresence, animate, motion, motionValue, useReducedMotion, useTransform } from "motion/react";
 import type { AnimationPlaybackControls, MotionValue, TargetAndTransition, Transition } from "motion/react";
@@ -35,6 +35,8 @@ export interface ResizablePanelProps {
 export interface ResizablePanelsProps {
   /** Opt in to two-way edge tabs and keep settled widths in this tab for a single document. */
   layoutKey?: string;
+  /** Reveal an editor's pane when editing starts, including in a restored layout. */
+  reveal?: string;
   /** Names the group for assistive technology. */
   label?: string;
   /** `ResizablePanel` elements, in order. The set of panes should stay the same for the life of the group. */
@@ -93,7 +95,7 @@ function storedLayout(key: string, configs: ResizablePanelProps[]): PanelLayout 
   } catch { /* A private tab can disallow storage. */ }
 }
 
-export function ResizablePanels({ label, layoutKey, children, onLayoutChange, className }: ResizablePanelsProps) {
+export function ResizablePanels({ label, layoutKey, reveal, children, onLayoutChange, className }: ResizablePanelsProps) {
   const configs = Children.toArray(children).filter((child): child is ReactElement<ResizablePanelProps> => isValidElement(child)).map(child => child.props);
   const count = configs.length;
   const reduced = useReducedMotion() ?? false;
@@ -119,6 +121,66 @@ export function ResizablePanels({ label, layoutKey, children, onLayoutChange, cl
   const goals = useRef<number[] | null>(null);
   const stale = useRef(true);
   const drag = useRef<Drag | null>(null);
+  const flight = useRef<Animation[]>([]);
+  const startRects = useRef<DOMRect[] | null>(null);
+  function layers() {
+    return Array.from(groupRef.current?.children ?? [], node =>
+      (node.classList.contains(styles.panel!) ? node.firstElementChild : node) as HTMLElement);
+  }
+  function endFlight() {
+    flight.current.forEach(animation => animation.cancel());
+    flight.current = [];
+    groupRef.current?.removeAttribute("data-sliding");
+  }
+  useEffect(() => endFlight, []);
+  // For the quote viewer, settle the flex layout once and move only the layers.
+  // Repeated flex measurements would otherwise re-fit the PDF on every frame.
+  useLayoutEffect(() => {
+    const from = startRects.current;
+    const group = groupRef.current;
+    if (!from || !group) return;
+    startRects.current = null;
+    endFlight();
+    panelRefs.current.forEach((node, i) => {
+      // The motion values may flush one frame later. Commit the same geometry
+      // before measuring so the drawing only receives the destination bounds.
+      if (node) node.style.flexGrow = String(sizes[i]!.get());
+    });
+    if (reduced || typeof group.animate !== "function") return;
+    const nodes = layers();
+    const rects = nodes.map(node => node.getBoundingClientRect());
+    const bounds = group.getBoundingClientRect();
+    const timing = { duration: 270, easing: "cubic-bezier(.2,.73,.23,1)" };
+    group.dataset.sliding = "";
+    nodes.forEach((node, i) => {
+      const src = from[i], dst = rects[i]!;
+      if (!src) return;
+      const index = i / 2;
+      const side = i % 2 === 0 && configs[index]?.collapsible;
+      const shift = side ? (index === 0 ? src.right - dst.right : src.left - dst.left)
+        : (src.left + src.right - dst.left - dst.right) / 2;
+      if (Math.abs(shift) < .25 && Math.abs(src.width - dst.width) < .25) return;
+      const start: Keyframe = { transform: "translate3d(" + shift + "px,0,0)" };
+      const end: Keyframe = { transform: "translate3d(0,0,0)" };
+      if (side) {
+        const leaving = collapsed[index];
+        const offscreen = src.right <= bounds.left + 1 || src.left >= bounds.right - 1;
+        start.opacity = offscreen ? 0 : 1;
+        end.opacity = leaving ? 0 : 1;
+        if (leaving) start.width = end.width = src.width + "px";
+      }
+      flight.current.push(node.animate([start, end], timing));
+    });
+    const current = flight.current;
+    Promise.all(current.map(a => a.finished)).then(() => {
+      if (current === flight.current) endFlight();
+    }, () => { /* A new gesture took over. */ });
+  }, [shares]);
+  useLayoutEffect(() => {
+    const i = configs.findIndex(config => config.id === reveal);
+    if (i < 0 || !collapsed[i] || !layoutKey) return;
+    restore(i === 0 ? 0 : i - 1, i === 0 ? "before" : "after");
+  }, [reveal]);
   // A group narrower than every minimum together scales the minimums down in proportion, the same floor the CSS applies,
   // so the panes fill the group instead of overflowing it and a press never re-lays them out.
   const minTotal = configs.reduce((sum, config) => sum + (config.minSize ?? DEFAULT_MIN), 0);
@@ -154,7 +216,11 @@ export function ResizablePanels({ label, layoutKey, children, onLayoutChange, cl
     if (stale.current) {
       stale.current = false;
       const widths = panelRefs.current.slice(0, count).map(node => node?.getBoundingClientRect().width ?? 0);
-      if (widths.some((width, index) => Math.abs(width - sizes[index]!.get()) > .5)) widths.forEach((width, index) => sizes[index]!.jump(width));
+      if (widths.some((width, index) => Math.abs(width - sizes[index]!.get()) > .5)) widths.forEach((width, index) => {
+        sizes[index]!.jump(width);
+        const pane = panelRefs.current[index];
+        if (layoutKey && pane) pane.style.flexGrow = String(width);
+      });
     }
     // Freed panes drop their CSS limits while JS owns them, so rubber-banding and collapsing can go past them.
     if (involved.some(index => !free[index])) setFree(current => current.map((value, index) => value || involved.includes(index)));
@@ -173,7 +239,7 @@ export function ResizablePanels({ label, layoutKey, children, onLayoutChange, cl
   }
 
   /** Springs panes to new widths from wherever they are, keeping their velocity, then hands the limits back to CSS. */
-  function glide(targets: (number | null)[], transition: Transition = layoutKey ? { type: "tween", duration: .25, ease: [.22,.78,.23,1] } : motionTokens.spring.smooth) {
+  function glide(targets: (number | null)[], transition: Transition = motionTokens.spring.smooth) {
     const mine = token.current;
     const finals = targets.map((target, index) => target ?? sizes[index]!.get());
     goals.current = finals;
@@ -182,6 +248,12 @@ export function ResizablePanels({ label, layoutKey, children, onLayoutChange, cl
     const moving = targets.flatMap((target, index) => target === null || Math.abs(target - sizes[index]!.get()) < .01 ? [] : [[index, target] as const]);
     let pending = moving.length;
     const done = () => { if (token.current === mine) commit(); };
+    if (layoutKey && pending) {
+      startRects.current = layers().map(node => node.getBoundingClientRect());
+      moving.forEach(([index, target]) => sizes[index]!.jump(target));
+      done();
+      return;
+    }
     if (reduced || !pending) { moving.forEach(([index, target]) => sizes[index]!.jump(target)); done(); return; }
     running.current = moving.map(([index, target]) => animate(sizes[index], target, { ...transition, onComplete: () => { pending -= 1; if (!pending) done(); } }));
   }
@@ -217,7 +289,8 @@ export function ResizablePanels({ label, layoutKey, children, onLayoutChange, cl
   /** Sets a pane pair to a new boundary. Any change of collapse state springs; everything else moves with the pointer. */
   function moveBoundary(current: Drag, size: number) {
     const [a, b] = [sizes[current.handle]!, sizes[current.handle + 1]!];
-    if (current.catching && !reduced) {
+    if (flight.current.length) endFlight();
+    if (current.catching && !reduced && !layoutKey) {
       if (Math.abs(a.get() - size) < .75) { current.catching = false; running.current.forEach(controls => controls.stop()); running.current = []; }
       else { running.current = [animate(a, size, motionTokens.spring.smooth), animate(b, current.pair - size, motionTokens.spring.smooth)]; return; }
     }

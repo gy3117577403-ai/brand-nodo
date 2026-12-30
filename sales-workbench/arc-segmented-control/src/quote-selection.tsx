@@ -499,7 +499,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const [batchKeys, setBatchKeys] = useState<Set<string>>();
   const [copyingBatch, setCopyingBatch] = useState(false);
   const batchButton = useRef<HTMLButtonElement>(null);
-  const renameButton = useRef<HTMLButtonElement>(null);
   const pendingNames = useRef(new Map<string, string>());
   const productViews = useRef(new Map<string, {tab: string; top: number; side: "spec" | "drawing"}>());
   const drawingViews = useRef(new Map<string, PdfViewState>());
@@ -1720,13 +1719,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   function openProductEditor(item?: SelectionLine) {
     if (!editableProducts || productBusy) return;
     if (item && item.key !== line.key) choose(item.key);
-    openWorkspaceTab("configuration");
-    setSide("spec");
     setAddProductOpen(!item);
     setRenaming(item?.key ?? null);
     requestAnimationFrame(() => {
-      section.current?.scrollTo(0, 0);
-      section.current?.querySelector<HTMLInputElement>(".quote-product-entry input")?.focus();
+      const rail = productsHeading.current?.closest(".sel-product-rail");
+      rail?.scrollTo(0, 0);
+      rail?.querySelector<HTMLInputElement>(".quote-product-entry input")?.focus({ preventScroll: true });
     });
   }
   function nameEditor(item: SelectionLine) {
@@ -1740,7 +1738,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       onClose={() => {
         pendingNames.current.delete(item.key);
         setRenaming(null);
-        requestAnimationFrame(() => renameButton.current?.focus({ preventScroll: true }));
+        focusProduct(item.key);
       }}
       onSave={product => updateProduct({ action: "rename", key: item.key, name: product.name })} />;
   }
@@ -2284,23 +2282,15 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           <TabsTrigger value="configuration">选型配置</TabsTrigger>
           <TabsTrigger value="matches">历史订单匹配</TabsTrigger>
         </TabsList>}
-        <div className="sel-form-scroll" ref={section}>
+        <div className="sel-form-scroll" ref={section} inert={editableProducts && addProductOpen}>
           <TabsContent value="configuration" key={line.key}>
-        {editableProducts && addProductOpen ? <QuoteProductEntry open disabled={productBusy}
-          draftName={pendingProduct.current} onNameChange={name => { pendingProduct.current = name; }}
-          onClose={() => {
-            pendingProduct.current = "";
-            setAddProductOpen(false);
-            requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
-          }} onSave={addProduct} /> : <>
         <div className="sel-form-title">
-          {nameEditor(line) ??
-            <h3>{editableProducts ?
-              <button ref={renameButton} type="button" className="quote-product-name"
+          <h3>{editableProducts ?
+              <button type="button" className="quote-product-name"
                 aria-label={"编辑产品名称 " + line.name} title="点击编辑产品名称" disabled={productBusy}
                 onClick={() => openProductEditor(line)}>
-                <span>{line.name}</span><span><Pencil aria-hidden size={14} />编辑</span>
-              </button> : line.name}</h3>}
+                <span>{line.name}</span><span><Pencil aria-hidden size={14} /></span>
+              </button> : line.name}</h3>
           {costProgress(line.key)}
           {line.status === "submitted" && line.fields.materialBom && <span className="sel-badge">已交核算</span>}
         </div>
@@ -2400,7 +2390,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             disabled={busy || calculating || (!buffer && line.status === "confirmed")}
             onClick={() => store("confirmed")}>确认选型</Button>}
         </div>}
-        </>}
             {!approved && (line.engineering || line.files.length > 0 || confirmForEngineering) && <OfficeEngineeringHandoff key={"handoff:" + line.key} quoteId={id} line={line}
               initialChange={line.key === initialLine ? requestedChange : undefined}
               disabled={locked || busy || Boolean(buffer)}
@@ -2508,20 +2497,34 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       setDeleting(item.key);
     },
   } : undefined;
+  const completedProducts = doc.lines.reduce((total, item) => total + Number(productProgress(item) === "confirmed"), 0);
+  const editingName = editableProducts && (addProductOpen || renaming === line.key);
   const productRail = (
     <aside className="sel-product-rail" aria-label="产品">
-      {(!batchKeys || !editableProducts) && <header>
-        <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
-        <span className="sel-muted">{doc.lines.length} 项</span>
-        {editableProducts && <div className="quote-product-tools">
-          <Button ref={batchButton} type="button" variant="ghost" size="sm" className="quote-batch-enter"
-            disabled={productBusy || standalonePending} onClick={() => { setError(""); setBatchKeys(new Set()); }}>多选</Button>
-          <ProductAddMenu key={line.key} button={addButton} accessoryBlock={accessoryBlock}
-            disabled={productBusy || standalonePending || doc.lines.length >= 1000}
-            addCabinet={() => openProductEditor()} addAccessory={openStandaloneAccessory}/>
-        </div>}
-      </header>}
-      {approved && <div className="sel-muted sel-product-progress">已完成 {doc.lines.length}/{doc.lines.length}</div>}
+      {(!batchKeys || !editableProducts) && <div className="sel-product-head">
+        <header>
+          <h2 ref={productsHeading} tabIndex={-1}>产品</h2>
+          <span className="sel-product-count" aria-label={doc.lines.length + " 项产品"}>{doc.lines.length}</span>
+          {editableProducts && <div className="quote-product-tools">
+            <Button ref={batchButton} type="button" variant="ghost" size="sm" className="quote-batch-enter"
+              disabled={productBusy || standalonePending || editingName} onClick={() => { setError(""); setBatchKeys(new Set()); }}>多选</Button>
+            <ProductAddMenu key={line.key} button={addButton} accessoryBlock={accessoryBlock}
+              disabled={productBusy || standalonePending || editingName || doc.lines.length >= 1000}
+              addCabinet={() => openProductEditor()} addAccessory={openStandaloneAccessory}/>
+          </div>}
+        </header>
+        <div className="sel-product-progress" role="status">
+          <span>已完成</span><span>{completedProducts} / {doc.lines.length}</span>
+          <span aria-hidden="true"><i style={{ transform: "scaleX(" + completedProducts / doc.lines.length + ")" }} /></span>
+        </div>
+        {editableProducts && addProductOpen ? <QuoteProductEntry open disabled={productBusy}
+          draftName={pendingProduct.current} onNameChange={name => { pendingProduct.current = name; }}
+          onClose={() => {
+            pendingProduct.current = "";
+            setAddProductOpen(false);
+            requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
+          }} onSave={addProduct} /> : nameEditor(line)}
+      </div>}
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
         actions={productActions}
         batch={editableProducts && batchKeys ? {
@@ -2679,15 +2682,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       <div className="sel-workspace sel-workspace-with-products" data-checking={checkingData || undefined}>
         {checkingData ? right : compact ? <>{productRail}{side === "drawing" ? viewer : right}</> : (
           <div className="sel-product-workspace" data-fixed-drawing>
-            <ResizablePanels key={id} layoutKey={"quote." + id} label="调整产品、图纸与选型栏宽度">
-              <ResizablePanel id="products" label="产品" defaultSize={line.files.length ? 12 : 13} minSize={192} maxSize={248}
-                collapsible defaultCollapsed={!!line.files.length && window.innerWidth < Math.min(1640, Math.max(1440,(window.innerHeight-155)*1.415+545))}>
+            <ResizablePanels key={id} layoutKey={"quote." + id} reveal={editingName ? "products" : undefined} label="调整产品、图纸与选型栏宽度">
+              <ResizablePanel id="products" label="产品" defaultSize={16} minSize={216} maxSize={278} collapsible>
                 {productRail}
               </ResizablePanel>
-              <ResizablePanel id="original" label="核对原图" defaultSize={line.files.length ? 68 : 64} minSize={330}>
+              <ResizablePanel id="original" label="核对原图" defaultSize={62} minSize={330}>
                 {viewer}
               </ResizablePanel>
-              <ResizablePanel id="specification" label="选型" defaultSize={line.files.length ? 20 : 21} minSize={276} collapsible>
+              <ResizablePanel id="specification" label="选型" defaultSize={22} minSize={256} collapsible>
                 {right}
               </ResizablePanel>
             </ResizablePanels>
