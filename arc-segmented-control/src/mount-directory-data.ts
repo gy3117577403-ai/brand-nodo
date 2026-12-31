@@ -19,7 +19,11 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
+export type AssemblyKind="default"|"linked"|"select"|"issue"|"trial"|"pending";
+export type AssemblyState={kind:AssemblyKind;label:string;why:string;config:string;preview:string;guard?:string;support?:string;affectsOthers?:boolean};
+export type AssemblyEntry={version:number;candidate?:boolean;doors:Record<string,AssemblyState>};
 export type Directory = Record<Type, Entry[]> & {
+  materialAssembly?:Record<string,AssemblyEntry>;
   adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];available:string[];scopes:string[];expired?:string[];matchToken:string;
     quick?:Record<string,import("./mount-quick").Choice>;linked?:boolean;
     control?:"lamp"|"sensor"|"bracket";support?:"holder";structural?:"AE03"}>;
@@ -124,13 +128,14 @@ export function matchedScopes(d:Directory|undefined,p:PriceRecord,model=""){
 
 export function loadAdaptations(signal:AbortSignal,background=false) {
   const catalog=background?{background}:undefined;
-  return catalogSnapshot("engineering-adaptations",
-    request=>materialRequest<Directory>("mount-directory",undefined,request,catalog),signal,catalog);
+  // The hub needs the live configuration and dependency projection. CAD and
+  // sales continue to consume only the technical directory.
+  return catalogSnapshot(background?"material-assembly":"engineering-adaptations",
+    request=>materialRequest<Directory>(background?"mount-directory?purpose=materials":"mount-directory",undefined,request,catalog),signal,catalog);
 }
 
-// The material hub needs the effective door matches, not the technical
-// review ledger and trial reports. Keep the last directory while refreshing:
-// clearing it would empty every filtered "已匹配" list between responses.
+// Keep the last complete set while refreshing. Do not empty a filtered
+// material list while a new receipt is being reconciled.
 export function useCatalogDirectory(enabled:boolean) {
   const [version, retry] = useState(0);
   const [directory, store] = useState<Directory>();

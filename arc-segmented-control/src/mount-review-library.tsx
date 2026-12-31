@@ -53,7 +53,7 @@ function read(d:Directory):Preferences{
   }catch{return blank;}
 }
 
-export type ReviewLaunch={pdf?:boolean;id?:string;scope?:string;dims?:Dims;project?:ProjectTrial};
+export type ReviewLaunch={locate?:boolean;pdf?:boolean;id?:string;scope?:string;dims?:Dims;project?:ProjectTrial};
 type Props={open:boolean;close:()=>void;start?:ReviewLaunch};
 export function MountReviewLibrary({open,close,start}:Props){
   // Project-specific trials and drawing references still need the technical editors.

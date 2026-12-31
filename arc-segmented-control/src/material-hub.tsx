@@ -1,6 +1,7 @@
 import {useState,useRef} from "react";
 import {ArrowDown,ArrowUp,Boxes,Box,ChevronRight,
-  FolderOpen,GripVertical,Plus,SlidersHorizontal,Workflow,RotateCcw} from "lucide-react";
+  FolderOpen,GripVertical,Plus,ShieldCheck,SlidersHorizontal,Workflow,RotateCcw} from "lucide-react";
+import Tooltip from "./arc/tooltip/tooltip";
 import Button from "./arc/button/button";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {SearchField} from "./arc/search-field/search-field";
@@ -11,14 +12,14 @@ import {notifyMaterialsChanged} from "./material-events";
 import {normalize,specificationGroups,targetName,type Query,type Entry} from "./price-list-data";
 import {cabinetName, cabinetGroup, distinctGroups, inZone} from "./material-zone";
 import {excludedModel} from "./mount-scope-data";
-import {affiliation,area,areaKey,leaf,doorName,isAE,sourceLabel,sourceLabels,type Verdict,type Source} from "./material-hub-data";
+import {affiliation,area,areaKey,leaf,doorName,isAE,sourceLabel,sourceLabels,assemblyFilters,legend,type Cell,type Verdict,type Source} from "./material-hub-data";
 import {icons} from "./material-sections";
 import "./material-hub.css";
 
 type Base={manager:Manager;info:MaterialCatalog;query:Query;update:(q:Partial<Query>)=>void;manage:boolean};
-export type Layer={mode:"assign"|"classify"|"order"|"retire"|"import"|"coverage";items:PriceRecord[]};
+export type Layer={mode:"assign"|"classify"|"order"|"retire"|"import"|"coverage";items:PriceRecord[];search?:string};
 type Launch=(layer:Layer)=>void;
-type Progress={key:string;confirmed:number;total:number}[];
+type Progress={key:string;confirmed:number;total:number;issue:number;trial:number}[];
 export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,ready}:Base&{
   progress:Progress;launch:Launch;ready:boolean;
 }){
@@ -58,8 +59,8 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
     </Menu>}
     {family&&!ae&&<span className="mh-hint">三维装配待开发</span>}
     {ae&&manage&&<button className="mh-progress" type="button" disabled={!ready} onClick={()=>launch({mode:"coverage",items:[]})}
-        title="按门型统计已确认的装配关系，排除随件、仅参考和不适用项">
-        匹配进度<meter min={0} max={100} value={pct}/><b>{ready&&total?pct+"%":"—"}</b></button>}
+        title="查看装配方式图例、各门型可装组数与异常数">
+        可装进度<meter min={0} max={100} value={pct}/><b>{ready&&total?pct+"%":"—"}</b></button>}
     <div className="mh-switch mh-source">{(Object.keys(sourceLabels) as Source[]).map(k=>
       <button key={k} type="button" aria-pressed={(q.origin||"all")===k} onClick={()=>{
         update({origin:k,category:"",firstCategory:"",formula:""});
@@ -69,13 +70,17 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
           history.replaceState(history.state,"",u);
         }
       }}>{sourceLabels[k]}</button>)}</div>
-    {ae&&manage&&<Menu title="筛选装配状态" active={!!q.assembly||!!q.automatic}
-      trigger={q.automatic?"可自动装配":q.assembly||"装配筛选"}>
-      {["","已匹配",...(!q.hand&&scope!=="AE-202"?["部分匹配"]:[]),"待适配","已失效","随件装配"].map(key=>
+    {ae&&manage&&<Menu title="筛选装配状态" active={!!q.assembly&&q.assembly!=="安全清理"||!!q.automatic}
+      trigger={q.automatic?"可自动装配":q.assembly&&q.assembly!=="安全清理"?q.assembly:"装配筛选"}>
+      {["",...assemblyFilters].map(key=>
         <Command key={key} active={!q.automatic&&(q.assembly||"")===key}
           onClick={()=>update({assembly:key,automatic:false})}>{key||"全部状态"}</Command>)}
       <Command active={q.automatic} onClick={()=>update({automatic:!q.automatic,assembly:""})}>仅看可自动装配</Command>
     </Menu>}
+    {ae&&manage&&<button type="button" className="mh-clean" disabled={!ready&&q.assembly!=="安全清理"}
+      aria-pressed={q.assembly==="安全清理"} title="仅筛出整组无装配、配置依赖和单据引用的物料，不自动移出"
+      onClick={()=>{m.batchMode(false);update({automatic:false,assembly:q.assembly==="安全清理"?"":"安全清理"});}}>
+      <ShieldCheck size={14}/>安全清理</button>}
   </>;
 }
 
@@ -134,23 +139,67 @@ export function StructureTree({manager:m,info,query,update,manage,launch,items,k
   </nav>;
 }
 
+function Lamp({kind}:{kind:string}){
+  return <i aria-hidden="true" data-kind={kind}/>;
+}
+
 export function MatchBadge({value,wide,name,id,onClick}:{
-  value:Verdict;wide:boolean;name:string;id:string;onClick?:(el:HTMLButtonElement,door?:string)=>void;
+  value:Verdict;wide:boolean;name:string;id:string;onClick?:(el:HTMLButtonElement,cell?:Cell)=>void;
 }){
-  const hint=value.cells.map(c=>doorName(c.key)+" · "+c.label+" · "+c.why).join("\n")||value.label;
-  if(wide&&value.cells.length)return <div className="mh-fit" data-wide="true">
-    {value.cells.map(c=>{
-      const label=name+" · "+doorName(c.key)+" · "+c.label+" · "+c.why;
-      return onClick&&c.label!=="—"?<button type="button" key={c.key} data-match-item={id} title={label}
-        data-state={c.label} aria-label={label} onClick={e=>{e.stopPropagation();onClick(e.currentTarget,c.key);}}><i/></button>:
-        <span key={c.key} data-state={c.label} title={label} aria-label={label}><i/></span>;
-    })}
+  const render=(cell?:Cell)=>{
+    const label=cell?cell.label:value.label;
+    const kind=cell?(cell.label==="—"?"none":cell.kind):value.kind??"none";
+    const info=cell?[cell]:value.cells;
+    const hint=[name,...info.map(c=>doorName(c.key)+" · "+c.label+" · "+c.why)].join("\n");
+    const active=onClick&&label!=="—"&&info.length;
+    const body=<><Lamp kind={kind}/>{!wide&&label}</>;
+    const props={"data-tone":kind,"aria-label":hint};
+    if(!active)return <span {...props} key={cell?.key} title={hint}>{body}</span>;
+    return <Tooltip key={cell?.key} side="top" content={<span className="pc-tip">
+      <strong>{name}{cell?" · "+doorName(cell.key):""}</strong>
+      {info.map(c=><span key={c.key}>{!cell&&doorName(c.key)+" · "}{c.label}　{c.why}</span>)}
+      {value.specGap&&<span>本组仅部分规格适配，状态灯对应当前规格。</span>}
+      {value.guard&&<span>移出保护 · {value.guard}</span>}
+    </span>}>
+      <button type="button" data-match-item={id} {...props}
+        onClick={e=>{e.stopPropagation();onClick(e.currentTarget,cell);}}>{body}</button>
+    </Tooltip>;
+  };
+  return <div className="mh-fit" data-wide={wide&&value.cells.length?true:undefined}>
+    {wide&&value.cells.length?value.cells.map(render):render(value.cells.length===1?value.cells[0]:undefined)}
   </div>;
-  const body=<span data-state={value.label}><i/>{value.label}</span>;
-  const props={className:"mh-fit",title:hint,"aria-label":name+" · "+hint};
-  return onClick?<button type="button" {...props} data-match-item={id}
-    onClick={e=>{e.stopPropagation();onClick(e.currentTarget,value.cells.length===1?value.cells[0].key:undefined);}}>{body}</button>:
-    <div {...props}>{body}</div>;
+}
+
+export function AssemblyMethod({value,show}:{value:Verdict;show?:()=>void}){
+  const guard=value.guard;
+  const title=[...new Set(value.cells.filter(c=>c.counts).map(c=>c.why))].join("\n");
+  return <button type="button" className="mh-method" data-tone={value.kind} disabled={!show}
+    title={guard?title+"\n移出保护 · "+guard:title} aria-label={value.label+(guard?" · 已保护":"")+"，查看装配依据"}
+    onClick={e=>{e.stopPropagation();show?.();}}>
+    {value.label}{guard&&<ShieldCheck aria-hidden="true" size={13}/>}
+  </button>;
+}
+
+export function AssemblyDetails({name,value,close,review,findSupport}:{
+  name:string;value:Verdict;close:()=>void;review:(cell:Cell)=>void;findSupport:(code:string)=>void;
+}){
+  const support=value.cells.find(c=>c.support)?.support;
+  return <Dialog open onOpenChange={on=>{if(!on)close();}}>
+    <DialogContent className="arc-workbench-theme mh-dialog" data-mode="evidence"
+      title={name+" · 装配依据"} closeLabel="关闭" aria-describedby={undefined}>
+      {value.cells.map(c=><div className="mh-evidence" key={c.key}>
+        <span className="mh-fit"><span data-tone={c.kind}><Lamp kind={c.label==="—"?"none":c.kind}/>{doorName(c.key)}</span></span>
+        <div><b>{c.label==="—"?"不适用":c.label}</b><small>{c.why}</small></div>
+        {c.counts&&<Button type="button" size="sm" variant="ghost" onClick={()=>review(c)}>
+          {c.done||c.kind==="trial"?"定位":"核对"}<ChevronRight size={14}/></Button>}
+      </div>)}
+      {value.specGap&&<small>本组仅部分规格适配。切换规格可查看对应的装配依据。</small>}
+      {value.guard&&<div className="mh-guard"><ShieldCheck size={16}/>移出保护 · {value.guard}</div>}
+      {value.candidate&&<small>整组未发现有效装配、配置依赖或现有单据引用。移出仅解除当前柜型关联。</small>}
+      <footer>{support&&<Button type="button" size="sm" onClick={()=>findSupport(support)}>从总库查找支架</Button>}
+        <Button type="button" size="sm" variant="ghost" onClick={close}>关闭</Button></footer>
+    </DialogContent>
+  </Dialog>;
 }
 
 const titles={assign:"从总库添加",import:"按编码批量关联",order:"排列结构分类",classify:"设置结构分类",retire:"停用物料",coverage:"装配进度"};
@@ -163,7 +212,7 @@ export function HubDialog({layer,manager:m,info,close,progress,items}:{
   const [section,choose]=useState(draft?.order.includes(chosen[0]?.section||"")?chosen[0].section!:"");
   const [group,rename]=useState(chosen.length===1?chosen[0].sectionGroup||"":"");
   const [target,select]=useState(m.active?.code||"");
-  const [text,find]=useState("");
+  const [text,find]=useState(layer.search??"");
   const [origin,filter]=useState("");
   const [selected,pick]=useState<string[]>([]);
   const [pending,saving]=useState(false);
@@ -236,12 +285,15 @@ export function HubDialog({layer,manager:m,info,close,progress,items}:{
         <small>已选 {rows.length} 项　同名同型号的全部规格一起移入。</small>
       </>}
       {mode==="coverage"&&<><div className="mh-key">
-        {["已匹配","待适配","已失效","随件装配","不适用"].map(k=><div className="mh-fit" key={k}>
-          <span data-state={k==="不适用"?"—":k}><i/>{k}</span></div>)}
-      </div><div className="mh-scroll">{progress.map(({key,confirmed,total})=>
-        <div key={key} className="mh-coverage"><strong>{doorName(key)}</strong><meter min={0} max={total||1} value={confirmed}/>
-          <span>{confirmed} / {total}</span><small>{total?"待核对 "+(total-confirmed):"暂无适用项"}</small></div>)}</div>
-        <small>按当前柜型的有效装配确认统计，不含随件、仅参考和不适用项。</small></>}
+        {legend.map(([kind,text])=><div className="mh-fit" key={kind}>
+          <span data-tone={kind}><Lamp kind={kind}/>{text}</span></div>)}
+      </div><div className="mh-scroll">{progress.map(({key,confirmed,total,issue,trial})=>
+        <div key={key} className="mh-coverage">
+          <div><strong>{doorName(key)}</strong><meter min={0} max={total||1} value={confirmed}/>
+          <span>{confirmed} / {total}</span></div>
+          <small>{total?"未适配 "+(total-confirmed-issue-trial)+"　仅试装 "+trial+"　异常 "+issue:"暂无适用项"}</small>
+        </div>)}</div>
+        <small>按门型和物料组统计。全部适用规格都能按规则装配才计入可装数，包含随柜和联动件。</small></>}
       {mode==="order"&&<><div className="mh-scroll">{order.map((name,i)=>
         <div key={name} className="mh-reorder" draggable onDragStart={e=>{drag.current=i;e.dataTransfer.setData("text/plain",name);}}
           onDragEnd={()=>drag.current=-1} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();move(drag.current,i);}}>

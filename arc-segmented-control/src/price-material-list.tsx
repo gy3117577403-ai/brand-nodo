@@ -25,8 +25,8 @@ import { categoryOf, costLabel, catalogEntries, specificationParents, specificat
 import "./price-material-list.css";
 import {useCatalogDirectory} from "./mount-directory-data";
 import {MaterialRemoval, type RemovalHandle} from "./material-removal";
-import {AddMaterials, HubHeader, HubDialog, StructureTree, MatchBadge, type Layer} from "./material-hub";
-import {assigned, affiliation, doors, inArea, isAE, sourceOf, verdict} from "./material-hub-data";
+import {AddMaterials, HubHeader, HubDialog, StructureTree, MatchBadge, AssemblyMethod, AssemblyDetails, type Layer} from "./material-hub";
+import {assigned, affiliation, doors, inArea, isAE, sourceOf, verdict, matchesAssembly, configured, type Cell} from "./material-hub-data";
 import { attachmentCategories } from "./attachment-categories";
 
 type Props=CatalogProps&{kind:ModelKind};
@@ -115,19 +115,42 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const region=useRef<HTMLElement>(null);
   const removal=useRef<RemovalHandle>(null);
   const {directory,failed,reload}=useCatalogDirectory(manage);
-  const verdicts=useMemo(()=>new Map(catalog.map(row=>[row.id,verdict(row,scope,query.hand||"",directory)])),[catalog,directory,scope,query.hand]);
-  const masters=useMemo(()=>catalog.filter(r=>parents.get(r.id)?.kind!=="auxiliary"||parents.get(r.id)?.id===r.id),[catalog,parents]);
+  const ae=manage&&isAE(scope);
+  const [evidence,explain]=useState("");
+  const verdicts=useMemo(()=>{
+    const map=new Map(catalog.map(row=>[row.id,verdict(row,scope,query.hand||"",directory)]));
+    if(ae){
+      const groups=specificationGroups(catalog.map(r=>r.p),specificationKey);
+      for(const members of groups.values()){
+        // A price-only drawing is not another installation. Independent
+        // specifications must each have a valid match on the requested door.
+        const entries=members.filter(p=>!parents.has(p.id)||parents.get(p.id)===p).map(p=>map.get(p.id)!);
+        const specGap=entries.some(v=>v.full||v.partial)&&entries.some(v=>!v.full&&v.cells.some(c=>c.counts));
+        const guard=entries.find(v=>v.guard)?.guard;
+        for(const v of entries){
+          if(entries.length>1&&specGap){v.partial=true;v.specGap=true;}
+          if(guard)v.guard=guard;
+        }
+      }
+    }
+    return map;
+  },[catalog,directory,scope,query.hand,ae,specificationKey,parents]);
+  const projected=useMemo(()=>ae?catalog.map(r=>configured(r,verdicts.get(parents.get(r.id)?.id??r.id))):catalog,
+    [ae,catalog,verdicts,parents]);
   const progress=useMemo(()=>doors(scope,query.hand).map(key=>{
-    const covered=new Map<string,boolean>();
-    for(const {p,id} of masters){
-      if(!assigned(p,info,scope))continue;
+    const covered=new Map<string,Cell>();
+    const rank=(c:Cell)=>c.kind==="issue"?3:c.kind==="pending"?2:c.kind==="trial"?1:0;
+    for(const {p,id} of catalog){
+      if(parents.has(id)&&parents.get(id)!==p||!assigned(scopeOf(p),info,scope))continue;
       const cell=verdicts.get(id)?.cells.find(c=>c.key===key);
       if(!cell?.counts)continue;
-      const group=specificationKey(p);
-      covered.set(group,(covered.get(group)??true)&&cell.done);
+      const group=specificationKey(p),previous=covered.get(group);
+      if(!previous||rank(cell)>rank(previous))covered.set(group,cell);
     }
-    return {key,confirmed:Array.from(covered.values()).filter(Boolean).length,total:covered.size};
-  }),[scope,query.hand,masters,info,verdicts,specificationKey]);
+    const entries=[...covered.values()];
+    return {key,confirmed:entries.filter(c=>c.done).length,total:entries.length,
+      issue:entries.filter(c=>c.kind==="issue").length,trial:entries.filter(c=>c.kind==="trial").length};
+  }),[scope,query.hand,catalog,info,verdicts,specificationKey,parents,scopeOf]);
   const matchedItems=new Map<string,PriceRecord>();
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   const [selectedSizes,setSelectedSizes]=useState<Record<string,string>>({});
@@ -159,7 +182,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const specFamilies=useMemo(()=>specificationGroups(models,specificationKey),[models,specificationKey]);
   const sizeHits=new Map<string,NonNullable<ReturnType<typeof variants.get>>[number]>();
   const eligible=new Set<string>();
-  const candidates=catalog.filter(r=>{
+  const candidates=projected.filter(r=>{
     if(purchaseRates.has(r.id)&&(query.rate||query.face))return false;
     const sizes=variants.get(r.id);
     if(sizes){
@@ -184,7 +207,8 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     if(!scope&&query.affiliation&&(query.affiliation==="已关联"?!owner.targets?.length:affiliation(owner)!==query.affiliation))return false;
     const value=verdicts.get(owner.id);
     if(manage&&isAE(scope)){
-      if(query.assembly&&(!directory||value?.label!==query.assembly))return false;
+      if(query.assembly&&(!directory||!matchesAssembly(value,query.assembly)))return false;
+      if(query.assembly==="安全清理"&&(failed||data.syncIssue))return false;
       if(query.automatic&&(!directory||!value?.automatic||!value.full))return false;
     }
     if(!query.progress.length)return true;
@@ -216,7 +240,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   // Filter first so an exact code or size search selects that archive, even in a collapsed family.
   const groups=specificationGroups(manager.rows.filter(p=>inArea(structureOf(p),query.category)),specificationKey);
   // Keep the family in place when switching from a priced variant to an unpriced one.
-  const byId=new Map(catalog.map(row=>[row.id,row]));
+  const byId=new Map(projected.map(row=>[row.id,row]));
   // A purchased specification supplies the prices, while the model owns the
   // thumbnail, assembly approval, cabinet types and batch actions.
   const activeRates=new Map<string,Entry>();
@@ -344,7 +368,8 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     onOpen(matchedItems.get(p.id)??p,ids,trigger,editArchive);
   }
   function common(row:Entry){
-    return {row,info,manager,manage,launch,open,preview:(p:PriceRecord)=>{
+    const guard=ae?verdicts.get(row.id)?.guard:undefined;
+    return {row,info,manager,manage,launch,open,guard,explain:()=>explain(row.id),preview:(p:PriceRecord)=>{
       show(row.name===p.name?p:{...p,name:row.name});mark(p.id);
     }};
   }
@@ -383,7 +408,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
       }}/>;
   }
   useEffect(()=>{
-    if(scope!==memory.current.scope){resetTop();edit("");}
+    if(scope!==memory.current.scope){resetTop();edit("");explain("");}
     if(scope&&sort?.key==="cabinet")sortBy(undefined);
     if(query.firstCategory&&!firstCategories.includes(query.firstCategory))update({firstCategory:""});
   },[categories,firstCategories,scope,query.category,query.firstCategory]);
@@ -429,6 +454,11 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     <><small className="pc-money-caption">{costLabel(r.p.kind)}</small>{rate(r,"cost")}</>});
   if(!hidden&&!layout.hidden.includes("face"))columns.push({key:"face",label:"面价（元）",numeric:true,render:(_,r)=>
     <><small className="pc-money-caption">面价</small>{rate(r,"faces")}</>});
+  function locate(id:string,cell:Cell){
+    explain("");
+    mark(id);
+    manager.review(cell.preview,false,cell.key,cell.done||cell.kind==="trial");
+  }
   function badge(row:Entry){
     const p=row.p;
     const value=verdicts.get(p.id)!;
@@ -436,12 +466,18 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     if(failed&&!directory)return <span className="ae-empty" aria-label="装配记录未同步">—</span>;
     if(!directory)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
     return <MatchBadge wide={list&&scope==="AE"} value={value} name={row.name} id={p.id}
-      onClick={manager.batch||!value.cells.some(c=>c.label!=="—")?undefined:(el,door)=>{
-        if(row.group?.paired)open(p,el);else{mark(p.id);manager.review(p.id,false,door);}
+      onClick={manager.batch||!value.cells.some(c=>c.label!=="—")?undefined:(_,cell)=>{
+        if(cell&&(cell.done||cell.kind==="trial"))locate(p.id,cell);
+        else explain(p.id);
       }}/>;
   }
-  if(manage&&!layout.hidden.includes("assembly"))columns.push({key:"assembly",label:scope==="AE"?"左开　右开　双开":"装配状态",
-    ...(scope==="AE"?{sortable:false,header:<span className="pc-hands"><span>左开</span><span>右开</span><span>双开</span></span>}:{}),render:(_,r)=>badge(r)});
+  if(manage&&!layout.hidden.includes("assembly")){
+    columns.push({key:"assembly",label:scope==="AE"?"左开　右开　双开":"装配状态",
+      ...(scope==="AE"?{sortable:false,header:<span className="pc-hands"><span>左开</span><span>右开</span><span>双开</span></span>}:{}),render:(_,r)=>badge(r)});
+    if(scope==="AE")columns.push({key:"method",label:"装配方式",sortable:false,disableNameFilter:true,
+      render:(_,r)=>directory?<AssemblyMethod value={verdicts.get(r.id)!}
+        show={manager.batch?undefined:()=>explain(r.id)}/>:<span className="ae-empty">{failed?"—":"…"}</span>});
+  }
   if(!scope)columns.push({key:"cabinet",label:"适用柜型",render:(_,r)=><ScopeTags {...common(r)}/>});
   columns.push(
     {key:"config",label:"配置属性",render:(_,r)=><Rule {...common(r)} matched={matchedItems.get(r.id)}/>},
@@ -461,7 +497,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   return <section ref={region} className="price-catalog pc-library mh-library" data-density={list&&compact?"compact":"normal"} aria-label={libraryName}>
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
     <Filters {...controls} add={<AddMaterials {...controls}/>}>
-      <HubHeader {...controls} progress={progress} ready={!!directory&&!failed}/>
+      <HubHeader {...controls} progress={progress} ready={!!directory?.materialAssembly&&!failed&&!data.syncIssue}/>
       {(data.syncIssue||failed)&&<button className="mh-sync-retry" type="button"
         title="仅重新读取数据，不会重复提交移出操作" onClick={()=>{
           if(data.syncIssue)data.retrySync();
@@ -470,6 +506,9 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
         <span role="status">{data.syncIssue?"物料同步中断":"装配同步中断"}</span>重试
       </button>}
     </Filters>
+    {evidence&&byId.has(evidence)&&manage&&<AssemblyDetails name={byId.get(evidence)!.name} value={verdicts.get(evidence)!}
+      close={()=>explain("")} review={cell=>locate(evidence,cell)}
+      findSupport={search=>{explain("");launch({mode:"assign",items:[],search});}}/>}
     {layer&&manage&&<HubDialog manager={manager} info={info} layer={layer} progress={progress}
       items={catalog.filter(r=>!r.group?.paired).flatMap(r=>r.linkedRate?[r.p,r.linkedRate.p]:[r.p])} close={()=>launch(undefined)}/>}
     {manager.tools(actionRows,item=>activeRates.get(item.id)?.p??item)}
@@ -496,7 +535,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
               rate={rate(r,"cost")} face={rate(r,"faces")}/>}/>}
       </div>
     </div>
-    {manage&&<MaterialRemoval ref={removal} region={region} info={info} scope={scope} items={data.items} directory={directory}
+    {manage&&<MaterialRemoval ref={removal} region={region} info={info} scope={scope} safeOnly={ae&&query.assembly==="安全清理"} items={data.items} directory={directory}
       onRemoved={ids=>manager.clearRemoved(ids)}/>}
     {receipt.notice}
     <Preview item={preview} close={()=>show(undefined)}/>

@@ -1,6 +1,6 @@
 import { removalTarget } from "./material-zone";
 import { useRef, type ReactNode } from "react";
-import { BookOpenCheck, Box, Factory, ShoppingBag, Ellipsis, FileText, Folder, History, MoveRight } from "lucide-react";
+import { BookOpenCheck, Box, Factory, ShoppingBag, ShieldCheck, Ellipsis, FileText, Folder, History, MoveRight } from "lucide-react";
 import { Badge } from "./arc/badge/badge";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import Tooltip from "./arc/tooltip/tooltip";
@@ -16,7 +16,7 @@ import { MaterialProgress } from "./material-zone-controls";
 
 import type {Layer} from "./material-hub";
 import {isAE,sourceLabel} from "./material-hub-data";
-type RowProps={launch?:(layer:Layer)=>void;row:Entry;manager:Manager;manage:boolean;info:MaterialCatalog};
+type RowProps={guard?:string;explain?:()=>void;launch?:(layer:Layer)=>void;row:Entry;manager:Manager;manage:boolean;info:MaterialCatalog};
 type Detail={open:(p:PriceRecord,trigger:HTMLElement,edit?:boolean)=>void;preview:(p:PriceRecord)=>void};
 const tones:Record<string,string>={"标配":"teal","条件标配":"teal","选配":"violet","仅参考":"gray","待设置":"gray"};
 export function Identity({row,manager:m,manage,open,preview,selected,code}:Omit<RowProps,"info"|"row">&Detail&{
@@ -61,26 +61,27 @@ export function ScopeTags({row,info,manager:m,manage,trial}:RowProps&{trial?:str
     </button>
   </Tooltip>;
 }
-export function Rule({row,manager:m,manage,matched}:RowProps&{matched?:PriceRecord}){
+export function Rule({row,manager:m,manage,matched,guard,explain}:RowProps&{matched?:PriceRecord}){
   const {configs,details,config}=row;
   const p=matched??row.p;
   const tree=!!p.standard?.trees;
-  const active=manage&&!m.batch&&p.selectable!==false&&(!row.group?.paired||tree);
-  const summary=p.selectable===false?"仅作模型参考，不参与选料":config==="待设置"?
+  const evidence=!!explain&&isAE(m.filter)&&(!!guard&&!tree||p.selectable===false||config==="仅参考");
+  const active=manage&&!m.batch&&(evidence||p.selectable!==false&&(!row.group?.paired||tree));
+  const summary=evidence?guard||"":p.selectable===false?"仅作模型参考，不参与选料":config==="待设置"?
     (p.standard?.trees?"未加入标准配置库":"未设置专用规则，按选配处理"):"";
   return <Tooltip side="left" content={<span className="pc-tip">
     <strong>{row.name} · {config}</strong>{summary}
     {details.map((text,i)=><span key={i}>{text}</span>)}
-    {active&&<span>{tree?"查看标准配置库":"点击编辑配置规则"}</span>}
+    {active&&<span>{evidence?"查看装配依据":tree?"查看标准配置库":"点击编辑配置规则"}</span>}
   </span>}>
     <button type="button" className="pc-tag" aria-label={"配置规则 "+(row.group?.name??titleOf(p))+" "+config} aria-disabled={!active}
-      onClick={()=>{if(active)m.edit("standards",p);}}>
+      onClick={()=>{if(active){if(evidence)explain?.();else m.edit("standards",p);}}}>
       <Badge pill size="sm" style={tint(tones[configs[0]])} className="md-label">{configs[0]}</Badge>
       {configs.length>1&&<small>+{configs.length-1}</small>}
     </button>
   </Tooltip>;
 }
-export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail){
+export function Actions({row,manager:m,manage,open,info,launch,guard,explain}:RowProps&Detail){
   const p=row.p;
   const target=useRef<HTMLDivElement>(null);
   const disabled=m.batch;
@@ -99,7 +100,9 @@ export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail)
       {manage&&!disabled&&<>
         {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配与规则</Command>}
         <Command onClick={()=>launch?.({mode:"classify",items:[p]})}><Folder/>结构分类</Command>
-        {m.active&&!m.scopeOf(p).targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出 {removalTarget(m.active)}</Command>}
+        {m.active&&!m.scopeOf(p).targets?.includes("*")&&(guard?
+          <Command onClick={explain??details}><ShieldCheck/>查看移出保护</Command>:
+          <Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出 {removalTarget(m.active)}</Command>)}
         <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
         {!m.filter&&info.canRetire&&!m.scopeOf(p).targets?.length&&!p.kitId&&p.selectable!==false&&
@@ -109,7 +112,7 @@ export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail)
   </div>;
 }
 
-export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial,manage,launch,preview}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
+export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial,manage,launch,preview,guard,explain}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p,group,name}=row;
   const batch=m.batch&&!group?.paired;
   const caption=specPicker?sourceLabel(p):row.spec;
@@ -130,6 +133,6 @@ export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,
       aria-pressed={batch?m.selected.includes(p.id):undefined}
       onClick={e=>batch?m.toggle(p.id):open(p,e.currentTarget)}/>
     {!group?.paired&&(batch?m.action(p):<Actions row={row} manager={m} manage={manage} info={info}
-      launch={launch} open={open} preview={preview}/>)}
+      launch={launch} guard={guard} explain={explain} open={open} preview={preview}/>)}
   </Card>;
 }

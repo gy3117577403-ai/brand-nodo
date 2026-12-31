@@ -486,6 +486,12 @@ def plan(db, company, data, show_prices):
             changes[0]["groupVisibility"] = flags
         result["groupCount"] = len(groups)
         result["membership"] = _membership(items, members)
+    if any(c["before"]["targets"] != c["after"]["targets"] for c in changes):
+        import material_assembly
+        safe_only = detaching and data.get("safeOnly") is True
+        material_assembly.guard(db, company, info, items, changes, safe_only=safe_only)
+        if safe_only:
+            result["safeOnly"] = True
     if check_rules:
         impact = removal_impact(db, company, info, changes)
         if impact:

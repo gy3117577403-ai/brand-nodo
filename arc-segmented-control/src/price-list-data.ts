@@ -27,8 +27,8 @@ export type Query = {assembly?:string;hand?:string;automatic?:boolean;origin?:im
   formula:string;face:string;mesh:string;progress:string[]};
 export const emptyQuery:Query = {assembly:"",text:"",category:"",firstCategory:"",config:"",rate:"",formula:"",face:"",mesh:"",progress:[]};
 export const costLabel=(_kind:string)=>"单价";
-export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",unit:"单位",price:"单价（元）",face:"面价（元）",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
-export const minimum:Record<string,number> = {name:172,spec:128,unit:56,price:116,face:116,cabinet:136,config:100,assembly:118};
+export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",unit:"单位",price:"单价（元）",face:"面价（元）",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态",method:"装配方式"};
+export const minimum:Record<string,number> = {name:172,spec:128,unit:56,price:116,face:116,cabinet:136,config:100,assembly:118,method:110};
 export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,number>};
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
 export type Resume = {query:Query;sort?:SortState;scope:string;top:number;last:string;byCode:boolean};
@@ -56,7 +56,10 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
       if(!["已匹配","未匹配"].includes(q.formula))q.formula="";
       if(q.mesh==="待核")q.mesh="";
       q.progress=q.progress.filter(v=>v!=="待定价"&&v!=="待核对");
-      if(resume.query.assembly==="未匹配")resume.query.assembly="待适配";
+      if(q.assembly){
+        const previous:Record<string,string>={"未匹配":"未适配","待适配":"未适配","随件装配":"联动装配","已失效":"装配异常","已匹配":"可自动装配"};
+        q.assembly=previous[q.assembly]??q.assembly;
+      }
       if(scope!=="AE-101")resume.query.hand="";
       resume.top=Number(view.top)||0;
       resume.last=view.last;

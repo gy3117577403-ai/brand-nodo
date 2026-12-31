@@ -18,7 +18,7 @@ import {materialRequest,type PriceRecord} from "./price-library-api";
 import {QuickSwitch,type Choice,type Selection} from "./mount-quick";
 import "./mount-match.css";
 
-export type MatchRequest={id:string;scope?:string;role?:Child};
+export type MatchRequest={id:string;scope?:string;role?:Child;locate?:boolean};
 type Workspace={title:string;auto:boolean;advance:(on:boolean)=>void;hasNext:boolean;
   afterMatch:(yes:boolean,all:boolean)=>void};
 type Props={data:Data;item:PriceRecord;entries:Subject[];request:MatchRequest;
@@ -151,6 +151,15 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
     if(body.current?.scrollTop)body.current.scrollTop=0;
   }
   const meshError=Object.values(errors).find(Boolean);
+  const located=useRef(false);
+  useEffect(()=>{
+    if(!request.locate||located.current||!result||pending||meshError||!ids.length||
+      result.plan.mounts.some(m=>ids.includes(m.id)&&m.material.meshUrl&&!assets[m.material.id]))return;
+    // Locate the very same occurrences as the manual button once their meshes
+    // are present. Later orbit, zoom and inspection choices belong to the user.
+    const frame=requestAnimationFrame(()=>{located.current=true;zoom(v=>v+1);});
+    return ()=>cancelAnimationFrame(frame);
+  },[request.locate,result,pending,meshError,ids,assets]);
   const reason=!item.meshUrl?"缺少可用于装配的三维模型。":!s?"该柜型尚未建立装配规则。":
     item.code==="CL253-1"?"此型号只有参考模型，铰链轴线与叶片孔距还没有对应的装配规则。":
     s.reason||"当前型号与该柜型的装配规则不一致。";
@@ -190,7 +199,7 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
       <div className="ae-match-id"><span>{item.code}</span>
         <Button variant="ghost" size="sm" disabled={busy} onClick={e=>editScope(item,e.currentTarget)}>适用柜型<Settings2/></Button>
       </div>}
-      {rule&&s&&value!==undefined&&<QuickSwitch rule={rule} value={value} change={change} scope={s.scope} cabinetDepth={sampleSize(s,data).depth}
+      {!request.locate&&rule&&s&&value!==undefined&&<QuickSwitch rule={rule} value={value} change={change} scope={s.scope} cabinetDepth={sampleSize(s,data).depth}
         detail={result} save={saveDefault} saving={saving} saved={saved===value&&saved===rule.value} disabled={blocked||!!risk} risk={risk}/>}
       {!workspace&&<Segments fullWidth label="装配详情" variant="workbench" options={tabs} value={tab} onValueChange={select}/>}
       <div className="ae-match-scroll" key={tab}>
@@ -220,7 +229,7 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
           {related}
         </>:null}
       </div>
-      {s&&<div className="ae-match-foot">
+      {s&&!request.locate&&<div className="ae-match-foot">
         {workspace&&ready&&record&&<div className="am-scopes" role="group" aria-label="匹配范围">
           {record.admitted.map(k=><span key={k} data-confirmed={record.scopes.includes(k)||undefined}
             aria-label={labels[k]+(record.scopes.includes(k)?"已匹配":"未匹配")}>

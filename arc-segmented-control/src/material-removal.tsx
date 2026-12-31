@@ -13,7 +13,7 @@ import { interrupted } from "./material-network";
 import { invalidateMaterialScopes } from "./workspace-snapshot";
 import "./material-removal.css";
 
-type Request = {action:"scope"; mode:"remove"; targets:string[]; ids:string[]} | {action:"restore"; batch:number};
+type Request = {action:"scope"; mode:"remove"; targets:string[]; ids:string[]; safeOnly?:boolean} | {action:"restore"; batch:number};
 type Plan = {changes:ScopeChange[]; skipped:number; check:string; impact?:string};
 type Prompt = {
   scope:string; target:string; label:string; multiple:boolean; input:Request;
@@ -22,7 +22,7 @@ type Prompt = {
 type Receipt = {message:string; error?:boolean; batch?:number; ids?:string[]};
 type Props = {
   region:RefObject<HTMLElement|null>; info:MaterialCatalog; scope:string;
-  items:PriceRecord[]; directory?:Directory; onRemoved:(ids:Set<string>)=>void;
+  items:PriceRecord[]; directory?:Directory; safeOnly?:boolean; onRemoved:(ids:Set<string>)=>void;
 };
 export type RemovalHandle = {open:(rows:PriceRecord[],scope:string)=>void};
 
@@ -45,7 +45,9 @@ function needsMatchSync(plan:Plan, items:PriceRecord[], directory?:Directory) {
   return items.some(p=>{
     if (!changed.has(p.id)) return false;
     const record=directory.adaptations?.[p.id];
-    return !!(record?.linked || record?.control || record?.support || record?.structural ||
+    const doors=directory.materialAssembly?.[p.id]?.doors;
+    const affectsOthers=doors&&Object.values(doors).some(c=>c.affectsOthers);
+    return !!(affectsOthers || record?.linked || record?.control || record?.support || record?.structural ||
       p.code===outfitCodes.base || p.code===outfitCodes.weld);
   });
 }
@@ -111,7 +113,7 @@ function Feedback({value,undo,close,busy}:{value:Receipt;undo:()=>void;close:()=
 }
 
 export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function MaterialRemoval(
-  {region,info,scope,items,directory,onRemoved},ref
+  {region,info,scope,items,directory,safeOnly,onRemoved},ref
 ) {
   const [dialog,show] = useState<Prompt>();
   const [open,setOpen] = useState(false);
@@ -156,16 +158,24 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
     open(rows,key) {
       const cabinet=info.cabinetIndex[key];
       if (reading.current || writing.current || !cabinet?.active || !rows.length || key!==scope) return;
-      const controller=new AbortController();
-      reading.current=controller;
       // Only the changed members are expected in the receipt. Siblings outside
       // this cabinet are checked by the server but should not be touched by undo.
       const groups=distinctGroups(rows);
       const selected=new Set(groups.map(cabinetGroup));
       const members=items.filter(p=>selected.has(cabinetGroup(p))&&inZone(p,info,key));
+      // A batch must never submit only the unprotected subset.
+      for(const p of members){
+        const entry=directory?.materialAssembly?.[p.id];
+        if(!entry||entry.version!==(p.managementVersion??0))continue;
+        const guard=Object.entries(entry.doors).find(([door,cell])=>cell.guard&&
+          (key==="AE"||door.split(":")[0]===key))?.[1].guard;
+        if(guard){tell({message:"「"+p.name+"」"+guard+"，已保留整组。",error:true});return;}
+      }
+      const controller=new AbortController();
+      reading.current=controller;
       const expectedIds=members.map(p=>p.id);
       const ids=groups.map(row=>row.id);
-      const input:Request={action:"scope",mode:"remove",targets:[key],ids};
+      const input:Request={action:"scope",mode:"remove",targets:[key],ids,...(safeOnly?{safeOnly:true}:{})};
       const prompt:Prompt={input,scope:key,target:removalTarget(cabinet),multiple:groups.length>1,
         label:groups.length===1?(groups[0].name||groups[0].code):groups.length+" 项物料"};
       const row=Array.from(region.current?.querySelectorAll<HTMLElement>("[data-item]")??[])

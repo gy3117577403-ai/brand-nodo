@@ -28,7 +28,8 @@ function initial(data:Data,start?:ReviewLaunch){
   const candidates=doors.filter(k=>r?r.admitted.includes(k):data.items.some(p=>data.directory.adaptations?.[p.id]?.admitted.includes(k)));
   const scoped=candidates.filter(k=>k===start?.scope||k.split(":")[0]===start?.scope);
   const options=scoped.length?scoped:candidates;
-  const scope=options.find(k=>r?.scopes.includes(k))??options.find(k=>r?.available.includes(k))??options[0]??doors[0];
+  const exact=start?.locate&&start.scope&&doors.includes(start.scope)?start.scope:undefined;
+  const scope=exact??options.find(k=>r?.scopes.includes(k))??options.find(k=>r?.available.includes(k))??options[0]??doors[0];
   return {scope,id:start?.id??"",done:!!r?.scopes.includes(scope)};
 }
 
@@ -39,7 +40,7 @@ export function MatchDialog({open,close,start}:Props){
   const [cursor,move]=useState({scope:doors[0],id:"",done:false});
   const [query,search]=useState(""),[browsing,browse]=useState(false);
   const narrow=()=>window.matchMedia("(max-width: 930px)").matches;
-  const [folded,fold]=useState(narrow);
+  const [folded,fold]=useState(()=>!!start?.locate||narrow());
   const first=useRef(true),launch=useRef(start);
   const pending=useRef<typeof cursor|undefined>(undefined);
   const locked=busy||loading||!!error;
@@ -88,16 +89,19 @@ export function MatchDialog({open,close,start}:Props){
   },[data,scope]);
   const found=rows.filter(r=>r.text.includes(words));
   const shown=found.filter(r=>r.done===done);
-  const row=shown.find(r=>r.p.id===cursor.id)??shown[0];
+  // Keep a location request on the requested article even when the technical
+  // record changes while the directory is loading. Never fall through to row 1.
+  const row=start?.locate?rows.find(r=>r.p.id===start.id):shown.find(r=>r.p.id===cursor.id)??shown[0];
   const p=row?.p;
   const entry=list.find(s=>s.item.id===p?.id&&s.scope===scope);
-  const dims=entry&&data&&row.ready?sampleSize(entry,data):undefined;
-  const missing=!!(data&&start?.id&&!browsing&&!data.directory.adaptations?.[start.id]?.admitted.length);
-  const next=shown.slice(shown.indexOf(row)+1).concat(shown.slice(0,shown.indexOf(row))).find(v=>v.ready);
+  const dims=entry&&data&&row?.ready?sampleSize(entry,data):undefined;
+  const missing=!!(data&&start?.id&&!browsing&&(start.locate?!row:!data.directory.adaptations?.[start.id]?.admitted.length));
+  const next=row&&!start?.locate?shown.slice(shown.indexOf(row)+1).concat(shown.slice(0,shown.indexOf(row))).find(v=>v.ready):undefined;
   const counts=found.filter(r=>r.done).length;
   const changeDoor=(key:string)=>{
     if(locked||!data)return;
     const keep=p&&data.directory.adaptations?.[p.id]?.admitted.includes(key);
+    if(start?.locate&&!keep)return;
     move({scope:key,id:keep?p.id:"",done:keep?adapted(data.directory,p,key):done});
   };
   function afterMatch(yes:boolean,all:boolean){
@@ -132,7 +136,7 @@ export function MatchDialog({open,close,start}:Props){
       {done?"查看未匹配":"查看已匹配"}</Button>:words?<Button size="sm" variant="secondary" onClick={()=>search("")}>清空搜索</Button>:null}</div>;
 
   return <Dialog open={open} onOpenChange={v=>{if(!v&&!busy)close();}}>
-    <DialogContent title="装配规则库" className="arc-workbench-theme fit-dialog mr-dialog am-dialog"
+    <DialogContent title={start?.locate?"装配定位":"装配规则库"} className="arc-workbench-theme fit-dialog mr-dialog am-dialog"
       data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
       onCloseAutoFocus={e=>{
         const origin=trigger.current;
@@ -146,11 +150,13 @@ export function MatchDialog({open,close,start}:Props){
         {error&&<div role="alert" className="am-failed">{error}
           <Button variant="secondary" size="sm" onClick={()=>retry(n=>n+1)}>重新读取</Button></div>}
         {!data?(!error&&<div className="mr-message" role="status"><span className="mr-spin"/>正在读取装配规则…</div>):
+          missing&&start?.locate?<div className="am-empty"><p>此规格与门型的关联已变化，请返回物料总库重新查看。</p>
+            <Button variant="secondary" onClick={close}>返回物料总库</Button></div>:
           missing?<div className="am-empty"><p>该物料未关联 AE 柜型。请先在价格库设置适用柜型。</p>
             <Button variant="secondary" onClick={close}>返回价格库</Button>
             <Button onClick={()=>{browse(true);move(initial(data));}}>查看 AE 物料</Button></div>:
           <>
-            <div className="am-rail">
+            {!start?.locate&&<div className="am-rail">
               <div className="am-filter">
                 <SearchField label="搜索物料" clearLabel="清空搜索" value={query} placeholder="搜索名称、型号或编码"
                   disabled={busy||loading} onValueChange={q=>{search(q);move({...cursor,id:""});}}/>
@@ -165,19 +171,20 @@ export function MatchDialog({open,close,start}:Props){
                     defaultOpen={Math.max(0,sections.findIndex(a=>a.id===activeGroup))}/>}
                 {!sections.length&&noRows}
               </div>
-            </div>
+            </div>}
             <div className="am-main">
               <div className="am-toolbar">
-                <Button size="sm" variant="ghost" className="am-toggle" aria-label={folded?"显示物料":"隐藏物料"}
-                  onClick={()=>fold(!folded)}><PanelLeft/>{folded?"物料":"预览"}</Button>
+                {!start?.locate&&<Button size="sm" variant="ghost" className="am-toggle" aria-label={folded?"显示物料":"隐藏物料"}
+                  onClick={()=>fold(!folded)}><PanelLeft/>{folded?"物料":"预览"}</Button>}
                 <Segments label="预览柜型" variant="workbench" value={scope} onValueChange={changeDoor}
-                  options={doors.map(value=>({value,label:labels[value],disabled:locked}))}/>
+                  options={doors.map(value=>({value,label:labels[value],disabled:locked||!!start?.locate&&
+                    (!p||!data.directory.adaptations?.[p.id]?.admitted.includes(value))}))}/>
                 {dims&&<span className="am-dims">{dims.width} × {dims.height} × {dims.depth} mm</span>}
                 <span className="mr-spacer"/>
                 {loading?<span className="mr-spin" role="status" aria-label="正在同步"/>:
-                  p&&<span className="ae-match-state" data-ok={done||undefined}>{done?"已匹配":"未匹配"}</span>}
+                  p&&<span className="ae-match-state" data-ok={row.done||undefined}>{start?.locate?(row.done?"技术已匹配":"技术未匹配"):done?"已匹配":"未匹配"}</span>}
               </div>
-              {p?<MatchPreview key={p.id} item={p} request={{id:p.id,scope}} data={data}
+              {p?<MatchPreview key={p.id} item={p} request={{id:p.id,scope,locate:start?.locate&&p.id===start.id}} data={data}
                 entries={entry?[entry]:[]} busy={locked} wait={wait} syncMatch={notifyMaterialsChanged}
                 workspace={{afterMatch,auto,advance,title:row.title,hasNext:!!next}}/>:noRows}
             </div>

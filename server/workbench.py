@@ -5013,6 +5013,9 @@ class Handler(BaseHTTPRequestHandler):
             elif self.command == "GET" and action == "mount-directory":
                 db.execute("BEGIN")
                 result = mount_directory.directory(db, COMPANY)
+                if query.get("purpose") == ["materials"]:
+                    import material_assembly
+                    result["materialAssembly"] = material_assembly.view(db, COMPANY, result)
                 result["preferenceKey"] = mount_reviews.digest([COMPANY, self.owner, self.role])[:24]
             elif self.command == "GET" and action == "mount-drawings":
                 db.execute("BEGIN")

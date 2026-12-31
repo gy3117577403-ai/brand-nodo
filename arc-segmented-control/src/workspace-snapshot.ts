@@ -20,7 +20,7 @@ function drop(){
 // snapshots and detach outdated in-flight reads without clearing poster caches.
 function dropScopes(){
   for(const key of ["price:accessory","price:auxiliary","price:assembly:accessory","price:assembly:auxiliary",
-      "engineering-adaptations","mount-directory","material-directory"]){
+      "engineering-adaptations","material-assembly","mount-directory","material-directory"]){
     snapshots.delete(key);
     pending.delete(key);
   }

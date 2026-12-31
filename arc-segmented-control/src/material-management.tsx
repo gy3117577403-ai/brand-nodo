@@ -116,7 +116,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const [simulation, setSimulation] = useState(false);
   const [definition,define]=useState<ModelKind>();
   const [trial,setTrial] = useState(false);
-  const [review,showReview]=useState<{id?:string;scope?:string;pdf?:boolean}>();
+  const [review,showReview]=useState<{id?:string;scope?:string;pdf?:boolean;locate?:boolean}>();
   const [explicit, setBatch] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -271,7 +271,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
     filter, setFilter, active, adding, batchMode, openDirectory,
     clearRemoved:(ids:Set<string>)=>setSelected(old=>old.some(k=>ids.has(k))?old.filter(k=>!ids.has(k)):old),
     edit,
-    review: (id?: string,pdf=false,door?:string)=>showReview({id,pdf,scope:door||(data.materialCatalog?.cabinetIndex[filter]?filter:undefined)}),
+    review: (id?: string,pdf=false,door?:string,locate=false)=>showReview({id,pdf,locate,scope:door||(data.materialCatalog?.cabinetIndex[filter]?filter:undefined)}),
     create: (source?:ModelKind)=>define(source??(kind==="auxiliary"?"auxiliary":"accessory")),
     associate, test: ()=>setTrial(true), standard: ()=>setSimulation(true),
     bom: ()=>setBom(true), rates: ()=>setRates(true),

@@ -10,7 +10,7 @@ type Props = {
   caption:string;sort?:SortState;onSort:(state:SortState)=>void;top:number;pin:string;
   onScroll:(top:number)=>void;onOpen:(id:string,target:HTMLElement)=>void;
 };
-const portions:Record<string,number>={name:29,spec:32,unit:0,price:7,face:7,cabinet:10,config:6,assembly:9};
+const portions:Record<string,number>={name:29,spec:32,unit:0,price:7,face:7,cabinet:10,config:6,assembly:9,method:6};
 const clamp=(id:string,w:number)=>Math.min(520,Math.max(minimum[id],Math.round(w)));
 
 // One tooltip for the whole window, including recycled rows. Measure only
