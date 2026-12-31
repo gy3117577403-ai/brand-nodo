@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react";
-import { BookOpenCheck, Box, Factory, ShoppingBag, CircleAlert, Ellipsis, FileText, Folder, History, MoveRight } from "lucide-react";
+import { BookOpenCheck, Box, Factory, ShoppingBag, Ellipsis, FileText, Folder, History, MoveRight } from "lucide-react";
 import { Badge } from "./arc/badge/badge";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import Tooltip from "./arc/tooltip/tooltip";
@@ -17,32 +17,26 @@ import type {Layer} from "./material-hub";
 import {isAE,sourceLabel} from "./material-hub-data";
 type RowProps={launch?:(layer:Layer)=>void;row:Entry;manager:Manager;manage:boolean;info:MaterialCatalog};
 type Detail={open:(p:PriceRecord,trigger:HTMLElement,edit?:boolean)=>void;preview:(p:PriceRecord)=>void};
-const tones:Record<string,string>={"标配":"green","条件标配":"sky","选配":"violet","仅参考":"gray","待设置":"amber"};
-const listedCode=(p:PriceRecord,group?:Entry["group"])=>group?.paired?"1 套 · 2 根":p.code||p.modelCode;
+const tones:Record<string,string>={"标配":"teal","条件标配":"teal","选配":"violet","仅参考":"gray","待设置":"gray"};
 export function Identity({row,manager:m,manage,open,preview,selected,code}:Omit<RowProps,"info"|"row">&Detail&{
   row:Pick<Entry,"p"|"warnings">&Partial<Pick<Entry,"name"|"review"|"group">>;selected:boolean;code?:boolean;
 }){
-  const {p,warnings,group,name=p.name}=row;
+  const {p,group,name=p.name}=row;
   const target=useRef<HTMLButtonElement>(null);
-  const caption=listedCode(p,group);
+  const caption=code?p.code||p.modelCode:"";
   const title=[name,caption,group?.paired?"":specificationLabel(p)].filter(Boolean).join(" · ");
   return <div className="md-item" data-item={p.id} data-selected={selected||undefined} data-grouped={!!group||undefined}>
     {manage&&<Checkbox aria-label={"选择 "+title} disabled={!!group?.paired}
       title={group?.paired?"请在分件档案中分别维护":undefined} checked={m.selected.includes(p.id)} onCheckedChange={()=>m.toggle(p.id)}/>}
     <Thumbnail key={posterKey(p)} item={name===p.name?p:{...p,name}}
       preview={()=>group?.paired&&target.current?open(p,target.current):preview(p)}/>
-    <button ref={target} type="button" className="md-name" title={title} aria-label={"查看 "+title} onClick={e=>open(p,e.currentTarget)}>
+    <button ref={target} type="button" className="md-name" title={code?title:undefined} data-overflow-tip={code?undefined:name} aria-label={"查看 "+title} onClick={e=>open(p,e.currentTarget)}>
       <strong>{name}</strong>
-      {(group?.paired||code)&&<small>{caption}</small>}
+      {code&&<small>{caption}</small>}
     </button>
-    <span className="mr-source" title={sourceLabel(p)} aria-label={sourceLabel(p)} role="img">
+    {code&&<span className="mr-source" title={sourceLabel(p)} aria-label={sourceLabel(p)} role="img">
       {p.kind==="auxiliary"?<ShoppingBag size={13}/>:<Factory size={13}/>}
-    </span>
-    {!!warnings.length&&<Tooltip content={<span className="pc-tip">{warnings.join(" · ")}</span>}>
-      <button type="button" className="md-alert" aria-label={warnings.join("、")} onClick={e=>open(p,e.currentTarget)}>
-        {row.review?<span className="pc-review">待核</span>:<CircleAlert/>}
-      </button>
-    </Tooltip>}
+    </span>}
   </div>;
 }
 
@@ -116,11 +110,10 @@ export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail)
 export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,trial,manage,launch,preview}:RowProps&Detail&{specPicker?:ReactNode;rate:ReactNode;face:ReactNode;evidence?:ReactNode;trial?:string}){
   const {p,group,name}=row;
   const batch=m.batch&&!group?.paired;
-  const caption=group?.paired?listedCode(p,group):specPicker?sourceLabel(p):row.spec;
+  const caption=specPicker?sourceLabel(p):row.spec;
   return <Card className="price-card" title={name} description={caption}
     media={<div className="price-cover">
       <GridPoster key={posterKey(p)} item={p}/>
-      {row.review&&<span className="pc-review" title={row.review}>{row.review.split(" · ")[0]}</span>}
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}
     </div>}>
     {specificationCategory(p)&&<small className="pc-level">{p.firstCategory}</small>}
@@ -129,7 +122,7 @@ export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,
       <div><small>{costLabel(p.kind)}</small>{rate}</div>
       <div><small>面价</small>{face}</div>
     </div>}
-    <div className="zone-card-row">{evidence}<MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter).filter(value=>value!=="待定价")}/></div>
+    <div className="zone-card-row">{evidence}<MaterialProgress item={p} info={info} status={listProgress(row,info,m.filter).filter(value=>value!=="待定价"&&value!=="待核对")}/></div>
     {!m.filter&&<ScopeTags row={row} manager={m} manage={manage} info={info}/>}{trial&&<small className="ae-trial-scope">{trial}</small>}{!group?.paired&&m.badge(p)}
     <button type="button" className="price-card-target" aria-label={(batch?"选择 ":"查看 ")+name+" "+caption}
       aria-pressed={batch?m.selected.includes(p.id):undefined}

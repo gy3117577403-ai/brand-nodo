@@ -317,7 +317,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
       {model&&!item?<p role="status">该物料当前不可用，请关闭后从目录重新选择。</p>:model && item ? <>
         <div className="pc-record-nav">
           {panel!=="summary"&&!editing&&<Button size="sm" variant="ghost" onClick={()=>setPanel("summary")}>返回详情</Button>}
-          {group?.paired&&<Segments label={group.name+"分件"} value={item.id} onValueChange={showRecord}
+          {group?.paired&&(!mainPanel||!kit)&&<Segments label={group.name+"分件"} value={item.id} onValueChange={showRecord}
             options={group.parts.map((part,i)=>({value:part.id,label:group.labels[i],title:part.code,disabled:blocked}))}/>}
           <ModelNavigation index={index} length={order.length} disabled={blocked}
             step={delta=>showRecord(order[index+delta])}/>
@@ -330,7 +330,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
           detailKey={(mainPanel?selected?.id:item.id)+panel+String(editing)} fixedSize={line?.trialSize}>
           {mainPanel&&family?
             <MaterialSummary key={session} family={family} item={item} line={line} change={selectVariant}
-              kit={kit} choose={!!catalog.canChooseDisplay} allowFaces={!!catalog.canMaintainFaces}
+              kit={kit} showPart={showRecord} choose={!!catalog.canChooseDisplay} allowFaces={!!catalog.canMaintainFaces}
               quick={quick} edit={setQuick} dirty={setDirty} busy={busy} lock={setBusy}/>:
             panel==="assembly"?<>
               {review&&<p className="pc-review-note">{review}</p>}

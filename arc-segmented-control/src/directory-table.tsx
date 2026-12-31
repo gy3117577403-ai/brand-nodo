@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import Table, { sortDataTableRows, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
-import { rowHeight, windowRange } from "./table-window";
+import { rowHeight as defaultRowHeight, windowRange } from "./table-window";
 
 type Props<T>={
   rows:T[];
@@ -14,12 +14,13 @@ type Props<T>={
   locate?:(row:T)=>boolean;
   minWidth?:number;
   buffered?:boolean;
+  rowHeight?:number;
 };
 
 // The Arc table owns header controls, keyboard navigation and sorting animation.
 // Slice only after the complete directory has been sorted with the same comparator.
 export default function DirectoryTable<T extends {id:string}>({
-  rows,columns,caption,defaultSort,onSortChange,top,pin,onRestore,locate,minWidth=621,buffered=false
+  rows,columns,caption,defaultSort,onSortChange,top,pin,onRestore,locate,minWidth=621,buffered=false,rowHeight=defaultRowHeight
 }:Props<T>){
   const host=useRef<HTMLDivElement>(null);
   // Keep mounted cells referentially stable while the window advances. Changing
@@ -43,7 +44,7 @@ export default function DirectoryTable<T extends {id:string}>({
   const pinned=pin?sorted.findIndex(r=>r.id===pin):-1;
   const count=sorted.length;
   const {indices,before,after,shift}=useMemo(
-    ()=>windowRange(count,position.top,position.height,position.fixed,pinned,buffered?9:undefined),[count,position,pinned,buffered]);
+    ()=>windowRange(count,position.top,position.height,position.fixed,pinned,buffered?9:undefined,rowHeight),[count,position,pinned,buffered,rowHeight]);
   const slice=useMemo(()=>indices.map(i=>sorted[i]),[sorted,indices]);
   const starting=useRef(position.top);
   useLayoutEffect(()=>{
@@ -82,7 +83,7 @@ export default function DirectoryTable<T extends {id:string}>({
       wide.removeEventListener("change",read);
       area.removeEventListener("scroll",scroll);
     };
-  },[host,minWidth]);
+  },[host,minWidth,rowHeight,buffered]);
   // A filter or a restored scroll position can reset the DOM offset without a wheel event.
   useLayoutEffect(()=>{
     if(top===0&&position.top>0){

@@ -27,8 +27,8 @@ export type Query = {assembly?:string;hand?:string;automatic?:boolean;origin?:im
   formula:string;face:string;mesh:string;progress:string[]};
 export const emptyQuery:Query = {assembly:"",text:"",category:"",firstCategory:"",config:"",rate:"",formula:"",face:"",mesh:"",progress:[]};
 export const costLabel=(_kind:string)=>"单价";
-export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",price:"单价",face:"面价",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
-export const minimum:Record<string,number> = {name:178,spec:112,price:113,face:113,cabinet:128,config:94,assembly:126};
+export const columnNames:Record<string,string> = {name:"名称 / 型号",spec:"规格 / 材质",unit:"单位",price:"单价（元）",face:"面价（元）",cabinet:"适用柜型",config:"配置属性",assembly:"装配状态"};
+export const minimum:Record<string,number> = {name:172,spec:128,unit:56,price:116,face:116,cabinet:136,config:100,assembly:118};
 export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,number>};
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
 export type Resume = {query:Query;sort?:SortState;scope:string;top:number;last:string;byCode:boolean};
@@ -54,13 +54,14 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
       if(!["已有","未填"].includes(q.face))q.face="";
       if(q.formula==="待匹配")q.formula="未匹配";
       if(!["已匹配","未匹配"].includes(q.formula))q.formula="";
-      q.progress=q.progress.filter(v=>v!=="待定价");
+      if(q.mesh==="待核")q.mesh="";
+      q.progress=q.progress.filter(v=>v!=="待定价"&&v!=="待核对");
       if(resume.query.assembly==="未匹配")resume.query.assembly="待适配";
       if(scope!=="AE-101")resume.query.hand="";
       resume.top=Number(view.top)||0;
       resume.last=view.last;
       resume.byCode=privatePrices||!!view.byCode;
-      if (!(scope&&view.sort?.key==="cabinet") && columnNames[view.sort?.key] && !layout.hidden.includes(view.sort.key)) resume.sort=view.sort;
+      if (view.sort?.key!=="unit" && !(scope&&view.sort?.key==="cabinet") && columnNames[view.sort?.key] && !layout.hidden.includes(view.sort.key)) resume.sort=view.sort;
       if (privatePrices) {
         resume.query.rate="";
         resume.query.face="";
@@ -249,6 +250,22 @@ export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:st
     });
 }
 
+// Keep kit quantities out of specifications. Never promote a single part's
+// dimensions or material to a property of the whole pair.
+export function partFacts(part:PriceRecord){
+  const raw=specificationLabel(part).trim();
+  const neutral=/^(通用|标准规格|未注明|图纸未注明|—|上锁杆|下锁杆|铰链侧立柱|锁侧立柱)$/;
+  const clean=(v:string)=>neutral.test(v)?"":v.replace(/(钢)配置$/,"$1");
+  const spec=raw===part.name||raw===part.kitPartName||raw===part.code?"":clean(raw);
+  const steel=/^(不锈钢|普钢|碳钢)配置$/.exec(raw)?.[1];
+  const metal=clean(steel||part.costRule?.material||part.material?.trim()||"");
+  return [spec,metal].filter((v,i)=>v&&(i===0||!spec.split(" · ").includes(v))).join(" · ")||"—";
+}
+function kitSpecification(parts:PriceRecord[]){
+  const labels=parts.map(partFacts);
+  return labels.every(v=>v===labels[0])?labels[0]:labels.join(" / ");
+}
+
 export function kitEntry(group:PriceGroup&{paired:true},info:MaterialCatalog,scope:string,library?:CostLibrary){
   const row=describe(group.head,info,scope,library,group);
   const partFilters=group.parts.map((part,index)=>{
@@ -292,7 +309,7 @@ export function describe(p:PriceRecord,info:MaterialCatalog,scope:string,library
   if(!review&&!p.meshUrl&&p.modelStatus==="no_mesh")warnings.push("暂无三维，请核对模型资料");
   const name=groupName(p,group);
   const paired=!!group?.paired;
-  const spec=paired?group.labels.join("、")+"各 1 根":specificationLabel(p).replace(/(钢)配置$/,"$1");
+  const spec=paired?kitSpecification(group.parts):specificationLabel(p).replace(/(钢)配置$/,"$1");
   const cabinet=names.join("、")||"未关联";
   const firstCategory=firstCategoryOf(p);
   const formula=!paired&&!p.priceHidden&&p.kind==="accessory"&&!!p.costRule;

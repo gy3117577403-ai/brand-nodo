@@ -58,8 +58,17 @@ async function commit({p,field,face,label}:PriceCell,value:string):Promise<Recei
   return {text,undo:()=>materialRequest("rates",{rows:[{id:p.id,revision:p.revision+1,undo:p.revision+1}]})};
 }
 
+const decimal=new Intl.NumberFormat("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:4});
+export function TableAmount({value,field}:{value:PriceCell["value"];field:Field}){
+  if(value==null)return <span className="mr-value mr-amount" data-empty>{field==="sale"?"无":"—"}</span>;
+  const text=decimal.format(Number(value));
+  const places=text.split(".")[1]?.length??0;
+  // Reserve the unused decimal positions without displaying false precision.
+  return <span className="mr-value mr-amount" style={{paddingInlineEnd:(4-places)+"ch"}}>{text}</span>;
+}
+
 type Props={
-  cell:PriceCell; editing:boolean; busy:boolean; compact?:boolean;
+  cell:PriceCell; editing:boolean; busy:boolean; compact?:boolean; table?:boolean;
   start:()=>void; close:(advance?:number)=>void; lock:(v:boolean)=>void; dirty?:(v:boolean)=>void;
   report:(receipt:Receipt)=>void; inspect?:(origin:HTMLButtonElement)=>void;
 };
@@ -72,11 +81,11 @@ export function Rate(props:Props){
   const write=canWrite(cell);
   const caption=label+" "+(field==="cost"?"单价":"面价");
   const text=value==null?(field==="cost"?"—":"无"):amount(value);
-  const display=<span className="mr-value" data-empty={value==null||undefined}>
+  const display=props.table?<TableAmount value={value} field={field}/>:<span className="mr-value" data-empty={value==null||undefined}>
     {text}{!compact&&value!=null&&<small> / {p.unit}</small>}</span>;
   if(!write&&!inspect)return <span title={issue}>{display}</span>;
   return <button type="button" className="mr-price" disabled={busy}
-    title={issue||((write?"编辑":"查看")+caption)} aria-label={caption+" "+text+" 元/"+p.unit}
+    title={issue||((write?"编辑":"查看")+caption+(props.table?" · "+text+" / "+p.unit:""))} aria-label={caption+" "+text+" 元/"+p.unit}
     onClick={e=>{e.stopPropagation();if(write)start();else inspect?.(e.currentTarget);}}>
     {write&&<Pencil size={12}/>}{display}
   </button>;

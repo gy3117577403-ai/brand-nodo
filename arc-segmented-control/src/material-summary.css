@@ -88,8 +88,21 @@
 .ms-variant span{overflow-wrap:anywhere;padding:0 5px}
 .ms-variant span+span{font:500 13px/1.45 var(--ms-font)}
 .ms-row[data-current=true] .ms-variant{color:#005d66}
-.ms-kit{display:flex;gap:14px;margin:0 0 9px;font-size:12px}
-.ms-kit b{font:600 14px var(--ms-number)}
+.ms-kit{margin-bottom:12px;overflow:auto;font-size:12px;scrollbar-width:thin}
+.ms-kit-grid{display:grid;grid-template-columns:minmax(80px,1fr) minmax(78px,1.18fr) repeat(2,minmax(82px,1fr));
+  align-items:center;min-width:330px;min-height:46px;border-bottom:1px solid #e5eff1;padding-inline:5px}
+.ms-kit-grid.ms-head{min-height:30px}
+.ms-kit-grid[data-current=true]{background:#edf8f9;box-shadow:inset 3px 0 var(--ms-teal);border-radius:7px}
+.ms-kit-grid>button:first-child{display:grid;grid-template-columns:1fr 1.18fr;grid-column:span 2;align-items:center;
+  text-align:left;background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:6px 0}
+.ms-kit-grid>button:first-child:is(:hover,[aria-pressed=true]){color:var(--ms-teal)}
+.ms-kit-grid>button:first-child>*{padding-inline:5px;overflow-wrap:anywhere}
+.ms-kit-grid>button:first-child span{grid-area:1/2/3/3}
+.ms-kit-grid small{font-size:11px;color:var(--ms-label)}
+.ms-kit-grid>:is(span,b):not(:first-child){font-variant-numeric:tabular-nums;padding-right:5px;overflow-wrap:anywhere}
+.ms-kit-grid:not(.ms-head)>:is(span,b):not(:first-child){text-align:right;font:500 13px var(--ms-number)}
+.ms-kit-grid.ms-kit-total{min-height:35px;color:var(--ms-teal);border:0}
+.ms-kit-total>span{grid-column:span 2;padding-left:5px;font-weight:600}
 .ms-spec>div{display:flex;gap:14px}
 .ms-spec dd{margin:0}
 .ms-empty{padding:18px;text-align:center}

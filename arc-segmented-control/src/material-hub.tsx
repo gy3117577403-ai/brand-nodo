@@ -1,5 +1,5 @@
 import {useState,useRef} from "react";
-import {ArrowDown,ArrowUp,Boxes,Box,ChevronDown,ChevronRight,ChevronsUpDown,
+import {ArrowDown,ArrowUp,Boxes,Box,ChevronRight,
   FolderOpen,GripVertical,Plus,SlidersHorizontal,Workflow,RotateCcw} from "lucide-react";
 import Button from "./arc/button/button";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
@@ -29,71 +29,67 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
     m.batchMode(false);m.setFilter(key);
     update({hand,assembly:"",automatic:false,affiliation:"",category:"",config:"",eligibility:""});
   };
-  const link=(v:string)=>update({affiliation:q.affiliation===v?"":v});
-  const switches=(options:string[],value:string,select:(v:string)=>void)=>
-    <div className="mh-switch">{options.map((name,i)=><button type="button" key={name} aria-pressed={i?value===name:!value}
-      onClick={()=>select(i?name:"")}>{name}</button>)}</div>;
   const hits=progress.reduce((n,v)=>n+v.confirmed,0);
   const total=progress.reduce((n,v)=>n+v.total,0);
   const pct=total?Math.round(hits/total*100):0;
   const door=(title:string,key:string,hand="")=><button key={key+hand} type="button"
     aria-pressed={key===scope&&(q.hand||"")===hand} onClick={()=>pick(key,hand)}>{title}</button>;
   const title=family?cabinetName(family):scope?targetName(info,scope):"物料总库";
-  return <div className="mh-header">
-    <div className="mh-line">
-      <button type="button" className="mh-root" aria-pressed={!scope} onClick={()=>pick("")}><Boxes size={16}/>总库</button>
-      <Menu title="选择柜型" active={!!scope} trigger={<><Box size={15}/>{scope?title:"选择柜型"}<ChevronsUpDown size={13}/></>}>
-        <SearchField label="查找产品系列" placeholder="系列 / 柜型" value={term} onValueChange={search} clearLabel="清空"/>
-        <div className="pc-options">
-          <Command onClick={()=>{search("");pick("");}} active={!scope}>物料总库</Command>
-          {info.families.filter(f=>!term||normalize([f.code,f.name,f.displayCode,...f.aliases,...f.models.flatMap(c=>[c.code,c.name])].join(" ")).includes(normalize(term))).map(f=>
-            <Command key={f.code} active={parent===f.code} onClick={()=>{pick(f.code);search("");}}>
-              {cabinetName(f)}<small className="mh-caption">{f.code==="AE"?"三维已接入":"待开发"}</small>
-            </Command>)}
-        </div>
-      </Menu>
-      {family&&<div className="mh-switch mh-models">
-        {door("全系列",family.code)}
-        {family.models.flatMap(c=>c.code==="AE-101"?[door("左单门",c.code,"AE-101:left"),door("右单门",c.code,"AE-101:right")]:
-          [door(c.code==="AE-202"?"双开门":cabinetName(c),c.code)])}
-      </div>}
-      {!scope&&switches(["全部","未关联","已关联","通用物料"],q.affiliation||"",link)}
-      {family&&!ae&&<span className="mh-hint">三维装配待开发</span>}
-      {ae&&manage&&<>
-        <button className="mh-progress" type="button" disabled={!ready} onClick={()=>launch({mode:"coverage",items:[]})}
-          title="按门型统计已确认的装配关系，排除随件、仅参考和不适用项">
-          匹配进度<meter min={0} max={100} value={pct}/><b>{ready&&total?pct+"%":"—"}</b></button>
-      </>}
-      {manage&&!m.batch&&<div className="mh-add">
-        {m.active&&<Button type="button" size="sm" onClick={()=>launch({mode:"assign",items:[]})}><Plus size={14}/>从总库添加</Button>}
-        <Menu title="添加物料" align="end" trigger={<><Plus size={14}/>添加物料<ChevronDown size={13}/></>}>
-          {m.active&&<Command onClick={()=>launch({mode:"assign",items:[]})}><Boxes size={15}/>从总库添加</Command>}
-          <Command onClick={()=>m.create("accessory")}><Box size={15}/>新建自制件</Command>
-          <Command onClick={()=>m.create("auxiliary")}><Box size={15}/>新建采购件</Command>
-          <Command onClick={()=>launch({mode:"import",items:[]})}><Workflow size={15}/>按编码批量关联</Command>
-        </Menu>
-      </div>}
-    </div>
-    <div className="mh-line mh-modes">
-      <div className="mh-switch mh-source">{(Object.keys(sourceLabels) as Source[]).map(k=>
-        <button key={k} type="button" aria-pressed={(q.origin||"all")===k} onClick={()=>{
-          update({origin:k,category:"",firstCategory:"",formula:""});
-          const u=new URL(location.href);
-          if(u.searchParams.get("view")==="prices"&&!u.searchParams.has("priceItem")){
-            u.searchParams.set("library",k==="all"?"materials":k);
-            history.replaceState(history.state,"",u);
-          }
-        }}>{sourceLabels[k]}</button>)}</div>
-      {ae&&manage&&<>
-        {switches(["全部状态","已匹配",...(!q.hand&&scope!=="AE-202"?["部分匹配"]:[]),"待适配","已失效","随件装配"],q.assembly||"",assembly=>update({assembly,automatic:false}))}
-        <button className="mh-auto" type="button" role="switch" aria-checked={!!q.automatic} title="仅显示所选范围已全部匹配的直接装配件，销售选型还会复核实际尺寸、材质与冲突"
-          onClick={()=>update({automatic:!q.automatic,assembly:""})}><i/>仅看可自动装配</button>
-      </>}
-    </div>
-  </div>;
+  return <>
+    <button type="button" className="mh-root" aria-pressed={!scope} onClick={()=>pick("")}><Boxes size={16}/>总库</button>
+    <Menu title="选择柜型" active={!!scope} trigger={<><Box size={15}/>{scope?title:"选择柜型"}</>}>
+      <SearchField label="查找产品系列" placeholder="系列 / 柜型" value={term} onValueChange={search} clearLabel="清空"/>
+      <div className="pc-options">
+        <Command onClick={()=>{search("");pick("");}} active={!scope}>物料总库</Command>
+        {info.families.filter(f=>!term||normalize([f.code,f.name,f.displayCode,...f.aliases,...f.models.flatMap(c=>[c.code,c.name])].join(" ")).includes(normalize(term))).map(f=>
+          <Command key={f.code} active={parent===f.code} onClick={()=>{pick(f.code);search("");}}>
+            {cabinetName(f)}<small className="mh-caption">{f.code==="AE"?"三维已接入":"待开发"}</small>
+          </Command>)}
+      </div>
+    </Menu>
+    {family&&<div className="mh-switch mh-models">
+      {door("全系列",family.code)}
+      {family.models.flatMap(c=>c.code==="AE-101"?[door("左单门",c.code,"AE-101:left"),door("右单门",c.code,"AE-101:right")]:
+        [door(c.code==="AE-202"?"双开门":cabinetName(c),c.code)])}
+    </div>}
+    {!scope&&<Menu title="柜型关联" active={!!q.affiliation} trigger={q.affiliation||"柜型关联"}>
+      {["","未关联","已关联","通用物料"].map(key=><Command key={key} active={(q.affiliation||"")===key}
+        onClick={()=>update({affiliation:key})}>{key||"全部"}</Command>)}
+    </Menu>}
+    {family&&!ae&&<span className="mh-hint">三维装配待开发</span>}
+    {ae&&manage&&<button className="mh-progress" type="button" disabled={!ready} onClick={()=>launch({mode:"coverage",items:[]})}
+        title="按门型统计已确认的装配关系，排除随件、仅参考和不适用项">
+        匹配进度<meter min={0} max={100} value={pct}/><b>{ready&&total?pct+"%":"—"}</b></button>}
+    <div className="mh-switch mh-source">{(Object.keys(sourceLabels) as Source[]).map(k=>
+      <button key={k} type="button" aria-pressed={(q.origin||"all")===k} onClick={()=>{
+        update({origin:k,category:"",firstCategory:"",formula:""});
+        const u=new URL(location.href);
+        if(u.searchParams.get("view")==="prices"&&!u.searchParams.has("priceItem")){
+          u.searchParams.set("library",k==="all"?"materials":k);
+          history.replaceState(history.state,"",u);
+        }
+      }}>{sourceLabels[k]}</button>)}</div>
+    {ae&&manage&&<Menu title="筛选装配状态" active={!!q.assembly||!!q.automatic}
+      trigger={q.automatic?"可自动装配":q.assembly||"装配筛选"}>
+      {["","已匹配",...(!q.hand&&scope!=="AE-202"?["部分匹配"]:[]),"待适配","已失效","随件装配"].map(key=>
+        <Command key={key} active={!q.automatic&&(q.assembly||"")===key}
+          onClick={()=>update({assembly:key,automatic:false})}>{key||"全部状态"}</Command>)}
+      <Command active={q.automatic} onClick={()=>update({automatic:!q.automatic,assembly:""})}>仅看可自动装配</Command>
+    </Menu>}
+  </>;
 }
 
-
+export function AddMaterials({manager:m,manage,launch}:Pick<Base,"manager"|"manage">&{launch:Launch}){
+  if(!manage||m.batch)return null;
+  return <div className="mh-add">
+    <Menu title="添加物料" align="end" trigger={<><Plus size={14}/>添加物料</>}>
+      {m.active&&<Command onClick={()=>launch({mode:"assign",items:[]})}><Boxes size={15}/>从总库添加</Command>}
+      <Command onClick={()=>m.create("accessory")}><Box size={15}/>新建自制件</Command>
+      <Command onClick={()=>m.create("auxiliary")}><Box size={15}/>新建采购件</Command>
+      <Command onClick={()=>launch({mode:"import",items:[]})}><Workflow size={15}/>按编码批量关联</Command>
+    </Menu>
+  </div>;
+}
 
 export function StructureTree({manager:m,info,query,update,manage,launch,items,keyOf}:Base&{
   launch:Launch;items:PriceRecord[];keyOf:(p:PriceRecord)=>string;

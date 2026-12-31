@@ -117,7 +117,7 @@ export type PriceChange = {
   basis: PriceBasis;
   note: string;
   details: Partial<Pick<PriceRecord,
-    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "density" | "supplyCondition">>;
+    "specification" | "name" | "code" | "category" | "unit" | "effectiveFrom" | "density" | "supplyCondition" | "salesPrice">>;
 };
 
 export type QuoteUse = {
@@ -206,7 +206,7 @@ export function materialRequest<T>(action: string, body?: object, signal?: Abort
 
 const recordUrl = (id: string) => base + "/" + encodeURIComponent(id);
 
-export function savePrice(kind: PriceKind, change: PriceChange | Pick<PriceChange, "price" | "details"> |
+export function savePrice(kind: PriceKind, change: PriceChange | (Pick<PriceChange, "details"> & {price?:string}) |
   { freight: FreightEdit }, record?: PriceRecord) {
   return record
     ? write<PriceRecord>(recordUrl(record.id), "PUT", { ...change, revision: record.revision })

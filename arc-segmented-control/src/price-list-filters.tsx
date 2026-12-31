@@ -17,6 +17,7 @@ export type Manager=ReturnType<typeof useMaterials>;
 import {isAE} from "./material-hub-data";
 import type {Layer} from "./material-hub";
 type Props={
+  columnCount:number;
   rememberMode:(mode:string)=>void;
   launch:(layer:Layer)=>void; compact:boolean;condense:(on:boolean)=>void;
   specificationKey:(p:PriceRecord)=>string;
@@ -44,11 +45,6 @@ export function CatalogTools({query,update,list,showList,compact,condense,rememb
   </div>;
 }
 
-function Single({title,value,values,change}:{title:string;value:string;values:string[];change:(v:string)=>void}){
-  return <Menu title={title} active={!!value} trigger={<span>{value||title}</span>}>
-    {["",...values].map(v=><Command key={v} active={v===value} onClick={()=>change(v)}>{v==="选配"?"选配（含默认）":v||"全部"}</Command>)}
-  </Menu>;
-}
 function PriceFilters({query:q,update,kind}:Props){
   const self=kind==="accessory";
   const count=[q.rate,q.formula,q.face].filter(Boolean).length;
@@ -66,8 +62,8 @@ function PriceFilters({query:q,update,kind}:Props){
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:Props) {
-  const n=q.progress.length+Number(!!q.mesh)+Number(!!q.firstCategory);
+function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories}:Props) {
+  const n=q.progress.length+Number(!!q.mesh)+Number(!!q.firstCategory)+Number(!!q.config);
   function check(v:string,on:boolean){
     const keep=q.progress.filter(k=>k!==v&&k!=="已完成"&&v!=="已完成");
     update({progress:on?[...keep,v]:keep});
@@ -76,6 +72,12 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
     <strong>目录排序</strong>
     <Segments label="目录排序" value={order} onValueChange={v=>orderBy(v==="code")}
       options={[...hidden?[]:[{value:"priced",label:"有单价优先"}],{value:"code",label:"按型号排序"}]}/>
+    <label className="pc-class-filter">配置属性
+      <select value={q.config} onChange={e=>update({config:e.target.value})}>
+        {["","标配","条件标配","选配","仅参考","待设置"].map(v=>
+          <option key={v} value={v}>{v==="选配"?"选配（含默认）":v||"全部"}</option>)}
+      </select>
+    </label>
     <label className="pc-class-filter">原档分类
       <select value={q.firstCategory} onChange={e=>update({firstCategory:e.target.value})}>
         <option value="">全部分类</option>
@@ -84,12 +86,12 @@ function MoreFilters({query:q,hidden,update,order,orderBy,firstCategories,kind}:
     </label>
     <strong>模型状态</strong>
     <Segments label="模型状态" value={q.mesh} onValueChange={mesh=>update({mesh})}
-      options={["","有三维","暂无三维",...(kind==="accessory"?["待核"]:[])].map(value=>({value,label:value||"全部"}))}/>
+      options={["","有三维","暂无三维"].map(value=>({value,label:value||"全部"}))}/>
     <strong>完善状态</strong>
-    {progressOptions.filter(v=>v!=="待定价"&&(!hidden||v!=="已完成")).map(v=>
+    {progressOptions.filter(v=>v!=="待定价"&&v!=="待核对"&&(!hidden||v!=="已完成")).map(v=>
       <Checkbox key={v} label={v} checked={q.progress.includes(v)} onCheckedChange={on=>check(v,!!on)}/>
     )}
-    <footer><Button size="sm" variant="ghost" onClick={()=>update({progress:[],mesh:"",firstCategory:""})}>清空</Button>
+    <footer><Button size="sm" variant="ghost" onClick={()=>update({progress:[],mesh:"",firstCategory:"",config:""})}>清空</Button>
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
@@ -106,9 +108,10 @@ function Columns({layout,arrange,hidden,manage,kind}:Props){
       <Popover.Close asChild><Button size="sm">完成</Button></Popover.Close></footer>
   </Menu>;
 }
-function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
+function Operations({manager:m,canMaintain,manage,rows,kind,query:q}:Props){
   const [audit, showAudit] = useState(false);
-  return <><Menu title="更多操作" trigger="更多操作" align="end">
+  return <><Menu title="更多操作" trigger="更多" align="end">
+    {manage&&(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(undefined,false,q.hand)}><FileStack/>装配规则库</Command>}
     {canMaintain&&<Command disabled={!rows.some(p=>p.editable&&p.selectable!==false)} onClick={m.rates}><Tag/>批量录价</Command>}
     {manage&&<Command onClick={()=>m.batchMode(!m.batch)}><ListChecks/>{m.batch?"退出批量":"批量管理"}</Command>}
     <Command onClick={m.standard}><Boxes/>标配预览</Command>
@@ -124,18 +127,19 @@ function Operations({manager:m,canMaintain,manage,rows,kind}:Props){
     {manage&&audit&&<ModelAudit close={()=>showAudit(false)}/>}
   </>;
 }
-export function Filters(props:Props){
+export function Filters(props:Props&{children:ReactNode;add?:ReactNode}){
   const {manager:m,manage,hidden,query:q,update,arrange,layout,rows,list,reset}=props;
-  const chips=(["rate","formula","face","firstCategory","mesh"] as const).filter(k=>q[k]&&(!hidden||k==="firstCategory"||k==="mesh"));
-  const captions={rate:costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:"原档分类",mesh:"模型状态"};
-  const filtered=q.affiliation||q.automatic||q.category||q.text||chips.length||q.config||q.progress.length||q.assembly;
+  const chips=(["config","firstCategory","mesh","rate","formula","face"] as const)
+    .filter(k=>q[k]&&(!hidden||k==="config"||k==="firstCategory"||k==="mesh"));
+  const captions={config:"配置属性",rate:costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:"原档分类",mesh:"模型状态"};
+  const filtered=props.columnCount||q.affiliation||q.automatic||q.category||q.text||chips.length||q.config||q.progress.length||q.assembly;
   const category=q.category===":reference"?"参考模型":q.category===":pending"?"附件分类":q.category;
   const label=layout.collapsed?"展开分类":"收起分类";
   return <>
-    <div className="md-bar pc-actions">
+    <div className="mh-header mh-line pc-actions" role="group" aria-label="物料筛选和管理">
       <Button type="button" size="sm" variant="ghost" className="md-icon" aria-label={label} title={label}
         aria-expanded={!layout.collapsed} onClick={()=>arrange({collapsed:!layout.collapsed})}><PanelLeft size={16}/></Button>
-      <Single title="配置属性" value={q.config} values={["标配","条件标配","选配","仅参考","待设置"]} change={config=>update({config})}/>
+      {props.children}
       {!hidden&&<PriceFilters {...props}/>}
       <MoreFilters {...props}/>
       <small role="status">{m.adding?"可添加 ":""}{rows.length} 项</small>
@@ -143,9 +147,9 @@ export function Filters(props:Props){
       <span className="pc-gap"/>
       {manage&&m.batch&&m.selected.length>0&&<Button size="sm" variant="secondary"
         onClick={()=>props.launch({mode:"classify",items:rows.filter(r=>m.selected.includes(r.id))})}>结构分类</Button>}
-      {manage&&(!m.active||isAE(m.filter))&&<Button size="sm" variant="secondary" onClick={()=>m.review(undefined,false,q.hand)}><FileStack size={15}/>装配规则库</Button>}
       <Operations {...props}/>
       {list&&<Columns {...props}/>}
+      {props.add}
     </div>
     {(chips.length>0||q.progress.length>0||(layout.collapsed&&category))&&<div className="pc-chips">
       {layout.collapsed&&category&&<button type="button" onClick={()=>update({category:""})}>{category} ×</button>}
