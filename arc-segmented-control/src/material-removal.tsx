@@ -8,13 +8,16 @@ import { notifyMaterialsChanged, notifyScopeChanged, type ScopeChange } from "./
 import { cabinetGroup, distinctGroups, inZone, removalTarget } from "./material-zone";
 import { errorText } from "./standard-config";
 import type { Directory } from "./mount-directory-data";
+import { outfitCodes } from "./outfit-layout";
+import { interrupted } from "./material-network";
+import { invalidateMaterialScopes } from "./workspace-snapshot";
 import "./material-removal.css";
 
 type Request = {action:"scope"; mode:"remove"; targets:string[]; ids:string[]} | {action:"restore"; batch:number};
 type Plan = {changes:ScopeChange[]; skipped:number; check:string; impact?:string};
 type Prompt = {
   scope:string; target:string; label:string; multiple:boolean; input:Request;
-  plan?:Plan; error?:string;
+  plan?:Plan; error?:string; retry?:()=>void;
 };
 type Receipt = {message:string; error?:boolean; batch?:number; ids?:string[]};
 type Props = {
@@ -24,13 +27,27 @@ type Props = {
 export type RemovalHandle = {open:(rows:PriceRecord[],scope:string)=>void};
 
 async function prepare(input:Request, ids:string[], signal?:AbortSignal) {
-  const plan = await materialRequest<Plan>("preview",input,signal);
+  const plan = await materialRequest<Plan>("preview",input,signal,{assignment:true});
   const requested = new Set(ids);
   if (!plan.check || !ids.length || plan.changes.length!==ids.length ||
       !plan.changes.every(c=>requested.delete(c.id) && c.after.version===c.before.version+1)) {
     throw new PriceRequestError("部分物料的柜型关联已变化，请重新选择。",409);
   }
   return plan;
+}
+
+// A detached row is already excluded by its new targets. Other doors and
+// welded assemblies still need their own server-authorised match information.
+function needsMatchSync(plan:Plan, items:PriceRecord[], directory?:Directory) {
+  if (!directory || plan.impact) return true;
+  const changed = new Set(plan.changes.map(change=>change.id));
+  if (plan.changes.some(c=>c.after.targets.some(key=>key==="AE" || key==="AE-101" || key==="AE-202"))) return true;
+  return items.some(p=>{
+    if (!changed.has(p.id)) return false;
+    const record=directory.adaptations?.[p.id];
+    return !!(record?.linked || record?.control || record?.support || record?.structural ||
+      p.code===outfitCodes.base || p.code===outfitCodes.weld);
+  });
 }
 
 // Read only mounted rows. Keep the current scroll container, column sizes,
@@ -154,27 +171,35 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
       const row=Array.from(region.current?.querySelectorAll<HTMLElement>("[data-item]")??[])
         .find(el=>el.dataset.item===ids[0])?.closest("tr,.price-card");
       origin.current=row?.querySelector<HTMLElement>(".pc-more button,.price-card-target")??null;
-      show(prompt);
       setOpen(true);
-      prepare(input,expectedIds,controller.signal).then(plan=>{
-        if (controller.signal.aborted) return;
-        const expected=new Map(members.map(item=>[item.id,item.managementVersion??0]));
-        if (plan.changes.some(c=>expected.get(c.id)!==c.before.version))
-          throw new PriceRequestError("物料关联已更新，请按最新范围重新选择。",409);
-        // Some welded components are not separately selectable in the price
-        // library. Only surface a follow-on effect for a live match in this scope.
-        const follower=members.find(item=>{
-          const record=directory?.adaptations?.[item.id];
-          return record?.linked && record.managementVersion===(item.managementVersion??0) &&
-            record.scopes.some(door=>key===door.split(":")[0]||info.cabinetIndex[door.split(":")[0]]?.parent===key);
-        });
-        if (follower && !plan.impact) plan.impact="「"+follower.name+"」随主件装配，移出将影响新选型。";
-        show({...prompt,plan});
-      }).catch(error=>{
-        if (controller.signal.aborted) return;
-        show({...prompt,error:errorText(error)});
-        if (error instanceof PriceRequestError && error.status===409) notifyMaterialsChanged();
-      });
+      let checking=false;
+      function check() {
+        if (checking || controller.signal.aborted) return;
+        checking=true;
+        show(prompt);
+        prepare(input,expectedIds,controller.signal).then(plan=>{
+          if (controller.signal.aborted) return;
+          const expected=new Map(members.map(item=>[item.id,item.managementVersion??0]));
+          if (plan.changes.some(c=>expected.get(c.id)!==c.before.version))
+            throw new PriceRequestError("物料关联已更新，请按最新范围重新选择。",409);
+          // Some welded components are not separately selectable in the price
+          // library. Only surface a follow-on effect for a live match in this scope.
+          const follower=members.find(item=>{
+            const record=directory?.adaptations?.[item.id];
+            return record?.linked && record.managementVersion===(item.managementVersion??0) &&
+              record.scopes.some(door=>key===door.split(":")[0]||info.cabinetIndex[door.split(":")[0]]?.parent===key);
+          });
+          if (follower && !plan.impact) plan.impact="「"+follower.name+"」随主件装配，移出将影响新选型。";
+          show({...prompt,plan});
+        }).catch(error=>{
+          if (controller.signal.aborted) return;
+          const retryable=interrupted(error);
+          show({...prompt,error:retryable?"移出前核对未完成，请检查网络。":errorText(error),
+            retry:retryable?check:undefined});
+          if (error instanceof PriceRequestError && error.status===409) notifyMaterialsChanged();
+        }).finally(()=>{checking=false;});
+      }
+      check();
     },
   }));
 
@@ -188,10 +213,13 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
     try {
       const plan=prompt?.plan??await prepare(input,ids);
       applying=true;
-      const result=await materialRequest<{id:number;count:number}>("apply",{...input,check:plan.check});
+      const result=await materialRequest<{id:number;count:number}>("apply",{...input,check:plan.check},undefined,{assignment:true});
       if (result.count!==ids.length || !Number.isSafeInteger(result.id)) {
         throw new Error("柜型关联保存结果需要同步。");
       }
+      applying=false;
+      tell(prompt ? {message:"已将"+(prompt.multiple?prompt.label:"「"+prompt.label+"」")+"移出 "+prompt.target,
+        batch:result.id,ids} : {message:"已恢复原柜型关联"});
       const affected=new Set(input.action==="scope"?[...ids,...input.ids]:ids);
       const key=view.current;
       // Never hold a committed write on a suspended tab or a cancelled animation.
@@ -212,18 +240,18 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
       }
       startTransition(()=>{
         if (!region.current || !region.current.isConnected) { notifyMaterialsChanged(); return; }
-        notifyScopeChanged(plan.changes);
+        notifyScopeChanged(plan.changes,!prompt || needsMatchSync(plan,items,directory));
         if (prompt && prompt.scope===view.current) onRemoved(affected);
       });
-      tell(prompt ? {message:"已将"+(prompt.multiple?prompt.label:"「"+prompt.label+"」")+"移出 "+prompt.target,
-        batch:result.id,ids} : {message:"已恢复原柜型关联"});
     } catch(error) {
       // A lost response can hide a successful write. Reconcile through the
       // authorized read path; never blindly send the same apply a second time.
-      const uncertain=applying && (!(error instanceof PriceRequestError) || error.status>=500);
+      const uncertain=applying && interrupted(error);
+      if (uncertain) invalidateMaterialScopes();
       if (uncertain || (error instanceof PriceRequestError && error.status===409)) notifyMaterialsChanged();
       const message=errorText(error).replace("预览后资料有更新，请重新预览再确认。","资料已更新，本次未修改，请重新选择。");
-      tell({message:uncertain?"保存结果待核实，正在同步柜型关联。":message,error:true});
+      if (notice && !applying && interrupted(error)) tell(notice);
+      tell({message:uncertain?"未收到保存回执，正在核对列表，请勿重复提交。":message,error:true});
     } finally {
       writing.current=false;
       setSaving(false);
@@ -246,6 +274,7 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
         {dialog.error&&<p role="alert">{dialog.error}</p>}
         <footer>
           <Button ref={cancel} variant="secondary" size="sm" type="button" onClick={close}>取消</Button>
+          {dialog.retry&&<Button type="button" size="sm" onClick={dialog.retry}>重新核对</Button>}
           {!dialog.error&&<Button size="sm" type="button" disabled={!dialog.plan||saving} loading={!dialog.plan}
             onClick={()=>{if(dialog.plan) void commit(dialog.input,dialog.plan.changes.map(c=>c.id),dialog);}}>确认移出</Button>}
         </footer>

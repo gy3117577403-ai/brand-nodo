@@ -377,6 +377,8 @@ function MaterialLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement 
   const loaded = {
     ...made, items, busy:purchased.busy || made.busy,
     error:purchased.error || made.error,
+    syncIssue:purchased.syncIssue || made.syncIssue,
+    retrySync:()=>{made.retrySync();purchased.retrySync();},
     canManage:purchased.canManage && made.canManage,
     canMaintain:purchased.canMaintain || made.canMaintain,
     canReadHistory:purchased.canReadHistory && made.canReadHistory,
@@ -385,7 +387,10 @@ function MaterialLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement 
     store:(row:PriceRecord)=>(row.kind==="accessory"?made:purchased).store(row),
     remove:(id:string)=>{made.remove(id);purchased.remove(id);},
     refresh:()=>{made.refresh();purchased.refresh();},
-    reload:()=>{made.reload();purchased.reload();},
+    reload:()=>{
+      if(made.error||!made.materialCatalog)made.reload();
+      if(purchased.error||!purchased.materialCatalog)purchased.reload();
+    },
   };
   return <LibraryContent kind="accessory" loaded={loaded} toolbarHost={toolbarHost} target={target}/>;
 }

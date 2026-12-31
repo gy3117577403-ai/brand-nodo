@@ -1,6 +1,6 @@
 import { WorkbenchTable } from "./workbench-table";
 import { startTransition, useEffect, useRef, useState, type MouseEvent } from "react";
-import { ScopeChanged, type ScopeChange } from "./material-events";
+import { isScopeChange, type ScopeChange } from "./material-events";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
@@ -8,6 +8,7 @@ import { priceGroups } from "./price-material-groups";
 import { aeKitPartName, kitWords } from "./ae-kits";
 import { Identity } from "./price-list-cells";
 import { GridPoster, Preview, posterKey } from "./mount-directory-parts";
+import { interrupted } from "./material-network";
 import { recent } from "./workspace-snapshot";
 import { addFilter, MaterialProgress, statusFilter } from "./material-zone-controls";
 import { createPortal } from "react-dom";
@@ -43,7 +44,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
   // A read started before the commit may finish later. Merge only the newer
   // assignments into that response, without losing unrelated price changes.
   const pending = useRef<Map<string, ScopeChange> | null>(null);
-  const [data, setData] = useState<(PriceList & { key: string; error?: string })|undefined>(()=>{
+  const [data, setData] = useState<(PriceList & { key: string; error?: string; syncIssue?: boolean })|undefined>(()=>{
     const value=allowSnapshot&&!picking?recent<PriceList>("price:"+kind):undefined;
     return value?{key,...value}:undefined;
   });
@@ -51,7 +52,7 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
   useEffect(() => {
     if (!isModelKind(kind) && kind !== "sheet" && kind !== "freight") return;
     const update = (event: Event) => {
-      if (!picking && isModelKind(kind) && event instanceof ScopeChanged) {
+      if (!picking && isModelKind(kind) && isScopeChange(event)) {
         event.changes.forEach((value, id) => pending.current?.set(id, value));
         startTransition(() => setData(prev => prev?.key === key ? patchAssignments(prev, event.changes) : prev));
       } else refresh(n => n + 1);
@@ -69,16 +70,25 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
     const changes = new Map<string, ScopeChange>();
     pending.current = changes;
     const scope = picking ? { quote, line, model, series } : undefined;
-    loadPrices(kind, scope, request.signal).then(
+    const catalog = !picking && isModelKind(kind);
+    const background = catalog && data?.key === key && !!data.materialCatalog;
+    loadPrices(kind, scope, request.signal, catalog ? { background } : undefined).then(
       (value) => {
         if (request.signal.aborted) return;
         pending.current = null;
         const fresh = changes.size ? patchAssignments(value, changes) : value;
-        setData(prev=>prev?.key===key&&prev.items===fresh.items?prev:{ key, ...fresh });
+        const apply = () => setData(prev=>prev?.key===key&&!prev.syncIssue&&prev.items===fresh.items?prev:{ key, ...fresh });
+        if (background) startTransition(apply); else apply();
       },
       (error) => {
-        if (!request.signal.aborted) setData({ key, items: [], configured: true, canMaintain: false, canReadHistory: false,
-          error: error instanceof Error ? error.message : "价格库暂不可用。" });
+        if (request.signal.aborted) return;
+        pending.current = null;
+        // A background network timeout must not unmount the last authorised
+        // grid or close an in-progress edit. Never retain a rejected session.
+        setData(prev => background && interrupted(error) && prev?.key === key && prev.materialCatalog
+          ? { ...prev, syncIssue: true }
+          : { key, items: [], configured: true, canMaintain: false, canReadHistory: false,
+              error: error instanceof Error ? error.message : "价格库暂不可用。" });
       },
     );
     return () => { request.abort(); pending.current = null; };
@@ -100,6 +110,12 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
     picking: current?.picking,
     canReadHistory: current?.canReadHistory,
     error: current?.error,
+    syncIssue: current?.syncIssue,
+    retrySync: () => {
+      if (!current?.syncIssue || pending.current) return;
+      setData(prev => prev?.key === key ? { ...prev, syncIssue: false } : prev);
+      refresh(n => n + 1);
+    },
     reload: () => { setData(undefined); refresh((value) => value + 1); },
     refresh: () => refresh((value) => value + 1),
     store: (item: PriceRecord) => setData((prev) => prev && {

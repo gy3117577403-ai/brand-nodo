@@ -1,3 +1,4 @@
+import { withMaterialDeadline } from "./material-network";
 import {KitSwitch} from "./assembly-kits";
 import {childItem,childLocation,type Child} from "./welded-assemblies";
 import {useEffect,useRef,useState,useSyncExternalStore,type CSSProperties} from "react";
@@ -178,7 +179,7 @@ function usePoster(item:PriceRecord,ref:React.RefObject<Element|null>,large=fals
       pending++;
       const record=source.current;
       images(key+(broken?"@fallback":""),signal,async request=>({
-        mesh:await poster(record,request,broken,large),bytes:0
+        mesh:await withMaterialDeadline(request,signal=>poster(record,signal,broken,large)),bytes:0
       })).then(image=>{
         if(!image||signal.aborted||generation!==epoch)return;
         remember(key,image);

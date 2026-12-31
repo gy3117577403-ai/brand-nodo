@@ -220,6 +220,11 @@ if (typeof document !== "undefined" && document.getElementById("nodo-account")) 
       return nativeFetch(input, init);
     }
     const method = (init?.method || (input instanceof Request ? input.method : "GET")).toUpperCase();
+    // Background catalogue reconciliation and lazy thumbnails have their own
+    // retry/fallback state. Never put those reads in front of a user's task.
+    if (method === "GET" && init?.priority === "low" && /^\/api\/price-library(?:\/|$)/.test(path)) {
+      return nativeFetch(input, init);
+    }
     const mutation = method === "POST" && path.startsWith("/api/engineering/");
     const repeated = !mutation && (trackedCost(path) || jobs.some(t => activeTask(t) && t.project && path.includes(t.project)));
     const work = repeated ? undefined : beginTask(label(path, method, init?.body instanceof FormData),

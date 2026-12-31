@@ -41,6 +41,14 @@ body > [data-state]:has(+ .mh-detach) {
 .mh-detach footer button + button { min-width:90px; color:white; background:linear-gradient(160deg,#087983,#00636c); }
 .mh-detach footer button + button:hover:not(:disabled) { background:#005b63; }
 .mh-detach footer button:disabled { opacity:.54; cursor:wait; }
+.mh-library button.mh-sync-retry {
+  display:inline-flex; align-items:center; gap:8px; white-space:nowrap; min-height:28px;
+  padding:4px 10px; border:1px solid #c7dde3; border-radius:10px; background:#f4fafb;
+  color:#00676f; font:inherit; font-size:12px; cursor:pointer;
+}
+.mh-sync-retry [role="status"] { color:#754717; }
+.mh-library button.mh-sync-retry:hover { background:#e4f3f5; }
+.mh-library button.mh-sync-retry:focus-visible { outline:2px solid #087983; outline-offset:2px; }
 .arc-workbench-theme.mh-detach-stack {
   position:fixed; z-index:85; bottom:max(22px,env(safe-area-inset-bottom)); inset-inline:14px; margin:auto;
   display:flex; flex-direction:column; align-items:center; gap:7px; pointer-events:none;

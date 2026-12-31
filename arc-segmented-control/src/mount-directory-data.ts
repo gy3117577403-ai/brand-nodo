@@ -1,11 +1,11 @@
-import {refreshSnapshot} from "./workspace-snapshot";
+import {catalogSnapshot} from "./material-network";
 import {braceVariants} from "./door-brace";
-import {materialsChanged} from "./material-events";
+import {isScopeChange, materialsChanged} from "./material-events";
 import {permitsLockSelection} from "./door-lock-policy";
 import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
 import {assemblyIndex,childItem,type Child} from "./welded-assemblies";
 import {startTransition, useEffect, useMemo, useState} from "react";
-import {materialRequest, type MaterialCatalog, type PriceRecord} from "./price-library-api";
+import {materialRequest, PriceRequestError, type MaterialCatalog, type PriceRecord} from "./price-library-api";
 import {cabinetShortName} from "./material-zone";
 import {example, identity, isMain, labels, states, type Subject, type State} from "./mount-review";
 import {isLeaf as leafId,knownSupport,leafNames,type Design,type MountRegistry} from "./mount-registry";
@@ -122,8 +122,11 @@ export function matchedScopes(d:Directory|undefined,p:PriceRecord,model=""){
     (!["AE-101","AE-202"].includes(model)||s.split(":")[0]===model)&&adapted(d,p,s));
 }
 
-export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-adaptations",
-  request=>materialRequest<Directory>("mount-directory",undefined,request),signal);
+export function loadAdaptations(signal:AbortSignal,background=false) {
+  const catalog=background?{background}:undefined;
+  return catalogSnapshot("engineering-adaptations",
+    request=>materialRequest<Directory>("mount-directory",undefined,request,catalog),signal,catalog);
+}
 
 // The material hub needs the effective door matches, not the technical
 // review ledger and trial reports. Keep the last directory while refreshing:
@@ -136,18 +139,32 @@ export function useCatalogDirectory(enabled:boolean) {
     if (!enabled) { store(undefined); fail(false); return; }
     let timer: number | undefined;
     let read: AbortController | undefined;
+    let lastSuccess = 0;
     function load() {
+      timer = undefined;
       read?.abort();
-      read = new AbortController();
-      const {signal} = read;
-      loadAdaptations(signal).then(value => {
-        if (!signal.aborted) startTransition(() => { store(value); fail(false); });
-      }).catch(() => { if (!signal.aborted) fail(true); });
+      const controller = new AbortController();
+      read = controller;
+      const {signal} = controller;
+      loadAdaptations(signal, true).then(value => {
+        if (signal.aborted) return;
+        lastSuccess = Date.now();
+        startTransition(() => { store(value); fail(false); });
+      }).catch(error => {
+        if (signal.aborted) return;
+        lastSuccess = 0;
+        if (error instanceof PriceRequestError && [401,403].includes(error.status)) store(undefined);
+        fail(true);
+      }).finally(() => { if (read === controller) read = undefined; });
     }
-    function schedule() {
+    function schedule(event: Event) {
+      // A fully detached group no longer participates in any AE match. Only
+      // revalidate when another visible scope or a related fitting can change.
+      if (isScopeChange(event) && !event.recheck) return;
+      if (event.type === "focus" && (read || timer !== undefined || Date.now() - lastSuccess < 4000)) return;
       read?.abort();
       clearTimeout(timer);
-      timer = window.setTimeout(load, 160);
+      timer = window.setTimeout(load, 240);
     }
     load();
     window.addEventListener(materialsChanged, schedule);
@@ -161,7 +178,7 @@ export function useCatalogDirectory(enabled:boolean) {
       window.removeEventListener("nodo:review-closed", schedule);
     };
   }, [enabled, version]);
-  return {directory:enabled ? directory : undefined, failed:enabled && failed, reload:()=>retry(n=>n+1)};
+  return {directory:enabled ? directory : undefined, failed:enabled && failed, reload:()=>{fail(false);retry(n=>n+1);}};
 }
 
 // Both the structure panel and the assembly list offer only independent,

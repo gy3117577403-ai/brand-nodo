@@ -1,5 +1,7 @@
 import { workspaceApiOrigin } from "./selection-api";
-import { clearWorkspaceSnapshots, refreshSnapshot } from "./workspace-snapshot";
+import { refreshSnapshot } from "./workspace-snapshot";
+import { catalogSnapshot, readPrice as read, type CatalogRequest } from "./material-network";
+export { PriceRequestError } from "./material-network";
 import { partLabels } from "./part-labels";
 import { permitsLockSelection, trialCode } from "./door-lock-policy";
 
@@ -141,30 +143,14 @@ const base = workspaceApiOrigin + "/api/price-library";
 export const viewerUrl = base + "/viewer.js";
 export const assetUrl = (url: string) => workspaceApiOrigin + url;
 
-export class PriceRequestError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
-}
-
-async function read<T>(url: string, init: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, cache: "no-store" });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    if([401,403,409].includes(response.status))clearWorkspaceSnapshots();
-    throw new PriceRequestError(data.error || "价格资料暂不可用，请重试。", response.status);
-  }
-  if(init.method==="PUT"||init.method==="POST"&&
-     !/\/(view|simulate|check|preview|mount-trial|mount-features|model-convert|mount-drawings)$/.test(url))clearWorkspaceSnapshots();
-  return data;
-}
-
-export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: AbortSignal) {
+export function loadPrices(kind: PriceKind, context?: ModelContext, signal?: AbortSignal, catalog?: CatalogRequest) {
   const query = new URLSearchParams({ kind });
   if (context) {
     query.set("picking", "1");
     for (const [key, value] of Object.entries(context)) if (value) query.set(key, value);
   }
-  const fetchList=(signal?:AbortSignal)=>read<PriceList>(base+"?"+query,{signal});
-  return context?fetchList(signal):refreshSnapshot("price:"+kind,fetchList,signal);
+  const fetchList=(signal?:AbortSignal)=>read<PriceList>(base+"?"+query,{signal},catalog);
+  return context?fetchList(signal):catalogSnapshot("price:"+kind,fetchList,signal,catalog);
 }
 
 // Assembly also needs linked components omitted by the picker. Never share
@@ -197,12 +183,12 @@ function write<T>(url: string, method: "PUT" | "POST", body: object) {
   });
 }
 
-export function materialRequest<T>(action: string, body?: object, signal?: AbortSignal) {
+export function materialRequest<T>(action: string, body?: object, signal?: AbortSignal, catalog?: CatalogRequest) {
   const url = base + "/materials/" + action;
-  return body === undefined ? read<T>(url, { signal }) : read<T>(url, {
+  return body === undefined ? read<T>(url, { signal }, catalog) : read<T>(url, {
     method: "POST", signal, headers: { "Content-Type": "application/json", "X-NODO-Request": "prices" },
     body: JSON.stringify(body),
-  });
+  }, catalog);
 }
 
 const recordUrl = (id: string) => base + "/" + encodeURIComponent(id);

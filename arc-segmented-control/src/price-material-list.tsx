@@ -433,7 +433,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     const p=row.p;
     const value=verdicts.get(p.id)!;
     if(!manage||layout.hidden.includes("assembly"))return null;
-    if(failed)return <button className="ae-retry" type="button" onClick={reload}>重新读取</button>;
+    if(failed&&!directory)return <span className="ae-empty" aria-label="装配记录未同步">—</span>;
     if(!directory)return <span className="ae-empty" aria-label="正在读取装配记录">…</span>;
     return <MatchBadge wide={list&&scope==="AE"} value={value} name={row.name} id={p.id}
       onClick={manager.batch||!value.cells.some(c=>c.label!=="—")?undefined:(el,door)=>{
@@ -462,6 +462,13 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
     <Filters {...controls} add={<AddMaterials {...controls}/>}>
       <HubHeader {...controls} progress={progress} ready={!!directory&&!failed}/>
+      {(data.syncIssue||failed)&&<button className="mh-sync-retry" type="button"
+        title="仅重新读取数据，不会重复提交移出操作" onClick={()=>{
+          if(data.syncIssue)data.retrySync();
+          if(failed)reload();
+        }}>
+        <span role="status">{data.syncIssue?"物料同步中断":"装配同步中断"}</span>重试
+      </button>}
     </Filters>
     {layer&&manage&&<HubDialog manager={manager} info={info} layer={layer} progress={progress}
       items={catalog.filter(r=>!r.group?.paired).flatMap(r=>r.linkedRate?[r.p,r.linkedRate.p]:[r.p])} close={()=>launch(undefined)}/>}

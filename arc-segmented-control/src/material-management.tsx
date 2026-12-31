@@ -2,6 +2,8 @@ import { specificationLabel } from "./material-specification";
 import { attachmentCategories, attachmentCategory } from "./attachment-categories";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { materialsChanged, notifyMaterialsChanged, notifyScopeChanged } from "./material-events";
+import { interrupted } from "./material-network";
+import { invalidateMaterialScopes } from "./workspace-snapshot";
 import { catalogModelNote } from "./inner-panel-preview";
 import { excludedModel, includesModel } from "./mount-scope-data";
 import { Root as DirectoryRoot } from "@radix-ui/react-dialog";
@@ -628,8 +630,9 @@ function ManageDialog({ info, job, items, close, done }: {
   function check(payload: object) {
     setNotice("");
     void run(async () => {
-      const plan = await materialRequest<Preview>("preview", payload);
-      if ("action" in payload && payload.action === "scope") {
+      const scopeOnly = "action" in payload && payload.action === "scope";
+      const plan = await materialRequest<Preview>("preview", payload, undefined, scopeOnly ? {assignment:true} : undefined);
+      if (scopeOnly) {
         for (const change of plan.changes) {
           const item = items.find(i => i.id === change.id);
           if (!item) throw new Error("物料已变化，请刷新后再操作。");
@@ -646,11 +649,19 @@ function ManageDialog({ info, job, items, close, done }: {
     });
   }
   async function commit({plan, input}: Proposal) {
-      const result = await materialRequest<{ id: number }>("apply", { ...input, check: plan.check });
+      const scopeOnly = "action" in input && input.action === "scope";
+      const result = await materialRequest<{ id: number }>("apply", { ...input, check: plan.check }, undefined,
+        scopeOnly ? {assignment:true} : undefined).catch(error => {
+          if (!scopeOnly || !interrupted(error)) throw error;
+          setPreview(undefined);
+          invalidateMaterialScopes();
+          notifyMaterialsChanged();
+          throw new Error("未收到保存回执，正在核对列表，请勿重复提交。");
+        });
       const text = removal ? "已" + (plan.directory[0].after.status === "disabled" ? "停用" : "删除") +
         "「" + removal.entry.name + "」。可在变更记录 #" + result.id + " 中恢复。" :
         plan.action + "完成，" + summary(plan) + "。可在变更记录 #" + result.id + " 中查看或恢复。";
-      if ("action" in input && input.action==="scope") notifyScopeChanged(plan.changes);
+      if (scopeOnly) notifyScopeChanged(plan.changes);
       else notifyMaterialsChanged();
       if (!launch || (launch.quick && !rows.length)) { done(text); return; }
       setPreview(undefined);

@@ -16,6 +16,19 @@ function drop(){
   pending.clear();
   listeners.forEach(f=>f());
 }
+// Assignment changes do not replace image or mesh data. Invalidate eligibility
+// snapshots and detach outdated in-flight reads without clearing poster caches.
+function dropScopes(){
+  for(const key of ["price:accessory","price:auxiliary","price:assembly:accessory","price:assembly:auxiliary",
+      "engineering-adaptations","mount-directory","material-directory"]){
+    snapshots.delete(key);
+    pending.delete(key);
+  }
+}
+export function invalidateMaterialScopes(){
+  dropScopes();
+  try { channel?.postMessage("scope"); } catch { /* The local invalidation still applies. */ }
+}
 export function clearWorkspaceSnapshots(){
   drop();
   channel?.postMessage("clear");
@@ -26,7 +39,7 @@ if(typeof window!=="undefined"){
   if(typeof BroadcastChannel!=="undefined"){
     try{
       channel=new BroadcastChannel("nodo.workspace.refresh.1");
-      channel.onmessage=e=>{if(e.data==="clear")drop();};
+      channel.onmessage=e=>{if(e.data==="clear")drop();else if(e.data==="scope")dropScopes();};
     }catch{/* private browsing can deny cross-tab access */}
   }
 }
