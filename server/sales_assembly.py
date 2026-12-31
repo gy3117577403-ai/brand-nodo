@@ -14,6 +14,7 @@ import mount_reviews
 import price_library
 import quote_bom
 import sales_door_lock
+import ae_kits
 import sales_inner_cost
 import sales_lock_prices
 import sales_mount
@@ -53,7 +54,7 @@ def inner_snapshot(db, company, sheet, *, priced=False):
             continue
         row = {k: part[k] for k in ("kind", "name", "code", "perUnit", "unit", "pending")}
         if kind == "upper":
-            row.update(name="配套锁杆", unit="套", kind="rods",
+            row.update(name=ae_kits.KITS[ae_kits.RODS][0], unit="套", kind="rods",
                        pending=any(r["pending"] for r in actual if r["kind"] in ("upper", "lower")))
         elif kind == "hinge":
             row.update(name="内门铰链")
@@ -391,7 +392,7 @@ class Assembly:
             if (previous_lock and previous_lock.get("value") == self.door_lock
                     and type(previous_lock.get("deltaCents")) is int):
                 need(all(_identity(lock[key]) == _identity(previous_lock[key]) for key in ("default", "actual")),
-                     "标配门锁或配套锁杆已变化，请重新核对门锁。", 409)
+                     "标配门锁或锁杆（MS821）已变化，请重新核对门锁。", 409)
                 lock = previous_lock
             else:
                 lock = sales_lock_prices.freeze(self.db, self.company, lock)

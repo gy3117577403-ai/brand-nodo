@@ -1,3 +1,5 @@
+import {useCabinetScope} from "./material-zone-controls";
+import {isAE,assigned} from "./material-hub-data";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ArrowUpRight } from "lucide-react";
@@ -12,6 +14,7 @@ import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } fro
 import { PriceTrail } from "./material-pricing";
 import { PriceDetailDialog, PriceFacts, PriceModelDetail } from "./price-detail";
 import {detailFamily,detailIndex} from "./material-detail-data";
+import {KitSummary} from "./ae-kit-detail";
 import {MaterialSummary,MaterialActions,type Panel} from "./material-summary";
 import {readMaterialMesh} from "./engineering-cabinet-mesh";
 import { MaterialDetail } from "./material-management";
@@ -86,6 +89,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   kind:PriceKind;toolbarHost:HTMLDivElement|null;target?:PriceTarget;loaded:ReturnType<typeof usePriceCatalog>;
 }) {
   const catalog = loaded;
+  const [scope]=useCabinetScope(false);
   const groups = useMemo(() => priceGroups(loaded.items), [loaded.items]);
   const present = useIsPresent();
   const [origin, setItem] = useState<PriceRecord>();
@@ -113,25 +117,31 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
   const reduced = useReducedMotion();
   const model = isModelKind(kind);
   const selected=(origin&&loaded.items.find(row=>row.id===origin.id))??(model&&opened?undefined:origin);
-  const directory=useMemo(()=>model&&origin&&catalog.materialCatalog?detailIndex(loaded.items):undefined,
-    [model,!!origin,loaded.items,catalog.materialCatalog]);
+  const directory=useMemo(()=>{
+    const info=catalog.materialCatalog;
+    if(!model||!origin||!info)return;
+    const within=isAE(scope)&&assigned(origin,info,scope);
+    return detailIndex(within?loaded.items.filter(p=>assigned(p,info,scope)):loaded.items);
+  },[model,origin,loaded.items,catalog.materialCatalog,scope]);
   const family=useMemo(()=>selected&&directory?detailFamily(selected,directory,catalog.costLibrary,catalog.displayDefaults):undefined,
     [selected,directory,catalog.costLibrary,catalog.displayDefaults]);
   const chosen=variant?family?.lines.find(row=>row.key===variant):undefined;
   const explicit=selected&&preferredSpecs.current.get(selected.id);
-  const focused=target&&target.id===selected?.id?family?.base:
+  // Opening a drawing from the AE register must not restore a different default specification.
+  const exact=model&&isAE(scope)&&new URLSearchParams(location.search).get("layout")==="models";
+  const focused=exact||target&&target.id===selected?.id?family?.base:
     explicit?family?.lines.find(l=>l.key===explicit||l.p.id===explicit&&l.original):undefined;
   const line=chosen??focused??family?.standard??family?.base??family?.lines[0];
   const item=line?.p??selected;
   const geometry=line?.model??selected;
   const blocked=editing||!!quick||busy||!!discard;
   const group = item && groups.get(item.id);
-  const kit = group?.paired && catalog.materialCatalog && !group.parts.some(p=>p.priceHidden)
+  const kit = group?.paired && catalog.materialCatalog
     ? kitEntry(group,catalog.materialCatalog,"",catalog.costLibrary) : undefined;
   const configTarget = group?.paired && item?.standard?.rules.find(rule=>rule.tree && item.standard?.trees?.[rule.target])?.target;
   const configTree = configTarget && item?.standard?.trees?.[configTarget];
   const review = item && drawingReview(group?.paired ? group.head : item);
-  const primary=selected&&(groups.get(selected.id)?.head.id??selected.id);
+  const primary=selected&&(order.includes(selected.id)?selected.id:groups.get(selected.id)?.head.id??selected.id);
   const index=primary?order.indexOf(primary):-1;
   const next=index>=0?order[index+1]:undefined;
   useEffect(()=>{
@@ -173,7 +183,7 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
     setDirty(false);
     setBusy(false);
     setDiscard(undefined);
-    const edit=!!(model&&editArchive&&row?.editable);
+    const edit=!!(model&&editArchive&&row?.editable&&!row.kitId);
     if(edit)setPanel("archive");
     setEditing(edit);
     setOpened(true);
@@ -317,20 +327,22 @@ function LibraryContent({kind,toolbarHost,target,loaded}:{
       {model&&!item?<p role="status">该物料当前不可用，请关闭后从目录重新选择。</p>:model && item ? <>
         <div className="pc-record-nav">
           {panel!=="summary"&&!editing&&<Button size="sm" variant="ghost" onClick={()=>setPanel("summary")}>返回详情</Button>}
-          {group?.paired&&(!mainPanel||!kit)&&<Segments label={group.name+"分件"} value={item.id} onValueChange={showRecord}
+          {group?.paired&&(!mainPanel||!kit)&&<Segments label={group.name+"装配位置"} value={item.id} onValueChange={showRecord}
             options={group.parts.map((part,i)=>({value:part.id,label:group.labels[i],title:part.code,disabled:blocked}))}/>}
           <ModelNavigation index={index} length={order.length} disabled={blocked}
             step={delta=>showRecord(order[index+delta])}/>
-          <MaterialActions code={item.code} editable={item.editable} disabled={blocked} activate={mode=>{
+          <MaterialActions paired={!!group?.paired} code={group?.paired?undefined:item.code} editable={!group?.paired&&item.editable} disabled={blocked} activate={mode=>{
             if(mode==="edit"){setPanel("archive");setEditing(true);}
             else setPanel(mode);
           }}/>
         </div>
-        <PriceModelDetail item={geometry??item} cover={cover} viewportRef={setStage} traveling={traveling}
+        <PriceModelDetail pair={mainPanel&&group?.paired?group:undefined} item={geometry??item} cover={cover} viewportRef={setStage} traveling={traveling}
           detailKey={(mainPanel?selected?.id:item.id)+panel+String(editing)} fixedSize={line?.trialSize}>
-          {mainPanel&&family?
+          {mainPanel&&kit&&group?.paired?
+            <KitSummary key={session+group.kitId} kit={kit} pair={group} edit={setQuick}
+              dirty={setDirty} busy={busy} lock={setBusy}/>:mainPanel&&family?
             <MaterialSummary key={session} family={family} item={item} line={line} change={selectVariant}
-              kit={kit} showPart={showRecord} choose={!!catalog.canChooseDisplay} allowFaces={!!catalog.canMaintainFaces}
+              choose={!!catalog.canChooseDisplay} allowFaces={!!catalog.canMaintainFaces}
               quick={quick} edit={setQuick} dirty={setDirty} busy={busy} lock={setBusy}/>:
             panel==="assembly"?<>
               {review&&<p className="pc-review-note">{review}</p>}

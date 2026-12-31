@@ -105,7 +105,9 @@ def _signature(stamp):
 
 
 def _identity(item):
-    return normalize("NFKC", item.get("modelCode") or item.get("code") or item["id"]).strip().casefold()
+    from ae_model_index import normalized
+    return (normalized(item.get("modelCode") or item.get("code") or item["id"]),
+            normalized(item.get("code")), normalized(item.get("name")))
 
 
 def _stamp(path):
@@ -233,9 +235,6 @@ def confirm(db, company, roots, data, model):
     source = _source_for(data.get("modelTicket"), (company, roots, data["format"], signature))
     matches = _conflicts(db, company, roots, data.get("id"), model, signature, source)
     if matches:
-        ids = data.get("confirmedModelIds")
         labels = "、".join(item["code"] or item["name"] for item in matches[:3])
-        need(isinstance(ids, list) and all(isinstance(i, str) for i in ids)
-             and set(ids) == {item["id"] for item in matches},
-             f"与 {labels} 共用模型，请重新核对并确认后保存。", 409)
+        need(False, f"与 {labels} 共用模型，请关联原物料或更换独立模型。", 409)
     return source

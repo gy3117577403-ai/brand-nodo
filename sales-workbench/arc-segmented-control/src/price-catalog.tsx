@@ -1,3 +1,5 @@
+import {aeBusinessName,kitWords} from "./ae-kits";
+import {priceGroups} from "./price-material-groups";
 import { MaterialCostTrial } from "./material-cost-trial";
 import { WorkbenchTable } from "./workbench-table";
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
@@ -110,6 +112,16 @@ export function UnitPrice({ item }: { item: { price: string | null; unit: string
 }
 
 // 报价选料沿用原目录。工作台价格列表由独立的 NodoKnowledge 入口加载。
+// The older sales price reader receives one stock kind at a time. Keep
+// aggregation local to display and never submit a synthetic kit item.
+export function kitTerms(parts:PriceRecord[]){
+  const sum=(key:"price"|"salesPrice")=>{
+    if(parts.length!==2||parts.some(p=>p.priceHidden||p.costRule||p.facePriceIssue||!(Number(p[key])>0)))return null;
+    return (parts.reduce((n,p)=>n+Math.round(Number(p[key])*10000),0)/10000).toFixed(4);
+  };
+  return {price:sum("price"),salesPrice:sum("salesPrice"),unit:"套",priceHidden:parts.some(p=>p.priceHidden)};
+}
+
 export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolbarAction, renderItemControl }: CatalogProps) {
   const [query, setQuery] = useState("");
   const [filters, setFilters] = useState<FilterChip[]>([]);
@@ -120,7 +132,13 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
   const showCategory = models && !configuring;
   const partPrices = showCategory && !data.items.some(item => item.priceHidden);
   const costTitle = kind === "accessory" ? "成本公式" : "进价";
-  const sales = (item: PriceRecord) => <UnitPrice item={{ price: item.salesPrice ?? null, unit: item.unit, priceHidden: item.priceHidden }}/>;
+  const groups=priceGroups(data.items);
+  const terms=(item:PriceRecord)=>{
+    const pair=groups.get(item.id);
+    return pair?.paired?kitTerms(pair.parts):item;
+  };
+  const title=(item:PriceRecord)=>aeBusinessName(item.code,item.name);
+  const sales = (item: PriceRecord) => <UnitPrice item={{...terms(item),price:terms(item).salesPrice??null}}/>;
   const [trial, setTrial] = useState<CostBinding>();
   const library = partPrices && kind === "accessory" && data.costLibrary?.rules.length && data.costLibrary.materials.length
     ? data.costLibrary : undefined;
@@ -148,7 +166,9 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
   const canCreate = !models && kind !== "freight" && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
   const filtered = data.items.filter((item) => {
-    const haystack = normalized([item.name, item.code, item.modelCode, item.specification,
+    const group=groups.get(item.id);
+    if((configuring&&item.kitId)||(group?.paired&&(configuring||group.head!==item)))return false;
+    const haystack = normalized([title(item),item.name,kitWords(item.code), item.code, item.modelCode, item.specification,
       ...(models ? [priceLabels[kind], categoryLabel(item), showCategory ? firstCategory(item) : ""] : [])].join(" "));
     return words.every((word) => haystack.includes(word)) && filters.every((chip) => chip.id === "config" || statusFilter(chip) || matches(item, chip));
   });
@@ -157,8 +177,8 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
     (!configuring && sort === "priced" ? Number(b.price !== null) - Number(a.price !== null) : 0) ||
     byCode.compare(a.code || a.name, b.code || b.name) || byCode.compare(a.specification, b.specification));
   const categories = Array.from(new Set(data.items.map(categoryLabel).filter(Boolean))).sort(byCode.compare);
-  const price = (item: PriceRecord) => models && !data.picking && item.editable && !manager.batch && !item.priceHidden && item.selectable !== false
-    ? <QuickPrice item={item} done={manager.notice}><UnitPrice item={item}/></QuickPrice> : <UnitPrice item={item}/>;
+  const price = (item: PriceRecord) => models && !data.picking && !groups.get(item.id)?.paired && item.editable && !manager.batch && !item.priceHidden && item.selectable !== false
+    ? <QuickPrice item={item} done={manager.notice}><UnitPrice item={item}/></QuickPrice> : <UnitPrice item={terms(item)}/>;
   const hidden = configuring || data.items.some(item => item.priceHidden);
   const fields = [
     ...(library ? [{ id: "formula", label: "成本公式", options: ["已匹配", "待匹配"] }] : []),
@@ -223,7 +243,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
         </div>
           : models && mode === "grid" ? <div className="price-grid" aria-label={priceLabels[kind]}>
             {rows.map((item) => <Card key={item.id} className="price-card"
-              title={showCategory ? firstCategory(item) + " · " + item.name : item.name} description={[item.code, item.specification].filter(Boolean).join(" · ")}
+              title={showCategory ? firstCategory(item) + " · " + title(item) : title(item)} description={item.kitName?"1 套":[item.code, item.specification].filter(Boolean).join(" · ")}
               media={<div className="price-cover">
                 {item.imageUrl ? <img alt="" width={320} height={216} loading="lazy" decoding="async"
                   src={assetUrl(item.imageUrl)}
@@ -236,10 +256,10 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
               {partPrices && <div className="zone-card-row"><span>销售价</span>{sales(item)}</div>}
               <MaterialTags item={item} info={data.materialCatalog} />
               {manager.badge(item)}
-              <button type="button" className="price-card-target" aria-label={(manager.batch ? "选择 " : "查看 ") + [item.name, item.code, item.specification].filter(Boolean).join(" ")}
+              <button type="button" className="price-card-target" aria-label={(manager.batch ? "选择 " : "查看 ") + [title(item), item.code, item.specification].filter(Boolean).join(" ")}
                 aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}
                 onClick={(event) => open(item, event.currentTarget)} />
-              {manager.action(item)}
+              {!item.kitId&&manager.action(item)}
               {renderItemControl?.(item)}
             </Card>)}
           </div>
@@ -256,9 +276,9 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
                 {showCategory && <td className="price-level-one">{firstCategory(item)}</td>}
                 <td><button className="price-table-link" type="button"
                   aria-label={manager.batch ? "选择 " + [item.name, item.code, item.specification].filter(Boolean).join(" ") : undefined}
-                  aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{item.name}</button>
-                  {item.code && item.code !== item.name && <small>{item.code}</small>}</td>
-                {kind !== "coating" && <td>{item.specification || "—"}</td>}
+                  aria-pressed={manager.batch ? manager.selected.includes(item.id) : undefined}>{title(item)}</button>
+                  {!item.kitId && item.code && item.code !== item.name && <small>{item.code}</small>}</td>
+                {kind !== "coating" && <td>{item.kitId?"1 套":item.specification || "—"}</td>}
                 {partPrices && <td>{sales(item)}</td>}
                 <td>{configuring ? item.unit : <>{price(item)}{factor(item)}</>}</td>
                 {kind !== "coating" && <td>{models ? (item.meshUrl ? "可预览三维" : modelStatus[item.modelStatus] || "—")
@@ -266,7 +286,7 @@ export function PriceCatalog({ kind, data, onOpen, onCreate, toolbarHost, toolba
                 {models && <td><MaterialTags item={item} info={data.materialCatalog} />{manager.badge(item)}
                   {!data.picking && <MaterialProgress item={item} info={data.materialCatalog} full />}</td>}
                 {renderItemControl && <td>{renderItemControl(item)}</td>}
-                {data.canManage && <td>{manager.action(item)}</td>}
+                {data.canManage && <td>{!item.kitId&&manager.action(item)}</td>}
               </tr>)}</tbody>
             </WorkbenchTable></div>}
   </div>;

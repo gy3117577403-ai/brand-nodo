@@ -185,9 +185,10 @@ function TechnicalReview({open,close,start}:Props){
     const rows:Row[]=view?.rows.flatMap(row=>row.kit&&expanded(row.id)?
       [row,...row.members.map(c=>({...row,id:row.id+"/"+c.role,child:c.role,childCases:c.cases}))]:[row])??[];
     const item=(r:Row)=>r.child?r.childCases?.[0]?.item:r.p;
-    const scope=(r:Row)=>(r.childCases??r.visible).map(s=>s.scope).sort().join(",");
+    // One row per kit even if a legacy confirmation covers only one seat.
+    // Both positions remain accessible while repairing that confirmation.
     return kitRows(rows,item,r=>r.child?r.p.id:"catalogue",
-      (a,b)=>scope(a)===scope(b)&&item(a)?.kind===item(b)?.kind).map(({row,pair})=>{
+      (a,b)=>item(a)?.kind===item(b)?.kind).map(({row,pair})=>{
       if(!pair)return row;
       const second=item(pair.parts[1])!;
       const value=choice[pair.key]??Number(second.code===filter.query.trim()||

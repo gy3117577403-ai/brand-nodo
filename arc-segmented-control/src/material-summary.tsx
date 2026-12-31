@@ -2,7 +2,6 @@ import {useEffect,useRef,useState} from "react";
 import * as Popover from "@radix-ui/react-popover";
 import {ChevronDown,Copy,Ellipsis,History,Layers,Pencil,Search,Star} from "lucide-react";
 import {amount,chooseDisplay,PriceRequestError,type PriceRecord} from "./price-library-api";
-import {partFacts,type Entry} from "./price-list-data";
 import {Rate,canWrite,useReceipt,type Field,type PriceCell} from "./price-list-rate";
 import type {DetailFamily,DetailLine} from "./material-detail-data";
 import {notifyMaterialsChanged} from "./material-events";
@@ -11,8 +10,8 @@ import "./material-summary.css";
 
 
 type Props={
-  family:DetailFamily;line?:DetailLine;item:PriceRecord;kit?:Entry;
-  showPart:(id:string)=>void;change:(key:string)=>void;choose:boolean;allowFaces:boolean;
+  family:DetailFamily;line?:DetailLine;item:PriceRecord;
+  change:(key:string)=>void;choose:boolean;allowFaces:boolean;
   quick?:string;edit:(v?:string)=>void;dirty:(v:boolean)=>void;
   busy:boolean;lock:(v:boolean)=>void;
 };
@@ -40,16 +39,14 @@ function Formula({line}:{line:DetailLine}){
   </details>;
 }
 
-export function MaterialSummary({family,item,line,kit,showPart,change,choose,allowFaces,quick,edit,dirty,busy,lock}:Props){
+export function MaterialSummary({family,item,line,change,choose,allowFaces,quick,edit,dirty,busy,lock}:Props){
   const [search,filter]=useState("");
   const receipt=useReceipt();
   const list=useRef<HTMLDivElement>(null);
   const pending=useRef(false);
   const hidden=!!item.priceHidden;
   const locked=busy||receipt.undoing;
-  const multi=family.lines.length>1&&!kit;
-  const pair=kit?.group?.paired?kit.group:undefined;
-  const inPair=!!pair&&family.lines.length===1&&family.lines[0].original;
+  const multi=family.lines.length>1;
   const q=search.trim().toLowerCase();
   const rows=family.lines.filter(row=>!q||[row.spec,row.metal,row.p.code].join(" ").toLowerCase().includes(q));
   const active=line?.key;
@@ -98,8 +95,8 @@ export function MaterialSummary({family,item,line,kit,showPart,change,choose,all
   }
   return <div className="ms-overview">
     <div className="ms-heading">
-      <h3>{pair?"套件组成":hidden?"规格材质":"规格与价格"}</h3>
-      {!hidden&&<span>{pair?"金额（元）":"元 / "+(line?.p.unit||item.unit)}</span>}
+      <h3>{hidden?"规格材质":"规格与价格"}</h3>
+      {!hidden&&<span>{"元 / "+(line?.p.unit||item.unit)}</span>}
       {family.lines.length>5&&<label><Search size={13}/><input value={search} type="search" disabled={!!quick||locked}
         onChange={e=>filter(e.target.value)} aria-label="筛选规格材质" placeholder="规格或材质"/></label>}
     </div>
@@ -107,25 +104,7 @@ export function MaterialSummary({family,item,line,kit,showPart,change,choose,all
       <div><dt>规格</dt><dd>{item.specification||"—"}</dd></div>
       <div><dt>材质</dt><dd>{item.material||"—"}</dd></div>
     </dl>:<>
-      {kit&&pair&&<div className="ms-kit">
-        <div className="ms-kit-grid ms-head"><span>分件</span><span>规格 / 材质</span><span>单价</span><span>面价</span></div>
-        {kit.partFilters?.map(({p,price:cost,face},i)=>{
-          const current=p.id===item.id;
-          return <div key={p.id} className="ms-kit-grid" data-current={current}>
-            <button type="button" aria-pressed={current} disabled={locked||!!quick} onClick={()=>showPart(p.id)}>
-              <strong>{pair.labels[i]}</strong><small>1 {p.unit}</small>
-              <span>{partFacts(p)}</span>
-            </button>
-            {current&&inPair?<>{price(family.lines[0],"cost",0)}{price(family.lines[0],"sale",0)}</>:
-              <><span>{cost==null?"—":amount(cost)}</span><span>{face==null?"无":amount(face)}</span></>}
-          </div>;
-        })}
-        <div className="ms-kit-grid ms-kit-total">
-          <span>整套合计</span><b>{kit.price==null?"—":amount(kit.price)}</b>
-          <b>{kit.face==null?"无":amount(kit.face)}</b>
-        </div>
-      </div>}
-      {!inPair&&<div className="ms-matrix" data-many={multi||undefined} data-star={multi&&choose||undefined}>
+      <div className="ms-matrix" data-many={multi||undefined} data-star={multi&&choose||undefined}>
         <div className="ms-head"><span>规格</span><span>材质</span><span>单价</span><span>面价</span></div>
         <div className="ms-options" ref={list}>
           {rows.map((v,i)=>{
@@ -146,7 +125,7 @@ export function MaterialSummary({family,item,line,kit,showPart,change,choose,all
           })}
           {!rows.length&&<div className="ms-empty">{q?"没有匹配的规格":"暂无可用规格"}</div>}
         </div>
-      </div>}
+      </div>
       {line?.trial&&<Formula line={line}/>}
       {line?.faceIssue&&line.faceIssue!==line.reason&&<small role="status">{line.faceIssue}</small>}
     </>}
@@ -155,7 +134,8 @@ export function MaterialSummary({family,item,line,kit,showPart,change,choose,all
 }
 
 export type Panel="summary"|"archive"|"assembly";
-export function MaterialActions({editable,disabled,activate,code}:{
+export function MaterialActions({editable,disabled,activate,code,paired}:{
+  paired?:boolean;
   code?:string;
   editable:boolean;disabled:boolean;activate:(value:Panel|"edit")=>void
 }){
@@ -186,7 +166,7 @@ export function MaterialActions({editable,disabled,activate,code}:{
         {code&&<button className="ms-code" type="button" title="复制物料编码" onClick={copyCode}><Copy size={14}/><span ref={label} style={{userSelect:"text"}}>{code}</span>{copied}</button>}
         {editable&&<button onClick={()=>select("edit")}><Pencil size={15}/>编辑资料</button>}
         <button onClick={()=>select("assembly")}><Layers size={15}/>装配与管理</button>
-        <button onClick={()=>select("archive")}><History size={15}/>档案与价格记录</button>
+        {!paired&&<button onClick={()=>select("archive")}><History size={15}/>档案与价格记录</button>}
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;

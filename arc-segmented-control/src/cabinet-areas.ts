@@ -1,4 +1,5 @@
 import {DoorOpen,Frame,Layers,PanelBottom,PanelTop,PanelLeft,PanelRight,Square} from "lucide-react";
+import {aeBusinessName} from "./ae-kits";
 import {lockSet} from "./assembly-choices";
 import {tubeId,pinId,braceId,stripId} from "./assembly-structure";
 import {foamId} from "./cabinet-foam";
@@ -31,8 +32,8 @@ export function areaOf(id:string,code:string,name:string):Area{
 }
 
 export function optionName(o:{id:string;code:string;name:string}){
-  return o.code===kit.strip?(o.id===stripId?"门安装条":"安装条 477 mm"):
-    o.code==="JN-ATT-026"?"小壁挂孔件":
+  return o.code===kit.strip?"安装条":
+    o.code==="JN-ATT-026"?"壁挂件":
     o.code==="FJ.A4"?"A4 资料盒（图纸版）":/^JN-ATT-01[01](-SS)?$/.test(o.code)?
-    o.name+(o.code.endsWith("-SS")?"（304 不锈钢）":"（碳钢）"):o.name;
+    o.name+(o.code.endsWith("-SS")?"（304 不锈钢）":"（碳钢）"):aeBusinessName(o.code,o.name);
 }

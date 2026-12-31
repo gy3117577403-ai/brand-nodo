@@ -221,7 +221,7 @@ function BomView({sheet,source,preview,trigger,archive,actions,review,close,erro
                 const status=bomStatus(pendingLine);
                 const doc=!summary && d && drawings ? direct(d,drawings.sheets) : undefined;
                 const no=summary && data ? parts.map(p=>p.delivery?.no).join("/") : d?.no??(n?i+1+"."+n:i+1);
-                const label=summary ? d?.kitName||pair!.kit.name : d ? line.name : aeKitPartName(line.code,line.name);
+                const label=summary ? pair!.kit.name : d ? line.name : aeKitPartName(line.code,line.name);
                 const unit=summary?d?.kitUnit||"套":line.unit, per=summary?d?.kitCount??line.perUnit:line.perUnit;
                 return <tr key={summary?pair!.key:line.id} data-current={current||undefined} data-part={n>0||undefined}
                   onClick={event=>{if(!(event.target as HTMLElement).closest("button"))summary?toggle():show(line,false);}}

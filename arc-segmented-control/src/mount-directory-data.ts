@@ -20,11 +20,18 @@ import {sortDataTableRows, type SortState} from "./arc/sortable-data-table/sorta
 export type Type = "groups" | "places";
 export type Entry = {id:string; name:string; active:boolean; color?:string; targets?:string[]};
 export type AssemblyKind="default"|"linked"|"select"|"issue"|"trial"|"pending";
-export type AssemblyState={kind:AssemblyKind;label:string;why:string;config:string;preview:string;guard?:string;support?:string;affectsOthers?:boolean};
+export type ModelIndexRecord={
+  name:string;group:string;code:string;version:number|null;model:string;present:boolean;
+  issue:string;host:string;structural:string;matches:string[];nameIssue:boolean;saved?:boolean;
+  removed?:{batch:number;date:string;targets:string[];retained?:boolean;previous?:string[]}|null;
+};
+export type AssemblyState={kind:AssemblyKind;technical?:boolean;configured?:boolean;sales?:boolean;
+  nameIssue?:boolean;source?:string;usage?:string;label:string;why:string;config:string;preview:string;guard?:string;support?:string;affectsOthers?:boolean};
 export type AssemblyEntry={version:number;candidate?:boolean;doors:Record<string,AssemblyState>};
 export type Directory = Record<Type, Entry[]> & {
   materialAssembly?:Record<string,AssemblyEntry>;
-  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];available:string[];scopes:string[];expired?:string[];matchToken:string;
+  modelIndex?:Record<string,ModelIndexRecord>;
+  adaptations?:Record<string,{version:number|null;managementVersion:number;admitted:string[];available:string[];scopes:string[];kit?:string;conflict?:string;expired?:string[];matchToken:string;
     quick?:Record<string,import("./mount-quick").Choice>;linked?:boolean;
     control?:"lamp"|"sensor"|"bracket";support?:"holder";structural?:"AE03"}>;
   roofSample?:{id:string;scopes:string[]};
@@ -114,6 +121,13 @@ export function canPreviewRule(d:Directory,p:PriceRecord,scope:string){
   return !!r?.admitted?.includes(scope)&&r.version===(p.version??null)&&r.managementVersion===(p.managementVersion??0)&&!!r.available?.includes(scope);
 }
 
+// Keep physical records for geometry. One match action covers the complete pair.
+export function matchMembers(d:Directory,p:PriceRecord){
+  const record=d.adaptations?.[p.id];
+  if(!record)return [];
+  return record.kit?Object.values(d.adaptations!).filter(r=>r.kit===record.kit):[record];
+}
+
 export function adapted(d:Directory,p:PriceRecord,scope:string){
   return canPreviewRule(d,p,scope)&&!!d.adaptations?.[p.id]?.scopes.includes(scope);
 }
@@ -165,7 +179,26 @@ export function useCatalogDirectory(enabled:boolean) {
     function schedule(event: Event) {
       // A fully detached group no longer participates in any AE match. Only
       // revalidate when another visible scope or a related fitting can change.
-      if (isScopeChange(event) && !event.recheck) return;
+      if (isScopeChange(event) && !event.recheck && event.batch) {
+        // Only a complete detach with no live dependants can use this path.
+        const batch=event.batch;
+        store(prev=>{
+          if(!prev?.modelIndex||!prev.materialAssembly)return prev;
+          const modelIndex={...prev.modelIndex},materialAssembly={...prev.materialAssembly};
+          const adaptations={...prev.adaptations};
+          for(const [id,change] of event.changes){
+            const info=modelIndex[id],old=materialAssembly[id],match=adaptations[id];
+            if(!info||info.removed||old?.version!==change.before.version)continue;
+            const targets=Array.from(new Set(Object.keys(old.doors).map(s=>s.split(":")[0])));
+            modelIndex[id]={...info,matches:[],removed:{batch,date:"",targets,
+              retained:info.saved||!!info.matches.length,previous:info.matches}};
+            delete materialAssembly[id];
+            if(match)adaptations[id]={...match,managementVersion:change.after.version,admitted:[],available:[],scopes:[]};
+          }
+          return {...prev,modelIndex,materialAssembly,adaptations};
+        });
+        return;
+      }
       if (event.type === "focus" && (read || timer !== undefined || Date.now() - lastSuccess < 4000)) return;
       read?.abort();
       clearTimeout(timer);

@@ -203,10 +203,10 @@ export function GridPoster({item}:{item:PriceRecord}){
   </span>;
 }
 
-export function Thumbnail({item,preview}:{item:PriceRecord;preview:()=>void}){
+export function Thumbnail({item,preview,titleOverride}:{item:PriceRecord;preview:()=>void;titleOverride?:string}){
   const ref=useRef<HTMLButtonElement>(null);
   const {url,onError}=usePoster(item,ref);
-  const title=partTitle(item);
+  const title=titleOverride||item.kitName||partTitle(item);
   return <Tooltip side="right" content={<div className="md-zoom">
     {url?<img src={url} alt={title}/>:<BoxSelect/>}
     <strong>{title}</strong><span>{item.meshUrl?item.code:item.modelStatus==="restricted"?"当前岗位仅查看封面":missingPreview(item)||"暂无三维模型"}</span>

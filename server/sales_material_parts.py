@@ -5,6 +5,7 @@ import operator
 from decimal import Decimal, DecimalException, ROUND_HALF_UP
 
 import ae_inner_door
+import ae_kits
 import material_face_prices as faces
 
 
@@ -328,17 +329,24 @@ def _current_parts(db, company, fields, companions, sheet):
             picks[key] = (extra, extra.get("kind"))
     if not picks:
         return []
-    current = {key: (kind, metadata) for key, kind, metadata in db.execute(
-        "SELECT id,kind,metadata FROM price_catalog WHERE company=? AND archived=0 "
+    current = {key: (kind, metadata, price) for key, kind, metadata, price in db.execute(
+        "SELECT id,kind,metadata,price FROM price_catalog WHERE company=? AND archived=0 "
         "AND id IN (SELECT value FROM json_each(?))", (company, json.dumps([p["id"] for p, _ in picks.values()])))}
     # A missing former self-made part needs a review row. A positive move back
     # to purchasing removes it from this ledger even if its formula still exists.
     result = []
     for pick, original in picks.values():
-        kind, metadata = current.get(pick["id"], (original, None))
+        kind, metadata, price = current.get(pick["id"], (original, None, None))
         if kind == "accessory":
-            result.append((pick, metadata))
+            result.append((pick, metadata, price))
     return result
+
+
+def fixed_post(item, price, binding):
+    # Direct kit amounts belong entirely to the made-parts ledger. A formula,
+    # when present, remains the only source for both of its cost components.
+    return (not binding and ae_kits.kit_of(item.get("code")) == ae_kits.POSTS and
+            item.get("kitCost") == ae_kits.POSTS and price and Decimal(price) > 0)
 
 
 def calculate(db, company, fields, *, companions=(), sheet=None):
@@ -355,7 +363,7 @@ def calculate(db, company, fields, *, companions=(), sheet=None):
     except (ValueError, TypeError, AttributeError):
         library, bindings = {}, {}
     result = []
-    for pick, metadata in picks:
+    for pick, metadata, price in picks:
         key = pick["id"]
         row = dict(id=key, key="part:" + pick.get("installation", key), quantity=pick.get("perUnit"), source="自制件成本库",
                    code=pick.get("code", ""), name=pick.get("name", ""), unit=pick.get("unit", ""),
@@ -368,6 +376,16 @@ def calculate(db, company, fields, *, companions=(), sheet=None):
             if inner_part(sheet, pick, item):
                 # The binding signs the model's source size. Formula inputs still use this cabinet.
                 pick = dict(pick, specification=item["specification"])
+            if fixed_post(item, price, bindings.get(key)):
+                if pick.get("code") != item["code"] or pick.get("modelVersion", item["version"]) != item["version"]:
+                    raise Incomplete("内门立柱型号或版次已变化")
+                qty = Decimal(str(pick["perUnit"]))
+                if qty <= 0 or qty % 1:
+                    raise Incomplete("请核对内门立柱套数")
+                row.update(source="内门立柱 · 整套单价", amount=float((Decimal(price) * qty).quantize(
+                    Decimal(".01"), rounding=ROUND_HALF_UP)), formula="按套计入自制件")
+                result.append(row)
+                continue
             rule, selection = _bound_rule(pick, item, library, bindings.get(key), row)
             _material(row, rule, selection, library, fields)
         except Incomplete as exc:

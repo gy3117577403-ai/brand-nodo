@@ -126,7 +126,7 @@ export function FixingStudio({initial,start,records,close}:{
             {active==="wall"?<div className="fix-models" role="group" aria-label="壁挂件款式">
               {walls.map((m,i)=><button type="button" key={i} aria-pressed={i===variant} disabled={!m} onClick={()=>{choose(i);say("");}}>
                 {m?.imageUrl&&<img src={assetUrl(m.imageUrl)} alt=""/>}
-                <span>{i===2?"小壁挂孔件":i?"蝴蝶型 40":"蝴蝶型"}</span></button>)}
+                <span>{i===2?"壁挂件":i?"蝴蝶型 40":"蝴蝶型"}</span></button>)}
             </div>:<div className="fix-kit">
               {mounts.filter(m=>m.index===0&&m.fix?.kind==="ring").map(m=>
                 <button key={m.id} type="button" aria-pressed={selected?.hardware===m.hardware}

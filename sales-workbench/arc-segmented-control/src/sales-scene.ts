@@ -1,3 +1,4 @@
+import {aeBusinessName} from "./ae-kits";
 import * as T from "three";
 import { fixedToBody, planAssembly } from "./assembly-layout";
 import type { Sheet } from "./bom-data";
@@ -174,14 +175,14 @@ function assemble(packet: Assembly & {signature:string}) {
     const kind = owner.hardware;
     if (owner.inner || owner.siteInner || kind === "innerDoor") tag(node, "inner");
     else if (parent !== base || kind === "seal" || isJoint(owner)) {
-      const name = isJoint(owner) ? "铰链" : mount.rod || mount.siteRod ? "配套锁杆" :
-        kind === "seal" ? "密封条" : mount.material.name || "门板附件";
+      const name = isJoint(owner) ? "铰链" : mount.rod || mount.siteRod ? aeBusinessName(mount.material.code,mount.material.name) :
+        kind === "seal" ? "密封条" : aeBusinessName(mount.material.code,mount.material.name) || "门板附件";
       tag(node, owner.hand, name);
     } else if (owner.outfit?.face === "top" || owner.material.fitting?.canopy ||
-      kind === "ring" || kind === "plate") tag(node, "roof", owner.material.name || names.roof);
+      kind === "ring" || kind === "plate") tag(node, "roof", aeBusinessName(owner.material.code,owner.material.name) || names.roof);
     else if (owner.outfit?.kind === "base" || owner.outfit?.kind === "cover") tag(node, "base");
     else if (owner.pose?.surface === "mount") tag(node, "mount", owner.material.name || names.mount);
-    else tag(node, "body", owner.material.name || "箱体附件");
+    else tag(node, "body", aeBusinessName(owner.material.code,owner.material.name) || "箱体附件");
   }
   lockDoors(base, doors, spec, mounts, undefined);
   if (sheet.hingePlan) isolateJoint(base, doors, joints, undefined, undefined, linked, false);

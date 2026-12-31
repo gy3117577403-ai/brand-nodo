@@ -6,6 +6,8 @@ promote a review, change an assignment, or rewrite an archived BOM on read.
 import json
 from pathlib import Path
 
+import ae_kits
+import ae_model_index
 import mount_reviews as reviews
 from workspace_common import need, Problem
 from material_fittings import AE_PROFILE
@@ -98,6 +100,7 @@ def catalog(db, company, directory, cases, records, editing=None):
     assignments = reviews.catalog.assignments(db, company)
     info = reviews.catalog.catalog(db, company)
     result = {}
+    blocked = ae_model_index.conflicts(records)
     for key, (item, fit) in records.items():
         assignment = assignments.get(key, {})
         targets = assignment.get("targets", [])
@@ -106,6 +109,9 @@ def catalog(db, company, directory, cases, records, editing=None):
         complete = []
         result[key] = dict(version=item.get("version"), managementVersion=assignment.get("version", 0),
                            admitted=admitted, scopes=complete)
+        if key in blocked:
+            result[key]["conflict"] = blocked[key]
+            continue
         if not admitted:
             continue
         rules = directory
@@ -146,7 +152,7 @@ def catalog(db, company, directory, cases, records, editing=None):
         if len(parents) != 1:
             continue
         for key, (p, _) in records.items():
-            if (p["code"] in (code+".01", code+".02") and p.get("version") == 1 and p.get("mesh")
+            if (key not in blocked and p["code"] in (code+".01", code+".02") and p.get("version") == 1 and p.get("mesh")
                     and p.get("modelCode") == p["code"] and not p.get("selectable")):
                 result[key].update(scopes=[s for s in parents[0]["scopes"]
                                            if s in result[key]["admitted"] and s in cases.get(key, {})], linked=True)
@@ -182,8 +188,14 @@ def catalog(db, company, directory, cases, records, editing=None):
             record["expired"] = record["admitted"]
         record.update(available=candidates, scopes=confirmed,
                       matchToken=reviews.digest([signature, record["managementVersion"], revision]))
-        if key == editing:
+        if key == editing or (editing and ae_kits.kit_of(records[key][0]["code"])):
             record["_bindings"] = bindings
+    # Lock both optimistic revisions together, even if the user opened one end.
+    for kit, (_, ids) in ae_kits.masters(db, company, ()).items():
+        if all(i in result and records[i][0]["code"] == c for i, c in zip(ids, ae_kits.KITS[kit][1])):
+            token = reviews.digest([kit, *(result[i]["matchToken"] for i in ids)])
+            for i in ids:
+                result[i].update(kit=kit, matchToken=token)
     from mount_choices import attach
     attach(db, company, directory, records, cases, result, editing)
     return result
@@ -196,23 +208,36 @@ def set_match(db, company, body, actor, now):
     key, task = body.get("id"), body.get("task")
     need(set(body) - {"scope"} == {"kind", "task", "id", "matchToken", "revision"} and isinstance(key, str)
          and task in ("match", "unmatch"), "请选择一个物料进行匹配。")
-    record = directory(db, company, editing=key)["adaptations"].get(key)
+    register = directory(db, company, editing=key)["adaptations"]
+    record = register.get(key)
     need(record and record["matchToken"] == body["matchToken"], "物料或匹配状态已更新，请重新打开后操作。", 409)
     need(record["admitted"] and record["available"], "当前物料没有可用的 AE 装配规则。", 409)
     scope = body.get("scope", "all")
     need(scope == "all" or scope in record["available"], "当前柜型没有可用的装配规则。", 409)
     targets = set(record["available"] if scope == "all" else [scope])
-    current = set(record["scopes"])
-    changed = current | targets if task == "match" else current - targets
-    need(changed != current, "匹配状态已变化，请重新打开。", 409)
-    selected = {s: v for s, v in record["_bindings"].items() if s in changed}
-    binding = json.dumps(selected, separators=(",", ":")) if selected else ""
+    meta = db.execute("SELECT metadata FROM price_catalog WHERE company=? AND id=?", (company, key)).fetchone()
+    kit = ae_kits.kit_of(json.loads(meta[0])["code"])
+    need(not kit or record.get("kit") == kit, "缺少完整套件，不能单独匹配。", 409)
+    members = ae_kits.masters(db, company, ())[kit][1] if kit else (key,)
+    updates = {}
+    for member in members:
+        row = register[member]
+        need(not row.get("conflict") and (task == "unmatch" or targets <= set(row["available"])),
+             "套件尚未全部具备当前门型的装配规则。", 409)
+        current = set(row["scopes"])
+        changed = current | targets if task == "match" else current - targets
+        if changed != current:
+            updates[member] = {s: v for s, v in row["_bindings"].items() if s in changed}
+    need(updates, "匹配状态已变化，请重新打开。", 409)
     db.execute(MATCH_SCHEMA)
-    db.execute("""INSERT INTO material_ae_matches(company,item,binding,revision,actor,updated)
-                  VALUES(?,?,?,1,?,?) ON CONFLICT(company,item) DO UPDATE SET binding=excluded.binding,
-                  revision=revision+1,actor=excluded.actor,updated=excluded.updated""",
-               (company, key, binding, actor, now))
-    return dict(id=key, matched=bool(binding), scopes=list(selected))
+    for member, selected in updates.items():
+        binding = json.dumps(selected, separators=(",", ":")) if selected else ""
+        db.execute("""INSERT INTO material_ae_matches(company,item,binding,revision,actor,updated)
+                      VALUES(?,?,?,1,?,?) ON CONFLICT(company,item) DO UPDATE SET binding=excluded.binding,
+                      revision=revision+1,actor=excluded.actor,updated=excluded.updated""",
+                   (company, member, binding, actor, now))
+    scopes = list(updates.get(key, record["scopes"]))
+    return dict(id=key, matched=bool(scopes), scopes=scopes, members=list(members))
 
 
 def draft_items(draft):

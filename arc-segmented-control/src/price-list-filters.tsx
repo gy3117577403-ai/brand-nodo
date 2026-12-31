@@ -18,6 +18,7 @@ import {isAE} from "./material-hub-data";
 import type {Layer} from "./material-hub";
 type Props={
   columnCount:number;
+  modelMode:boolean; switchMode:(on:boolean)=>void;
   rememberMode:(mode:string)=>void;
   launch:(layer:Layer)=>void; compact:boolean;condense:(on:boolean)=>void;
   specificationKey:(p:PriceRecord)=>string;
@@ -34,14 +35,14 @@ export function Command({children,onClick,active,disabled}:{children:ReactNode;o
     </Button>
   </Popover.Close>;
 }
-export function CatalogTools({query,update,list,showList,compact,condense,rememberMode,tryCost}:Props){
+export function CatalogTools({query,update,list,showList,compact,condense,rememberMode,tryCost,manager,manage,modelMode,switchMode}:Props){
   return <div className="price-toolbar pc-top">
-    <div className="md-search"><SearchField label="搜索物料" placeholder="名称、型号、编码、规格或分类"
+    <div className="md-search"><SearchField label="搜索物料" placeholder={modelMode?"物料、规格、图号或模型编号":"名称、型号、编码、规格或分类"}
       clearLabel="清空搜索" value={query.text} onValueChange={text=>update({text})}/></div>
-    {tryCost&&<Button type="button" size="sm" variant="secondary" onClick={e=>tryCost(e.currentTarget)}>成本试算</Button>}
-    <Segments className="pc-view" label="显示方式" value={list?compact?"紧凑":"列表":"图库"}
-      onValueChange={v=>{rememberMode(v);condense(v==="紧凑");showList(v!=="图库");}}
-      options={["列表","紧凑","图库"].map(label=>({value:label,label}))}/>
+    {!modelMode&&tryCost&&<Button type="button" size="sm" variant="secondary" onClick={e=>tryCost(e.currentTarget)}>成本试算</Button>}
+    <Segments className="pc-view" label="显示方式" value={modelMode?"模型管理":list?compact?"紧凑":"列表":"图库"}
+      onValueChange={v=>{switchMode(v==="模型管理");if(v==="模型管理")return;rememberMode(v);condense(v==="紧凑");showList(v!=="图库");}}
+      options={["列表","紧凑","图库",...manage&&isAE(manager.filter)?["模型管理"]:[]].map(label=>({value:label,label}))}/>
   </div>;
 }
 
@@ -129,6 +130,8 @@ function Operations({manager:m,canMaintain,manage,rows,kind,query:q}:Props){
 }
 export function Filters(props:Props&{children:ReactNode;add?:ReactNode}){
   const {manager:m,manage,hidden,query:q,update,arrange,layout,rows,list,reset}=props;
+  if(props.modelMode)return <div className="mh-header mh-line pc-actions" role="group" aria-label="AE 箱模型筛选和管理">
+    {props.children}<span className="pc-gap"/>{props.add}</div>;
   const chips=(["config","firstCategory","mesh","rate","formula","face"] as const)
     .filter(k=>q[k]&&(!hidden||k==="config"||k==="firstCategory"||k==="mesh"));
   const captions={config:"配置属性",rate:costLabel(props.kind),formula:"成本公式",face:"面价",firstCategory:"原档分类",mesh:"模型状态"};

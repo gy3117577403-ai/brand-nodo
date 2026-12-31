@@ -9,7 +9,8 @@ import {sectionsFor,fallbackSection} from "./material-sections";
 import {areaOf,optionName} from "./cabinet-areas";
 import {stripId} from "./assembly-structure";
 import {MatchPreview} from "./mount-match-preview";
-import {adapted,canPreviewRule} from "./mount-directory-data";
+import {aeKits,aeTariffs,kitWords} from "./ae-kits";
+import {adapted,canPreviewRule,matchMembers} from "./mount-directory-data";
 import {labels,loadLibrary,subjects,type Data} from "./mount-review";
 import {sampleSize} from "./mount-match-data";
 import {materialsChanged,notifyMaterialsChanged} from "./material-events";
@@ -30,7 +31,9 @@ function initial(data:Data,start?:ReviewLaunch){
   const options=scoped.length?scoped:candidates;
   const exact=start?.locate&&start.scope&&doors.includes(start.scope)?start.scope:undefined;
   const scope=exact??options.find(k=>r?.scopes.includes(k))??options.find(k=>r?.available.includes(k))??options[0]??doors[0];
-  return {scope,id:start?.id??"",done:!!r?.scopes.includes(scope)};
+  const item=data.items.find(p=>p.id===start?.id);
+  const members=item&&matchMembers(data.directory,item);
+  return {scope,id:start?.id??"",done:!!members?.length&&members.every(m=>m.scopes.includes(scope))};
 }
 
 export function MatchDialog({open,close,start}:Props){
@@ -78,20 +81,34 @@ export function MatchDialog({open,close,start}:Props){
   const words=tidy(query);
   const rows=useMemo(()=>{
     if(!data)return [];
-    const all=data.items.filter(p=>data.directory.adaptations?.[p.id]?.admitted.includes(scope)).map(p=>{
-      const slot=data.directory.doorStripRule?.code===p.code?{...p,id:stripId}:p;
-      const area=p.section||fallbackSection(areaOf(slot.id,p.code,p.name)),title=titleOf(slot);
-      return {p,area,title,done:adapted(data.directory,p,scope),ready:canPreviewRule(data.directory,p,scope),
-        text:tidy([area,title,p.name,p.code,p.modelCode,p.specification,p.material].filter(Boolean).join(" "))};
+    const dir=data.directory;
+    const granted=data.items.filter(p=>dir.adaptations?.[p.id]?.admitted.includes(scope));
+    const seen=new Set<string>();
+    const all=granted.flatMap(item=>{
+      const owner=aeTariffs[item.code];
+      if(owner&&!item.version&&granted.filter(m=>m.code===owner&&m.name===item.name&&m.version).length===1)return [];
+      const id=dir.adaptations?.[item.id]?.kit;
+      if(id&&seen.has(id))return [];
+      if(id)seen.add(id);
+      const kit=aeKits.find(k=>id==="kit:ae:"+k.id);
+      const members=id?granted.filter(m=>dir.adaptations?.[m.id]?.kit===id):[item];
+      // A legacy half-confirmation must open on the end still needing a match.
+      const p=members.find(m=>m.id===cursor.id)??members.find(m=>!adapted(dir,m,scope))??
+        members.find(m=>m.code===kit?.codes[0])??item;
+      const slot=dir.doorStripRule?.code===p.code?{...p,id:stripId}:p;
+      const area=p.section||fallbackSection(areaOf(slot.id,p.code,p.name)),title=kit?.name??titleOf(slot);
+      const ready=(!kit||members.length===2)&&members.every(m=>canPreviewRule(dir,m,scope));
+      return [{p,area,title,done:ready&&members.every(m=>adapted(dir,m,scope)),ready,members,
+        text:tidy([area,title,...members.flatMap(m=>[m.name,m.code,m.modelCode,m.specification,m.material,kitWords(m.code)])].filter(Boolean).join(" "))}];
     });
     return sectionsFor(data.info.structure?.order).flatMap(([area])=>all.filter(r=>r.area===area).sort((a,b)=>
       Number(b.ready)-Number(a.ready)||a.title.localeCompare(b.title,"zh-CN",{numeric:true})||a.p.code.localeCompare(b.p.code)));
-  },[data,scope]);
+  },[data,scope,cursor.id]);
   const found=rows.filter(r=>r.text.includes(words));
   const shown=found.filter(r=>r.done===done);
   // Keep a location request on the requested article even when the technical
   // record changes while the directory is loading. Never fall through to row 1.
-  const row=start?.locate?rows.find(r=>r.p.id===start.id):shown.find(r=>r.p.id===cursor.id)??shown[0];
+  const row=start?.locate?rows.find(r=>r.members.some(m=>m.id===start.id)):shown.find(r=>r.members.some(m=>m.id===cursor.id))??shown[0];
   const p=row?.p;
   const entry=list.find(s=>s.item.id===p?.id&&s.scope===scope);
   const dims=entry&&data&&row?.ready?sampleSize(entry,data):undefined;
@@ -102,7 +119,7 @@ export function MatchDialog({open,close,start}:Props){
     if(locked||!data)return;
     const keep=p&&data.directory.adaptations?.[p.id]?.admitted.includes(key);
     if(start?.locate&&!keep)return;
-    move({scope:key,id:keep?p.id:"",done:keep?adapted(data.directory,p,key):done});
+    move({scope:key,id:keep?p.id:"",done:keep?matchMembers(data.directory,p).every(m=>m.scopes.includes(key)):done});
   };
   function afterMatch(yes:boolean,all:boolean){
     if(!p)return;
@@ -123,10 +140,10 @@ export function MatchDialog({open,close,start}:Props){
     return [{id:area,title:<span className="am-group"><Icon/>{area}<small>{members.length}</small></span>,
       content:<div className="am-members">{!members.length&&<small className="am-empty-group">暂无{done?"已匹配":"未匹配"}物料</small>}{members.map(r=>
         <button type="button" key={r.p.id} aria-current={p?.id===r.p.id?"true":undefined} disabled={busy||loading}
-          title={r.title+" · "+r.p.code} onClick={()=>{
+          title={r.title+" · "+r.members.map(m=>m.code).join(" / ")} onClick={()=>{
             move({scope,id:r.p.id,done});if(narrow())fold(true);
           }}>
-          <span><b>{r.title}</b><small>{r.p.code}</small></span>
+          <span><b>{r.title}</b><small>{r.members.length>1?"1 套":r.p.code}</small></span>
           {r.done?<Check/>:r.ready?<ChevronRight/>:<small>{r.p.meshUrl?"缺规则":"缺模型"}</small>}
         </button>)}</div>}];
   });
@@ -179,12 +196,16 @@ export function MatchDialog({open,close,start}:Props){
                 <Segments label="预览柜型" variant="workbench" value={scope} onValueChange={changeDoor}
                   options={doors.map(value=>({value,label:labels[value],disabled:locked||!!start?.locate&&
                     (!p||!data.directory.adaptations?.[p.id]?.admitted.includes(value))}))}/>
+                {row&&row.members.length>1&&<select aria-label="查看套件装配位置" value={p?.id} disabled={locked}
+                  onChange={e=>move({scope,id:e.target.value,done})}>
+                  {row.members.map(m=><option key={m.id} value={m.id}>{m.kitPartName??m.code}</option>)}
+                </select>}
                 {dims&&<span className="am-dims">{dims.width} × {dims.height} × {dims.depth} mm</span>}
                 <span className="mr-spacer"/>
                 {loading?<span className="mr-spin" role="status" aria-label="正在同步"/>:
                   p&&<span className="ae-match-state" data-ok={row.done||undefined}>{start?.locate?(row.done?"技术已匹配":"技术未匹配"):done?"已匹配":"未匹配"}</span>}
               </div>
-              {p?<MatchPreview key={p.id} item={p} request={{id:p.id,scope,locate:start?.locate&&p.id===start.id}} data={data}
+              {p?<MatchPreview key={p.id} item={p} request={{id:p.id,scope,locate:start?.locate}} data={data}
                 entries={entry?[entry]:[]} busy={locked} wait={wait} syncMatch={notifyMaterialsChanged}
                 workspace={{afterMatch,auto,advance,title:row.title,hasNext:!!next}}/>:noRows}
             </div>

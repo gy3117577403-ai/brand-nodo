@@ -1,6 +1,6 @@
 import type { CostLibrary, MaterialCatalog, PriceRecord } from "./price-library-api";
 import { attachmentCategory } from "./attachment-categories";
-import { kitWords } from "./ae-kits";
+import { aeTariffs,kitWords } from "./ae-kits";
 import { boundCost, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
@@ -111,13 +111,23 @@ const purchaseDrawings=["JN-ATT-009-LIMIT","JN-ATT-009-LIGHT","JN-ATT-012","JN-A
 // Purchasing rates remain separate records with their original units and revision.
 export function specificationParents(items:PriceRecord[]){
   const parents=new Map<string,PriceRecord>();
+  // Only the registered AE tariff codes may use these drawings. They keep
+  // independent amounts and revisions. There is no fitting on the tariff.
+  for(const p of items){
+    const code=aeTariffs[p.code];
+    if(!code||p.customModel||p.version||p.modelCode||p.meshUrl||p.selectable===false)continue;
+    const models=items.filter(v=>v.code===code&&!!v.version&&!!v.modelCode&&!v.customModel&&
+      v.unit===p.unit&&v.measure===p.measure&&v.name===p.name&&cabinetGroup(v)===cabinetGroup(p));
+    if(models.length===1)parents.set(p.id,models[0]);
+  }
   const eligible=items.filter(p=>p.kind==="auxiliary"&&p.selectable!==false);
   for(const model of purchaseDrawings){
     const drawings=eligible.filter(p=>p.code===model);
     if(drawings.length!==1)continue;
     const head=drawings[0];
     for(const p of eligible){
-      if(p!==head&&p.code.startsWith("JN-XL-")&&cabinetGroup(p)===cabinetGroup(head)){
+      if(p!==head&&p.code.startsWith("JN-XL-")&&!p.customModel&&!p.version&&!p.meshUrl&&
+         p.name===head.name&&cabinetGroup(p)===cabinetGroup(head)){
         parents.set(p.id,head);
         parents.set(head.id,head);
       }
@@ -135,7 +145,7 @@ export function specificationKeys(items:PriceRecord[],parents=specificationParen
   };
 }
 
-const drawingCodes=new Set([jpPanelDrawing,"FJ.AE.DZ.500.100.250",...purchaseDrawings,"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"]);
+const drawingCodes=new Set([jpPanelDrawing,...Object.values(aeTariffs),"FJ.AE.DZ.500.100.250",...purchaseDrawings,"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"]);
 export const parentDrawing=(p:PriceRecord)=>drawingCodes.has(p.code);
 
 const specOrder=new Intl.Collator("zh-CN",{numeric:true});

@@ -27,7 +27,7 @@ export const details=[
   ["防雨顶","位于箱体上方，为柜顶提供遮挡。"],
   ["门限位器","限制柜门开启位置。"],
   ["底座","在柜体下方提供支承空间。"],
-  ["配套锁杆","随门锁联动，用于柜门的多点锁闭。"]
+  ["锁杆（MS821）","随门锁联动，用于柜门的多点锁闭。"]
 ];
 export const doorText=(door:number)=>["左单门","右单门","双开门"][door];
 export const numeral=(n:number)=>String(n).padStart(2,"0");

@@ -7,7 +7,7 @@ export type ScopeChange = {
 };
 
 export class ScopeChanged extends Event {
-  constructor(readonly changes: Map<string, ScopeChange>, readonly recheck: boolean) { super(materialsChanged); }
+  constructor(readonly changes: Map<string, ScopeChange>, readonly recheck: boolean, readonly batch?: number) { super(materialsChanged); }
 }
 export const materialsChanged = "nodo-materials-changed";
 // The workbench and the price library can be separate bundles in one tab.
@@ -52,11 +52,11 @@ function broadcast() {
   try { channel?.postMessage("refresh"); } catch { /* The local commit still stands. */ }
 }
 
-export function notifyScopeChanged(changes: ScopeChange[], recheck = true) {
+export function notifyScopeChanged(changes: ScopeChange[], recheck = true, batch?: number) {
   const delta = new Map(changes.map(({id, before, after}) => [id, {
     id, before: {version: before.version},
     after: {version: after.version, targets: after.targets, aeRule: after.aeRule},
   }]));
-  window.dispatchEvent(new ScopeChanged(delta, recheck));
+  window.dispatchEvent(new ScopeChanged(delta, recheck, batch));
   broadcast();
 }

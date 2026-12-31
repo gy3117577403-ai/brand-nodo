@@ -140,7 +140,7 @@ export function Adjust({panel,sheet,info,items,busy,cancel,submit,error}:Props) 
         <label><input type="radio" name="scope" checked={!cancelGroup} onChange={()=>setCancelGroup(false)}/>仅移除当前物料</label>
         {row?.group&&<label><input type="radio" name="scope" checked={cancelGroup}
           onChange={()=>setCancelGroup(true)}/>本柜不配{row.group}，改尺寸后仍生效</label>}
-        {row?.group==="门锁"&&<small>配套锁杆随实际采用的 MS821 调整。</small>}
+        {row?.group==="门锁"&&<small>锁杆（MS821）随实际采用的 MS821 调整。</small>}
       </div>}
       {picker&&<>
         <input type="search" autoFocus aria-label="搜索可用物料" placeholder="搜索名称、编码或规格"

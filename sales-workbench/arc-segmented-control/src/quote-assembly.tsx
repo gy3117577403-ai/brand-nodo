@@ -166,7 +166,7 @@ const innerLocks = [
   { value: "auto", label: "按门高" }, { value: "MS813", label: "MS813" },
   { value: "MS821", label: "MS821" }, { value: "none", label: "不装" },
 ];
-const fittings = [["hinges", "铰链"], ["brace", "弯角件"], ["strip", "门安装条"], ["lift", "提升器"]] as const;
+const fittings = [["hinges", "铰链"], ["brace", "弯角件"], ["strip", "安装条"], ["lift", "提升器"]] as const;
 
 function innerSelection(inner: InnerAssembly, draft: InnerEquipment): InnerEquipment {
   const has = (key: keyof InnerEquipment) => inner.options.includes(key);

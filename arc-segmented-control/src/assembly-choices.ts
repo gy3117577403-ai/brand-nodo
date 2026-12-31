@@ -126,7 +126,7 @@ export function difference(a:Sheet,b:Sheet){
   if(panels(a)?.config.braceVariant!==panels(b)?.config.braceVariant)
     changes.push("弯角件改为 "+(panels(b)?.config.braceVariant??"可调弯角件"));
   const strips=(s:Sheet)=>panels(s)?.strips?.perUnit??0;
-  if(strips(a)!==strips(b))changes.push("门安装条 "+strips(a)+" → "+strips(b)+" 根");
+  if(strips(a)!==strips(b))changes.push("安装条 "+strips(a)+" → "+strips(b)+" 根");
   if(!panels(b)?.config.braceDisabled&&switchesLock(fittedLock(a),fittedLock(b)))changes.push("弯角件边距随新锁型调整");
   if(a.linkage?.settings.foam!==b.linkage?.settings.foam)changes.push(b.linkage?.settings.foam?"恢复发泡条":"移除发泡条");
   else if(!!a.linkage?.foam?.manual!==!!b.linkage?.foam?.manual)

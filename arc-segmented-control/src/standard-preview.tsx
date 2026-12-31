@@ -129,8 +129,7 @@ export function StandardPreview({ info, scope, close }: {info:MaterialCatalog;sc
                       <span>× {line.perUnit} 套</span>
                       {priced&&<b data-missing={subtotal===null}>{subtotal===null?"待补价":amount(subtotal)}</b>}
                     </summary>
-                    <div>{pair.parts.map(p=><p key={p.id} title={p.code}>{aeKitPartName(p.code,p.name)} · {p.perUnit} {p.unit}
-                      {priced&&(" · "+(p.subtotal==null?"待补价":amount(p.subtotal)))}</p>)}</div>
+                    <div><p>{pair.kit.id==="rods"?"跟随 MS821 大锁 · 上、下各一根":"跟随 AE04 内门板 · 铰链侧、锁侧各一件"}</p></div>
                   </details>;
                 }
                 return <details key={line.id} className="std-result">

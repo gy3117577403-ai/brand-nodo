@@ -28,7 +28,7 @@ export function Identity({row,manager:m,manage,open,preview,selected,code}:Omit<
   const title=[name,caption,group?.paired?"":specificationLabel(p)].filter(Boolean).join(" · ");
   return <div className="md-item" data-item={p.id} data-selected={selected||undefined} data-grouped={!!group||undefined}>
     {manage&&<Checkbox aria-label={"选择 "+title} disabled={!!group?.paired}
-      title={group?.paired?"请在分件档案中分别维护":undefined} checked={m.selected.includes(p.id)} onCheckedChange={()=>m.toggle(p.id)}/>}
+      title={group?.paired?"套件按套维护":undefined} checked={m.selected.includes(p.id)} onCheckedChange={()=>m.toggle(p.id)}/>}
     <Thumbnail key={posterKey(p)} item={name===p.name?p:{...p,name}}
       preview={()=>group?.paired&&target.current?open(p,target.current):preview(p)}/>
     <button ref={target} type="button" className="md-name" title={code?title:undefined} data-overflow-tip={code?undefined:name} aria-label={"查看 "+title} onClick={e=>open(p,e.currentTarget)}>
@@ -91,7 +91,7 @@ export function Actions({row,manager:m,manage,open,info,launch,guard,explain}:Ro
   }
   const title=row.group?.name??row.name;
   if(row.group?.paired)return <div className="pc-more" ref={target}>
-    <button className="md-icon" type="button" aria-label={"查看"+title+"分件"} title="查看分件" onClick={details}><FileText size={16}/></button>
+    <button className="md-icon" type="button" aria-label={"查看"+title+"套件"} title="套件详情" onClick={details}><FileText size={16}/></button>
   </div>;
   return <div className="pc-more" ref={target}>
     <Menu title={"管理 "+title} icon align="end" trigger={<Ellipsis size={17}/>}>

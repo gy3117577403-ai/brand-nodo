@@ -20,7 +20,9 @@ export function kitEntries<T extends Part>(rows: readonly T[]): Entry<T>[] {
     const scopes = new Map<string, T[]>();
     for (const row of rows) {
       if (row.kitId ? row.kitId !== "kit:ae:" + kit.id : !kit.codes.includes(row.code ?? "")) continue;
-      const key = JSON.stringify([row.lineId, row.parentItemId, row.group, row.position, !!row.inner]);
+      // The two stock positions are intentionally different. Require the same
+      // line, parent, cost group and inner/outer installation, plus exact codes.
+      const key = JSON.stringify([row.lineId, row.parentItemId, row.group, !!row.inner || !!row.key?.startsWith("inner:")]);
       const parts = scopes.get(key) ?? [];
       parts.push(row);
       scopes.set(key, parts);
@@ -30,10 +32,13 @@ export function kitEntries<T extends Part>(rows: readonly T[]): Entry<T>[] {
       const [first, second] = parts;
       const quantity = first.quantity ?? first.perUnit;
       const roles = kit.id === "posts" ? ["hinge","lock"] : ["top","bottom"];
+      const distinct = kit.codes.every(code => parts.some(p => p.code === code));
       const matched = first.kitId || second.kitId
-        ? first.kitId === second.kitId && roles.every(role => parts.some(p => p.kitRole === role))
-        : first.code !== second.code;
-      if (!matched || (first.id ?? first.key) === (second.id ?? second.key) || first.unit !== second.unit ||
+        ? first.kitId === second.kitId && roles.every((role,i) => parts.some(p =>
+            p.kitRole === role && (!p.code || p.code === kit.codes[i])))
+        : distinct;
+      const id = first.id ?? first.key;
+      if (!matched || id && id === (second.id ?? second.key) || first.unit !== second.unit ||
           !quantity || (quantity < 0 && !first.key) || !Number.isInteger(quantity) ||
           quantity !== (second.quantity ?? second.perUnit) || first.total !== second.total) continue;
       pairs.set(first, { first, kit, members: [first, second], quantity });

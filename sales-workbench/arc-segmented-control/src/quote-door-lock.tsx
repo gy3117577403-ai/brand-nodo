@@ -11,7 +11,7 @@ const notes: Record<DoorLockChoice, string> = {
   stock: "按门型和尺寸自动匹配",
   MS813: "每台 1 把",
   "MS813-pair": "每台 2 把",
-  MS821: "配套锁杆随装配清单带入",
+  MS821: "锁杆（MS821）随装配清单带入",
   none: "同时移除上下锁杆",
 };
 

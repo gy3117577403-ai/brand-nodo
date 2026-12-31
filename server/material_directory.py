@@ -57,6 +57,10 @@ _XL_DRAWINGS = {
 
 def cabinet_group(meta, item):
     """Identity of a product, independent of the particular SKU being displayed."""
+    from ae_kits import kit_of
+    kit = kit_of(meta.get("code"))
+    if kit:
+        return kit
     name = "".join(normal(meta["name"]).split())
     code = normal(meta.get("code", "")).upper()
     model = normal(meta.get("materialModel") or "").upper()

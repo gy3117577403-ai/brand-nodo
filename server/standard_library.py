@@ -82,7 +82,7 @@ def _items(db, company, target, info, *, inventory=None, book=None):
         match = matches.get(key) or {}
         fitted = bool(match and match.get("version") == item.get("version") and
                       any(scope.split(":")[0] == target for scope in match["scopes"]))
-        items[key] = dict(id=key, name=item["name"], code=item["code"], kind=item["kind"],
+        items[key] = dict(id=key, name=ae_kits.business_name(item["code"], item["name"]), code=item["code"], kind=item["kind"],
                           variant=item.get("standardVariant", standards.VARIANTS.get(item.get("specification"), "")),
                           fitted=fitted, optional=fitted and not match.get("linked") and
                           not material_fittings.locate_only(item["code"], item.get("version")),
@@ -154,7 +154,7 @@ def _example(items, target):
             tests = [dict(field="parentCode", op="=", value=standards.AE_LARGE_LOCK)]
             add("rods", items[RODS]["name"], "conditional", "lock", rules=[branch(RODS, tests, 1)])
     if strip := find("FJ.AE.AZT.477"):
-        add("strip", items[strip]["name"], "optional", "outside", strip)
+        add("strip", items[strip]["name"], "optional", "outside", strip, "door")
     lift = ae_linkage.PROFILE["liftingRule"]
     tiers = [(lift["code"], [dict(field="depth", op=op, value=lift["fourFromDepth"])], lift[qty])
              for op, qty in (("<", "quantity"), (">=", "deepQuantity"))]
@@ -232,6 +232,12 @@ def read(db, company, query, editable):
         nodes = _definition(db, company, source, live)
     else:
         nodes = _example(items, target)
+    for node in nodes:
+        keys = _keys(node)
+        if len(keys) == 1:
+            item = items.get(next(iter(keys)))
+            if item and (item["id"] in KITS or item["code"] in ae_kits.CATALOG["names"]):
+                node["name"] = item["name"]
     hidden = set().union(*_members(items).values())
     import material_structure
     choices = [v for k, v in items.items() if k not in hidden]

@@ -367,7 +367,9 @@ def _price(pick, item, sheet, fields, library, bindings, today):
         row["formula"] = operands + (" × 每米单价" if row["measure"] == "metre" else " × 单价")
         if not item:
             raise parts.Incomplete("未匹配每米单价" if row["measure"] == "metre" else "未匹配价格档案")
-        if item["kind"] == "accessory":
+        if item["kind"] == "accessory" and parts.fixed_post(item, item.get("price"), bindings.get(item["id"])):
+            row.update(priceSource="内门立柱 · 已计入自制件", amount=0, formula="随套计价")
+        elif item["kind"] == "accessory":
             # Use the signed catalogue identity, not the material name inferred
             # by the technical renderer. The full manufactured rate is never added.
             identity = dict(perUnit=pick["perUnit"], modelVersion=pick.get("modelVersion"))

@@ -366,7 +366,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     if(qty&&(!core?.doorStripRule||core.doorStripRule.revision!==rule.revision||
        !v||v.perUnit!==qty||v.revision!==rule.revision||Math.abs(v.span+2*rule.end-v.length)>.001||
        JSON.stringify(panels?.config.strips?.rows)!==JSON.stringify(rows))||!qty&&v||selected||installed.length)
-      problems.add("门安装条版次、位置或用量与本柜不符，请重新选配。");
+      problems.add("安装条版次、位置或用量与本柜不符，请重新选配。");
     for(const reason of [...panels?.issues??[],...core?.controls?.issues??[],...core?.fastening?.issues??[]])problems.add(reason);
   }else if(input.entry.brace){
     const core=sheet.structurePlan,panels=core?.panels,b=panels?.brace,rule=input.entry.brace.rule;

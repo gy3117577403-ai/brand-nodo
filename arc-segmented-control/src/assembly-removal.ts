@@ -35,7 +35,7 @@ export function detach(sheet:Sheet,d:CabinetDraft,id:string,source:string,row?:B
     return {patch:changePlate(active,editPlate({base,rule:base.mountPlateRule,manual:true},true)),impact};
   if(id===braceId&&base.panels)
     return {patch:setBraces(active,sheet,false),impact:base.panels.strips?
-      "门安装条同时停用，保留孔排和位置。":"保留弯角件参数，随时可恢复。"};
+      "安装条同时停用，保留孔排和位置。":"保留弯角件参数，随时可恢复。"};
   const hp=sheet.hingePlan;
   if(id===tubeId&&hp?.joint?.manual){
     const hingeSettings={hingeTop:hp.top,hingeBottom:hp.bottom,sides:hp.sides,middle:hp.middle,...d.hingeSettings};

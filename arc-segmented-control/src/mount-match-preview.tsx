@@ -9,7 +9,7 @@ import {contactText} from "./lock-clearance";
 import {useAssemblyMeshes} from "./fitting-data";
 import {ModelViewer} from "./price-model-viewer";
 import {errorText} from "./standard-config";
-import {adapted,canPreviewRule} from "./mount-directory-data";
+import {adapted,canPreviewRule,matchMembers} from "./mount-directory-data";
 import {labels,type Subject,type Data} from "./mount-review";
 import {loadMatch,sampleSize,parameters,type Detail,type Spot} from "./mount-match-data";
 import type {Child} from "./welded-assemblies";
@@ -31,8 +31,9 @@ export function MatchPreview(props:Props){
   const {data,item,entries,request}=props;
   const [scope,choose]=useState(request.scope),[tab,select]=useState("place");
   const s=props.workspace?entries[0]:entries.find(q=>q.scope===scope)??entries.find(q=>canPreviewRule(data.directory,item,q.scope))??entries[0];
-  const ready=!!s&&canPreviewRule(data.directory,item,s.scope);
-  const matched=!!s&&adapted(data.directory,item,s.scope);
+  const members=matchMembers(data.directory,item);
+  const ready=!!s&&canPreviewRule(data.directory,item,s.scope)&&members.every(row=>row.available.includes(s.scope));
+  const matched=!!s&&adapted(data.directory,item,s.scope)&&members.every(row=>row.scopes.includes(s.scope));
   const size=s&&sampleSize(s,data);
   const rule=ready?data.directory.adaptations?.[item.id]?.quick?.[s.scope]:undefined;
   // Carry the comparison between compatible cabinets, without changing either default.
@@ -88,8 +89,11 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
   const cache=useMemo(()=>new Map<Selection|undefined,Detail>(),[data,attempt]);
   const writing=useRef(false);
   const record=data.directory.adaptations?.[item.id];
-  const matched=!!s&&!!record?.scopes.includes(s.scope);
-  const remaining=record?.available.filter(k=>!record.scopes.includes(k))??[];
+  const members=matchMembers(data.directory,item);
+  const paired=!!record?.kit;
+  const complete=(key:string)=>members.length>0&&members.every(r=>r.scopes.includes(key));
+  const matched=!!s&&complete(s.scope);
+  const remaining=record?.available.filter(k=>!complete(k))??[];
   const [action,run]=useState<"all"|"current">();
   // A closed view must not hide a collision with the selected part during unlock.
   const risk=useMemo(()=>{
@@ -160,7 +164,7 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
     const frame=requestAnimationFrame(()=>{located.current=true;zoom(v=>v+1);});
     return ()=>cancelAnimationFrame(frame);
   },[request.locate,result,pending,meshError,ids,assets]);
-  const reason=!item.meshUrl?"缺少可用于装配的三维模型。":!s?"该柜型尚未建立装配规则。":
+  const reason=record?.conflict?record.conflict:paired&&!ready?"套件未同时满足当前门型的装配条件。":!item.meshUrl?"缺少可用于装配的三维模型。":!s?"该柜型尚未建立装配规则。":
     item.code==="CL253-1"?"此型号只有参考模型，铰链轴线与叶片孔距还没有对应的装配规则。":
     s.reason||"当前型号与该柜型的装配规则不一致。";
   const toggle=through??current?.through??false;
@@ -231,21 +235,21 @@ function MatchBody({s,ready,rule,value,change,tab,select,data,request,item,works
       </div>
       {s&&!request.locate&&<div className="ae-match-foot">
         {workspace&&ready&&record&&<div className="am-scopes" role="group" aria-label="匹配范围">
-          {record.admitted.map(k=><span key={k} data-confirmed={record.scopes.includes(k)||undefined}
-            aria-label={labels[k]+(record.scopes.includes(k)?"已匹配":"未匹配")}>
-            {labels[k]}{record.scopes.includes(k)?" ✓":""}</span>)}
+          {record.admitted.map(k=><span key={k} data-confirmed={complete(k)||undefined}
+            aria-label={labels[k]+(complete(k)?"已匹配":"未匹配")}>
+            {labels[k]}{complete(k)?" ✓":""}</span>)}
         </div>}
         {saveError&&<small role="alert">{saveError}</small>}
         {!workspace&&(!ready||s.ready)&&<Button variant="ghost" size="sm" disabled={busy} onClick={()=>edit(s)}>{ready?"核对装配规则":"查看装配定义"}</Button>}
         {workspace&&ready&&!matched&&workspace.hasNext&&<div className="am-auto">
           <Checkbox label="确认后下一件" checked={workspace.auto} disabled={busy} onCheckedChange={v=>workspace.advance(v===true)}/>
         </div>}
-        {workspace&&ready&&record&&record.available.length===record.admitted.length&&remaining.some(k=>k!==s.scope)&&
+        {workspace&&ready&&record&&record.available.length===record.admitted.length&&members.every(r=>record.available.every(k=>r.available.includes(k)))&&remaining.some(k=>k!==s.scope)&&
           <Button size="sm" variant="secondary" loading={action==="all"} disabled={blocked}
-            onClick={()=>changeMatch(true)} title={remaining.map(k=>labels[k]).join("、")}>匹配全部柜型</Button>}
+            onClick={()=>changeMatch(true)} title={remaining.map(k=>labels[k]).join("、")}>{paired?"整套匹配全部柜型":"匹配全部柜型"}</Button>}
         {ready&&<Button size="sm" variant={matched?"secondary":"primary"} loading={action==="current"}
           disabled={busy||(!matched&&blocked)} onClick={()=>changeMatch()}>
-          {matched?"取消匹配":"确认匹配"} · {labels[s.scope]}
+          {paired?(matched?"整套取消匹配":"整套匹配"):(matched?"取消匹配":"确认匹配")} · {labels[s.scope]}
         </Button>}
       </div>}
     </aside>

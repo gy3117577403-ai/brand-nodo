@@ -20,7 +20,8 @@ type Base={manager:Manager;info:MaterialCatalog;query:Query;update:(q:Partial<Qu
 export type Layer={mode:"assign"|"classify"|"order"|"retire"|"import"|"coverage";items:PriceRecord[];search?:string};
 type Launch=(layer:Layer)=>void;
 type Progress={key:string;confirmed:number;total:number;issue:number;trial:number}[];
-export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,ready}:Base&{
+export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,ready,modelMode}:Base&{
+  modelMode?:boolean;
   progress:Progress;launch:Launch;ready:boolean;
 }){
   const [term,search]=useState("");
@@ -32,7 +33,7 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
   };
   const hits=progress.reduce((n,v)=>n+v.confirmed,0);
   const total=progress.reduce((n,v)=>n+v.total,0);
-  const pct=total?Math.round(hits/total*100):0;
+  const pct=total?Math.floor(hits*1000/total)/10:0;
   const door=(title:string,key:string,hand="")=><button key={key+hand} type="button"
     aria-pressed={key===scope&&(q.hand||"")===hand} onClick={()=>pick(key,hand)}>{title}</button>;
   const title=family?cabinetName(family):scope?targetName(info,scope):"物料总库";
@@ -58,9 +59,9 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
         onClick={()=>update({affiliation:key})}>{key||"全部"}</Command>)}
     </Menu>}
     {family&&!ae&&<span className="mh-hint">三维装配待开发</span>}
-    {ae&&manage&&<button className="mh-progress" type="button" disabled={!ready} onClick={()=>launch({mode:"coverage",items:[]})}
+    {ae&&manage&&!modelMode&&<button className="mh-progress" type="button" disabled={!ready} onClick={()=>launch({mode:"coverage",items:[]})}
         title="查看装配方式图例、各门型可装组数与异常数">
-        可装进度<meter min={0} max={100} value={pct}/><b>{ready&&total?pct+"%":"—"}</b></button>}
+        装配匹配<meter min={0} max={100} value={pct}/><b>{ready&&total?pct+"%":"—"}</b></button>}
     <div className="mh-switch mh-source">{(Object.keys(sourceLabels) as Source[]).map(k=>
       <button key={k} type="button" aria-pressed={(q.origin||"all")===k} onClick={()=>{
         update({origin:k,category:"",firstCategory:"",formula:""});
@@ -70,14 +71,14 @@ export function HubHeader({manager:m,info,query:q,update,manage,progress,launch,
           history.replaceState(history.state,"",u);
         }
       }}>{sourceLabels[k]}</button>)}</div>
-    {ae&&manage&&<Menu title="筛选装配状态" active={!!q.assembly&&q.assembly!=="安全清理"||!!q.automatic}
+    {ae&&manage&&!modelMode&&<Menu title="筛选装配状态" active={!!q.assembly&&q.assembly!=="安全清理"||!!q.automatic}
       trigger={q.automatic?"可自动装配":q.assembly&&q.assembly!=="安全清理"?q.assembly:"装配筛选"}>
       {["",...assemblyFilters].map(key=>
         <Command key={key} active={!q.automatic&&(q.assembly||"")===key}
           onClick={()=>update({assembly:key,automatic:false})}>{key||"全部状态"}</Command>)}
       <Command active={q.automatic} onClick={()=>update({automatic:!q.automatic,assembly:""})}>仅看可自动装配</Command>
     </Menu>}
-    {ae&&manage&&<button type="button" className="mh-clean" disabled={!ready&&q.assembly!=="安全清理"}
+    {ae&&manage&&!modelMode&&<button type="button" className="mh-clean" disabled={!ready&&q.assembly!=="安全清理"}
       aria-pressed={q.assembly==="安全清理"} title="仅筛出整组无装配、配置依赖和单据引用的物料，不自动移出"
       onClick={()=>{m.batchMode(false);update({automatic:false,assembly:q.assembly==="安全清理"?"":"安全清理"});}}>
       <ShieldCheck size={14}/>安全清理</button>}

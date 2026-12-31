@@ -121,7 +121,7 @@ function candidate(p: PriceRecord, d: CabinetDraft, info: MaterialCatalog, spec:
   if(crossCodes.includes(code) && !p.fitting.revision && spec.width<cross.width+2*(spec.frameGauge??0))
     return issue("尺寸不符","柜内净宽不足以容纳 "+cross.width+" mm 横装件。");
   const present=(code:string)=>d.parts.some(i=>i.code===code && i.id!==replacing);
-  if(code===cover && !present(base))return issue("缺少配套","底座盖板需要先安装底座焊接总成。",base);
+  if(code===cover && !present(base))return issue("缺少配套","底座盖板需要先安装底座。",base);
   if(innerModel(p) && code!==inner.codes.leaf && !present(inner.codes.leaf))
     return issue("缺少配套","请先选内门板，试装时将同时核对两款立柱。",inner.codes.leaf);
   if(code===plateCode)return issue("随件配套","吊环加强板由采购件中的 M12 吊环自动带入。");

@@ -183,6 +183,8 @@ def save(db, company, data, actor, now, roots):
         need(meta.get("customModel") or not meta.get("mesh") or current.get("template")=="panel",
              "该物料沿用专用装配。请选择另存新件，保留原件的开孔与联动。",409)
 
+    from ae_model_index import identity_check
+    identity_check(db, company, key, meta)
     raw = data.get("rules")
     need(isinstance(raw,dict) and 1<=len(raw)<=len(fit.MODELS) and all(k in fit.MODELS for k in raw),
          "请至少选择一种适用柜型。")

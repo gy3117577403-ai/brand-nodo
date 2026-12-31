@@ -66,7 +66,9 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false, load
 // Directory details already read the mesh to derive dimensions. Use those same
 // parts for the preview, keeping the existing item viewer's lazy path intact.
 export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, viewportRef, poster, traveling = false,
-  record, controls, onRematch, loadingIndicator }: {
+  record, controls, onRematch, loadingIndicator, children }: {
+  inspect?: boolean;
+  children?: ReactNode;
   name: string;
   loadingIndicator?: ReactNode;
   meshUrl: string | null;
@@ -133,6 +135,7 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
   }
 
   return <div className="price-model-block">
+    {children}
     <div className="price-viewport" ref={viewportRef} aria-label={name + " 三维视口"}>
       {poster && <img className="price-model-poster" src={poster} alt=""
         data-visible={covering || undefined} data-flying={traveling || undefined} aria-hidden="true" />}

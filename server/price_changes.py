@@ -64,6 +64,8 @@ def history(db, company, key, allowed):
 
 def apply(db, company, data, actor, allowed):
     import price_library as prices
+    if "kit" in data:
+        return prices.ae_kits.update(db, company, data, actor, allowed)
     rows = data.get("rows")
     need(db.in_transaction and isinstance(rows, list) and 1 <= len(rows) <= 500, "每批可录入 1–500 个价格。")
     seen = set()

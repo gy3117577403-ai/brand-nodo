@@ -23,6 +23,8 @@ import { FacePriceManager } from "./face-price-manager";
 import { categoryOf, costLabel, catalogEntries, specificationParents, specificationGroups, specificationKeys, parentDrawing, specificationPrices, orderedSpecifications, editable, emptyQuery, listProgress, matchingPart, normalize, preferences,
   type Layout, type Entry, type Query } from "./price-list-data";
 import "./price-material-list.css";
+import {ModelManagement} from "./ae-model-management";
+import {modelRegister} from "./ae-model-register";
 import {useCatalogDirectory} from "./mount-directory-data";
 import {MaterialRemoval, type RemovalHandle} from "./material-removal";
 import {AddMaterials, HubHeader, HubDialog, StructureTree, MatchBadge, AssemblyMethod, AssemblyDetails, type Layer} from "./material-hub";
@@ -52,10 +54,12 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
   const library=!hidden&&kind==="accessory"?data.costLibrary:undefined;
   const [{layout:initial,resume}]=useState(()=>preferences(storage,scope,hidden));
+  const [showModels,setModels]=useState(()=>manage&&isAE(scope)&&new URLSearchParams(location.search).get("layout")==="models");
+  const modelMode=showModels&&manage&&isAE(scope);
   const [layout,saveLayout]=useState(initial);
   const [query,setQuery]=useState<Query>(()=>{
     const view=new URLSearchParams(location.search).get("library");
-    return {...resume.query,origin:view==="accessory"||view==="auxiliary"?view:"all"};
+    return {...(modelMode?emptyQuery:resume.query),origin:view==="accessory"||view==="auxiliary"?view:"all"};
   });
   const [layer,launch]=useState<Layer>();
   const [compact,condense]=useState(false);
@@ -86,15 +90,20 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   // Immutable price records are replaced on save. Discard the cache as
   // soon as the catalog, price rules, active cabinet or permissions change.
   const single=useMemo(()=>new WeakMap<PriceRecord,Entry>(),[info,scope,library,hidden]);
-  const catalog=useMemo(()=>catalogEntries(data.items,info,scope,library,single).sort((a,b)=>
+  // An unassigned price row can belong to a live product family. Only
+  // explicit AE memberships participate in the cabinet's spec selector.
+  const exposed=useMemo(()=>isAE(scope)?data.items.filter(p=>assigned(p,info,scope)&&
+    p.targets?.some(t=>t==="AE"||t==="AE-101"||t==="AE-202")):data.items,[scope,info,data.items]);
+  const catalog=useMemo(()=>catalogEntries(exposed,info,scope,library,single).sort((a,b)=>
     (a.p.sectionRank??99)-(b.p.sectionRank??99) || (hidden||byCode?0:Number(b.price!==null)-Number(a.price!==null)) ||
     orderByCode.compare(a.p.code||a.name,b.p.code||b.name)||orderByCode.compare(a.spec,b.spec)),
-    [data.items,info,scope,hidden,byCode,library,single]);
+    [exposed,info,scope,hidden,byCode,library,single]);
   const firstCategories=useMemo(()=>[...new Set(catalog.map(row=>row.firstCategory))].sort(orderByCode.compare),[catalog]);
   const categories=useMemo(()=>{
     const actual=catalog.map(row=>categoryOf(row.p)).filter(Boolean);
     return attachmentCategories(info.categories,[kind],actual);
   },[catalog,info,kind]);
+  const attachable=useMemo(()=>isAE(scope)?catalogEntries(data.items,info,scope,library,single):catalog,[scope,data.items,info,library,single,catalog]);
   const models=useMemo(()=>catalog.map(row=>row.p),[catalog]);
   const scopeOf=useMemo(()=>cabinetView(data.items,info),[data.items,info]);
   const parents=useMemo(()=>specificationParents(models),[models]);
@@ -116,6 +125,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const removal=useRef<RemovalHandle>(null);
   const {directory,failed,reload}=useCatalogDirectory(manage);
   const ae=manage&&isAE(scope);
+  const registry=useMemo(()=>ae?modelRegister(data.items,directory,scope,query.hand):undefined,[ae,data.items,directory,scope,query.hand]);
   const [evidence,explain]=useState("");
   const verdicts=useMemo(()=>{
     const map=new Map(catalog.map(row=>[row.id,verdict(row,scope,query.hand||"",directory)]));
@@ -138,6 +148,11 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const projected=useMemo(()=>ae?catalog.map(r=>configured(r,verdicts.get(parents.get(r.id)?.id??r.id))):catalog,
     [ae,catalog,verdicts,parents]);
   const progress=useMemo(()=>doors(scope,query.hand).map(key=>{
+    if(registry){
+      const cells=registry.active.flatMap(g=>g.cells.filter(c=>c.key===key&&c.shown));
+      return {key,confirmed:cells.filter(c=>c.done).length,total:cells.length,issue:cells.filter(c=>c.kind==="issue").length,
+        trial:cells.filter(c=>c.kind==="trial").length};
+    }
     const covered=new Map<string,Cell>();
     const rank=(c:Cell)=>c.kind==="issue"?3:c.kind==="pending"?2:c.kind==="trial"?1:0;
     for(const {p,id} of catalog){
@@ -150,7 +165,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     const entries=[...covered.values()];
     return {key,confirmed:entries.filter(c=>c.done).length,total:entries.length,
       issue:entries.filter(c=>c.kind==="issue").length,trial:entries.filter(c=>c.kind==="trial").length};
-  }),[scope,query.hand,catalog,info,verdicts,specificationKey,parents,scopeOf]);
+  }),[scope,query.hand,catalog,info,verdicts,specificationKey,parents,scopeOf,registry]);
   const matchedItems=new Map<string,PriceRecord>();
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   const [selectedSizes,setSelectedSizes]=useState<Record<string,string>>({});
@@ -259,6 +274,14 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     const p=items.find(item=>item.id===selectedSpecs[key])??
       items.find(p=>p.id===display.get(key))??items.find(parentDrawing)??items[0];
     const entry=byId.get(p.id)!;
+    // An AE price specification can be purchased or made. Keep its price
+    // editor on the real SKU, and its image and mount action on the drawing.
+    const drawing=parents.get(p.id);
+    if(drawing&&drawing!==p){
+      const owner=byId.get(drawing.id)!;
+      activeRates.set(owner.id,entry);
+      return {...owner,price:entry.price,face:entry.face,spec:entry.spec,assembly:verdicts.get(owner.id)!.label};
+    }
     if(entry.linkedRate)activeRates.set(p.id,entry.linkedRate);
     return {...entry,...sizeHits.get(p.id),assembly:verdicts.get(p.id)!.label};
   });
@@ -282,7 +305,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     const matches=groups.get(key);
     const priced=possible?.filter(item=>matches?.includes(item));
     const options=priced?.length?priced:possible??matches;
-    if(purchaseRates.has(p.id))p=activeRates.get(p.id)?.p??p;
+    if(purchaseRates.has(p.id)||parents.has(activeRates.get(p.id)?.id??""))p=activeRates.get(p.id)?.p??p;
     if(!options)return null;
     const choices=orderedSpecifications(options,key).flatMap(item=>[
       {item,id:item.id,label:labelFor(item)},
@@ -389,7 +412,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     const cell=cellFor(row,kind);
     if(row.group?.paired){
       const total=cell.value;
-      return <button type="button" className="mr-price" title="查看套件分件" aria-label={row.name+" · "+(kind==="sale"?"面价":"单价")+" · "+(total==null?"无":amount(total)+" / 套")}
+      return <button type="button" className="mr-price" title="查看或修改整套价格" aria-label={row.name+" · "+(kind==="sale"?"面价":"单价")+" · "+(total==null?"无":amount(total)+" / 套")}
         onClick={e=>open(row.p,e.currentTarget)}>{list?<TableAmount value={total} field={kind}/>:<span className="mr-value" data-empty={total==null||undefined}>
           {total==null?(kind==="sale"?"无":"—"):amount(total)+" / 套"}</span>}</button>;
     }
@@ -430,7 +453,15 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   },[price,priceVisible]);
 
   const libraryName="物料总库";
-  const controls={manager,specificationKey,info,manage,hidden,
+  function switchMode(on:boolean){
+    if(on===showModels)return;
+    setModels(on);
+    manager.batchMode(false);edit("");explain("");filterColumns({});
+    const u=new URL(location.href);
+    if(on)u.searchParams.set("layout","models");else u.searchParams.delete("layout");
+    history.replaceState(history.state,"",u);
+  }
+  const controls={manager,specificationKey,info,manage,hidden,modelMode,switchMode,
     compact,condense,launch,columnCount:activeColumns.length,
     rememberMode:(v:string)=>{if(storage)try{localStorage.setItem(storage+".layout",v);}catch{/* optional */}},
     kind:query.origin==="auxiliary"?"auxiliary" as const:kind,rows,query,update,layout,arrange,reset,categories,firstCategories,
@@ -497,7 +528,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   return <section ref={region} className="price-catalog pc-library mh-library" data-density={list&&compact?"compact":"normal"} aria-label={libraryName}>
     {toolbarHost&&createPortal(<CatalogTools {...controls}/>,toolbarHost)}
     <Filters {...controls} add={<AddMaterials {...controls}/>}>
-      <HubHeader {...controls} progress={progress} ready={!!directory?.materialAssembly&&!failed&&!data.syncIssue}/>
+      <HubHeader {...controls} progress={progress} ready={!!directory?.materialAssembly&&!registry?.stale&&!failed&&!data.syncIssue}/>
       {(data.syncIssue||failed)&&<button className="mh-sync-retry" type="button"
         title="仅重新读取数据，不会重复提交移出操作" onClick={()=>{
           if(data.syncIssue)data.retrySync();
@@ -510,8 +541,10 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
       close={()=>explain("")} review={cell=>locate(evidence,cell)}
       findSupport={search=>{explain("");launch({mode:"assign",items:[],search});}}/>}
     {layer&&manage&&<HubDialog manager={manager} info={info} layer={layer} progress={progress}
-      items={catalog.filter(r=>!r.group?.paired).flatMap(r=>r.linkedRate?[r.p,r.linkedRate.p]:[r.p])} close={()=>launch(undefined)}/>}
+      items={attachable.filter(r=>!r.group?.paired).flatMap(r=>r.linkedRate?[r.p,r.linkedRate.p]:[r.p])} close={()=>launch(undefined)}/>}
     {manager.tools(actionRows,item=>activeRates.get(item.id)?.p??item)}
+    {modelMode?<ModelManagement book={registry} manager={manager} query={query} catalog={catalog} failed={!!(failed||data.syncIssue)}
+      retry={()=>{reload();data.refresh();}} reset={()=>{reset();update({origin:"all"});}} open={(p,order,el)=>onOpen(p,order,el)}/>:
     <div className="pc-content" data-fold={layout.collapsed||undefined}>
       {!layout.collapsed&&<StructureTree {...controls} items={manager.rows.map(structureOf)} keyOf={specificationKey}/>}
       <div className="pc-results">
@@ -534,7 +567,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
             render={r=><GridCard key={r.id} specPicker={specPicker(r)} {...common(r)} evidence={badge(r)}
               rate={rate(r,"cost")} face={rate(r,"faces")}/>}/>}
       </div>
-    </div>
+    </div>}
     {manage&&<MaterialRemoval ref={removal} region={region} info={info} scope={scope} safeOnly={ae&&query.assembly==="安全清理"} items={data.items} directory={directory}
       onRemoved={ids=>manager.clearRemoved(ids)}/>}
     {receipt.notice}

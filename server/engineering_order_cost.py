@@ -154,13 +154,54 @@ def _freight(parts, plates, setting, source):
     return info, issues
 
 
+def _display_items(entries):
+    # Resolve the kit only inside its original ledger and installation. An
+    # incomplete or ambiguous pair must never hide a missing cost.
+    groups = {}
+    for index, row in enumerate(entries):
+        kit = ae_kits.kit_of(row.get("code"))
+        if kit:
+            inner = row.get("inner") or str(row.get("key", "")).startswith("inner:")
+            scope = (kit, row.get("parentItemId"), row.get("group"), bool(inner))
+            groups.setdefault(scope, []).append(index)
+    combined, hidden = {}, set()
+    for (kit, *_), ids in groups.items():
+        if len(ids) != 2:
+            continue
+        first, second = (entries[i] for i in ids)
+        name, codes = ae_kits.KITS[kit]
+        qty = first.get("quantity")
+        if (not qty or qty != second.get("quantity") or first.get("unit") != second.get("unit")
+                or set(codes) != {first["code"], second["code"]}):
+            continue
+        pair = (first, second)
+        known = all(p["amount"] is not None for p in pair)
+        item = dict(name=name, unit="套", quantity=qty, amount=sales_material._subtotal(pair) if known else None,
+                    code=" / ".join(codes), reference=any(p.get("reference") for p in pair))
+        reason = "、".join(dict.fromkeys(p["issue"] for p in pair if p.get("issue")))
+        if reason:
+            item["issue"] = reason
+        combined[ids[0]] = item
+        hidden.add(ids[1])
+    for i, entry in enumerate(entries):
+        if i in hidden:
+            continue
+        if i in combined:
+            yield combined[i]
+        else:
+            item = {k: entry[k] for k in ("name", "quantity", "unit", "amount", "issue", "code", "reference") if k in entry}
+            code = item.get("code")
+            if not ae_kits.kit_of(code):
+                item["name"] = ae_kits.business_name(code, item["name"])
+            else:
+                item["name"] = ae_kits.part_name(code, item["name"])
+            yield item
+
+
 def _group(key, name, entries):
-    items = [{k: entry[k] for k in ("name", "quantity", "unit", "amount", "issue", "code", "reference")
-              if k in entry} for entry in entries]
-    for item in items:
-        item["name"] = ae_kits.part_name(item.get("code"), item["name"])
-    return dict(key=key, name=name, items=items, amount=sales_material._subtotal(items),
-                pending=sum(item["amount"] is None for item in items))
+    # Sum the unchanged calculation, independently of any visual grouping.
+    return dict(key=key, name=name, items=list(_display_items(entries)), amount=sales_material._subtotal(entries),
+                pending=sum(item["amount"] is None for item in entries))
 
 
 def breakdown(db, company, link, revision, payload, fields):

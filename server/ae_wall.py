@@ -18,7 +18,7 @@ def prepare(items, model, rule):
             continue
         option = dict(target=model, mode="optional", groups=[], variant="", group="壁挂件",
                       exclusive=True, qty=dict(type="fixed", value=rule["quantity"]))
-        items[key] = dict(item, name=part["name"], targets=[model], wallTrial=True,
+        items[key] = dict(item, targets=[model], wallTrial=True,
                           standard=dict(item["standard"], rules=[option]))
 
 

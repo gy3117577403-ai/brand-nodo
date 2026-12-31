@@ -1,3 +1,6 @@
+import {KitViewport} from "./ae-kit-viewport";
+import {aeBusinessName} from "./ae-kits";
+import {priceGroups} from "./price-material-groups";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { SeriesLibrary } from "./series-library";
@@ -6,7 +9,7 @@ import { useIsPresent, useReducedMotion } from "motion/react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
-import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog } from "./price-catalog";
+import { ModelNavigation, PriceCatalog, UnitPrice, usePriceCatalog,kitTerms } from "./price-catalog";
 import { flyPriceCover, readPriceCover, viewportAtRest, visibleCoverBounds } from "./price-cover-motion";
 import { MaterialDetail } from "./material-management";
 import {MountReviewLibrary} from "./mount-review-library";
@@ -170,8 +173,10 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
   }
 
   const editorProps = { kind, item, onDirty: setDirty, onBusy: setBusy, onConflict: catalog.refresh, onSaved: saved };
-  const title = item?.name ?? ("新建" + priceLabels[kind]);
-  const description = item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
+  const pair=item?.kitId?priceGroups(catalog.items).get(item.id):undefined;
+  const kit=pair?.paired?kitTerms(pair.parts):undefined;
+  const title = item?aeBusinessName(item.code,item.name):"新建" + priceLabels[kind];
+  const description = kit?"1 套":item?.code && item.code !== item.name ? item.code : (item && !model ? priceLabels[kind] : undefined);
   const thumbnail = item?.image2x || item?.imageUrl;
   const originalCover = source.current?.itemId === item?.id ? source.current?.card?.url : undefined;
   const poster = originalCover || (thumbnail ? assetUrl(thumbnail) : undefined);
@@ -203,15 +208,20 @@ function LibraryTab({ kind, toolbarHost }: { kind: PriceKind; toolbarHost: HTMLD
           }
         }} />
         <div className="price-detail-columns">
-          <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={setStage} poster={poster} traveling={traveling} />
+          {pair?.paired?<KitViewport key={pair.kitId} pair={pair} viewportRef={setStage} traveling={traveling}/>:
+            <ModelViewer key={item.meshUrl ?? item.id} item={item} viewportRef={setStage} poster={poster} traveling={traveling}/> }
           <section className="price-detail-info" aria-label="型号与报价">
-            <PriceEditor key={session + ":" + item.id} {...editorProps}
+            {pair?.paired&&kit?<div className="price-facts"><dl>
+              <div><dt>组成</dt><dd>{pair.labels.join("、")}</dd></div>
+              {!kit.priceHidden&&<><div><dt>单价</dt><dd>{kit.price?amount(kit.price)+" / 套":"—"}</dd></div>
+              <div><dt>面价</dt><dd>{kit.salesPrice?amount(kit.salesPrice)+" / 套":"无"}</dd></div></>}
+            </dl></div>:<PriceEditor key={session + ":" + item.id} {...editorProps}
               modelView={{ editing, onEdit: () => setEditing(true),
                 recent: <>
                 {!editing && <MaterialDetail key={item.id} item={item} data={catalog} done={text => { setNotice(text); end("close"); }} />}
                 <RecentQuoteUses id={item.id} allowed={Boolean(catalog.canReadHistory)} />
               </> }}
-              onCancel={() => requestEnd("edit")} />
+              onCancel={() => requestEnd("edit")} />}
           </section>
         </div>
       </> : item && !item.editable ?

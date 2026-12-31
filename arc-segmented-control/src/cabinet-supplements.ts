@@ -120,7 +120,7 @@ export function supplementsFor({sheet,items,extras,model}:Input,entries:CabinetE
       e.state==="互斥"&&p.code===sheet?.stayRule?.code?"与内门互斥，请先取消内门板":
       dual&&p.code===outfitCodes.base&&sheet?.structurePlan?.entry?.standard?.code===flat?"双开门装底座需先取消普通底盖板":
       dual&&hasBase&&p.code===flat?"双开门带底座，普通底盖板仅可校核空间":
-      p.code===outfitCodes.cover&&!hasBase?"请先选配底座焊接总成":
+      p.code===outfitCodes.cover&&!hasBase?"请先选配底座":
       e.state!=="可试装"?e.reason:undefined;
     const existing=(e.stay||e.lifter)&&a?extrasById.find(x=>x.id.startsWith(e.stay?"control/stop/":"control/lift/")):undefined;
     const id=existing?.id??p.id;

@@ -1,3 +1,4 @@
+import {bomKitRows} from "./assembly-kits";
 import {aeMountedPartName} from "./ae-kits";
 import {useFitReview} from "./fit-review";
 import {stayIds} from "./purchase-selection";
@@ -608,13 +609,15 @@ export function AssemblyScene({materialHost,originalActive,engineering,avoid,she
         </div>
         {status?<p role="status">{status}</p>:<div className="auto-lines" key={!engineering&&fixed&&!browse?"position":"list"}>
           {links}{notices}{settings}
-          {!engineering&&!editingFix&&(!fixed||browse)&&roots.map(row=>{
-            const parts=mounts.filter(m=>m.material.id===row.id);
+          {!engineering&&!editingFix&&(!fixed||browse)&&bomKitRows(sheet,roots).map(({row,pair})=>{
+            const installed=pair?.parts??[row];
+            const parts=mounts.filter(m=>installed.some(r=>m.material.id===r.id));
             const active=parts.find(p=>p.id===selected?.id);
-            const issue=checks.find(c=>c.row===row)?.reason || parts.map(trouble).find(Boolean);
+            const issue=checks.find(c=>c.row&&installed.includes(c.row))?.reason || parts.map(trouble).find(Boolean);
             const next=parts[active?(active.index+1)%parts.length:0];
             const hint=active||parts[0];
-            const name=aeMountedPartName(row,hint?.direction); const text=hint?.rod ? hint.rod.length+" mm"+(issue?" · "+issue:"") :
+            const name=pair?.kit.name??aeMountedPartName(row,hint?.direction);
+            const text=pair?issue||(active?aeMountedPartName(active.material,active.direction):"整套 · 点击逐件定位"):hint?.rod ? hint.rod.length+" mm"+(issue?" · "+issue:"") :
               issue || (hint?.direction ? (hint.direction===1?"上杆":"下杆") : hint?.hardware==="seal"?(active?assemblySide(active):"中缝 · 上下各一件") :
               row.perUnit>1 ? (active?assemblySide(active)+" · "+(active.index+1)+"/"+parts.length:"点击逐件查看") :
               hint ? assemblySide(hint) : "待核对");
@@ -623,9 +626,9 @@ export function AssemblyScene({materialHost,originalActive,engineering,avoid,she
                 onClick={()=>next&&pick(next.id)}>
                 {issue?<AlertCircle/>:assets[row.id]?<Check/>:<Box/>}
                 <span><b>{name}</b><small>{text}</small></span>
-                <em>×{row.perUnit}</em>
+                <em>×{row.perUnit}{pair?" 套":""}</em>
               </button>
-              {change&&<button type="button" className="auto-remove" title="从清单移除" aria-label={"移除 "+name}
+              {change&&!pair&&<button type="button" className="auto-remove" title="从清单移除" aria-label={"移除 "+name}
                 onClick={()=>change({type:"remove",row})}><Trash2/></button>}
             </div>;
           })}

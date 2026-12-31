@@ -654,7 +654,7 @@ def create_price(db, company, data, *, allowed_kinds=KINDS):
     return find(db, company, key)
 
 
-def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", restoring=False):
+def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", restoring=False, kit=None):
     if key == FREIGHT_ID:
         return _save_freight_rate(db, company, data, allowed_kinds)
     row = find(db, company, key)
@@ -673,6 +673,9 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         db.execute("UPDATE price_catalog SET metadata=?,revision=revision+1 WHERE company=? AND id=?",
                    (encoded(meta), company, key))
         return find(db, company, key)
+    if kind in MODEL_KINDS:
+        owner = ae_kits.kit_of(metadata_for(row).get("code"))
+        need(not owner or owner == kit, "请从套件详情按套维护单价和面价。", 409)
     aliases = _sheet_aliases(db, company, key) if kind == "sheet" else ()
     price_supplied = "price" in data
     # A list-price-only edit does not resubmit or change a unit price.
@@ -691,6 +694,11 @@ def update_price(db, company, key, data, *, allowed_kinds=KINDS, actor="local", 
         amount, basis, note = price_terms(kind, data)
     meta = metadata_for(row)
     need(kind not in MODEL_KINDS or meta.get("selectable"), "参考模型不能录价。")
+    if kit == ae_kits.POSTS and price_supplied:
+        if amount:
+            meta["kitCost"] = kit
+        else:
+            meta.pop("kitCost", None)
     if "details" in data:
         details = data["details"]
         need(isinstance(details, dict), "价格档案详情无效。")

@@ -193,7 +193,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   }, [data.items, data.busy, data.error, models]);
   const canCreate = !models && !freight && data.canMaintain && onCreate;
   const words = normalized(query).split(/\s+/).filter(Boolean);
-  // This picker writes one real part at a time. Keep both choices and make their kit roles searchable.
+  // Kits are installed by the parent rule, never by picking a single leg.
   const groups = models ? priceGroups(data.items) : undefined;
   const role = (item: PriceRecord) => {
     const group = groups?.get(item.id);
@@ -201,6 +201,7 @@ function OriginalCatalog({ kind, data, onOpen, onCreate, toolbarHost, cabinetPic
   };
   const partLabel = (item: PriceRecord) => item.kitPartName || aeKitPartName(item.code,item.name);
   const filtered = data.items.filter((item) => {
+    if(models&&(item.kitId||groups?.get(item.id)?.paired))return false;
     const haystack = normalized([item.name, item.code, item.modelCode, groups?.get(item.id)?.name, role(item), kitWords(item.code), ...(sheet
       ? [item.category, item.supplyCondition] : [item.specification]),
       ...(models ? [priceLabels[kind], categoryLabel(item)] : [])].join(" "));

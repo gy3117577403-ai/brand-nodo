@@ -82,8 +82,7 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
   const similar=!original?similarParts(inventory,code,name,specification):[];
   const [dirty,mark]=useState(false),[confirm,ask]=useState(false),[fileName,fileLabel]=useState(""),[scale,scaleBy]=useState(1);
   const [check,report]=useState<ModelCheck>({modelConflicts:[]});
-  const [shared,acknowledge]=useState(false);
-  const needsCheck=!!check.modelConflicts.length&&!shared;
+  const needsCheck=!!check.modelConflicts.length;
   const abort=useRef(new AbortController());
   const spec=specs[model],r=rules[model],pair=d.mode==="pair",door=d.surface==="door",multiple=cabinetProfile(spec).leaves>1;
   const current=point==="end"&&pair&&d.end?d.end:d.pin;
@@ -131,7 +130,6 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
   }
   function attach(next:Geometry,type:string,audit?:ModelCheck){
     report({modelConflicts:audit?.modelConflicts??[],modelTicket:audit?.modelTicket});
-    acknowledge(false);
     touch();setReplace(true);setFormat(type);setG(next);size(next.size);choose("pin");scaleBy(1);
     if(g){
       set(adopt(d,g.bounds,next));
@@ -212,15 +210,14 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
         ...(original?{id:original.id,version:original.version,revision:original.fitting?.revision??0,priceRevision:original.revision}:{}),
         kind:stock,code,name,specification:specification.trim()||g.size.map(show).join(" × ")+" mm",
         ...(!original||replace?{geometry:{vertices:g.vertices,triangles:g.triangles},format}:{}),
-        modelTicket:check.modelTicket,confirmedModelIds:shared?check.modelConflicts.map(row=>row.id):undefined,
+        modelTicket:check.modelTicket,
         datum:d,rules:Object.fromEntries(targets.map(m=>[m,rules[m]]))
       });
       window.dispatchEvent(new Event("nodo-materials-changed"));
-      saved(res.name+" · 模型 V"+res.version+" · 装配规则 V"+res.revision+(original?" · 价格已保留":" · 待定价"));
+      saved(res.name+" · 模型 V"+res.version+" · 装配规则 V"+res.revision+(original?" · 价格已保留":""));
     }catch(e){
       warn(escapeError(e));
       if(e instanceof PriceRequestError&&e.status===409&&e.message.includes("共用模型")){
-        acknowledge(false);
         try{
           const next=await compare(g,abort.current.signal,check.modelTicket);
           report({...next,modelTicket:next.modelTicket??check.modelTicket});
@@ -256,9 +253,9 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
         </section>
         <aside className="df-pane" ref={pane}>
           {!!check.modelConflicts.length&&<div className="df-info df-conflict">
-            <strong role="status">与 {check.modelConflicts.length} 个型号共用模型</strong>
+            <strong role="status">模型已有归属 · {check.modelConflicts.length} 项</strong>
             <div>{check.modelConflicts.map(row=><small key={row.id}>{modelName(row)}</small>)}</div>
-            <label><input type="checkbox" checked={shared} onChange={e=>acknowledge(e.target.checked)}/>已核对型号，确认共用</label>
+            <small>同一物料请从总库关联。其他型号请导入独立模型。</small>
           </div>}
           {step===0&&<>
             <h3><Box/>物料档案</h3>
@@ -369,7 +366,7 @@ export function DefinitionStudio({item,kind,close,saved}:Props){
         </aside>
         <footer>
           {confirm?<><span>还有未保存的修改</span><Button variant="secondary" onClick={()=>ask(false)}>继续编辑</Button><Button onClick={close}>放弃修改</Button></>:<>
-            <span role={problem||warning&&step>0?"alert":"status"}>{problem||(needsCheck?"请核对共用型号，或更换模型。":step>0&&warning?"待核 · "+warning:hint||(
+            <span role={problem||warning&&step>0?"alert":"status"}>{problem||(needsCheck?"模型重复，请关联原物料或更换文件。":step>0&&warning?"待核 · "+warning:hint||(
               step===2?(pair?lengthInfo:surfaces[d.surface]+" · 仅试装，不加工"):step===1?"基准坐标使用 mm":original?"原价与历史工程保留":"新增物料单独定价"))}</span>
             {step>0&&<Button variant="secondary" disabled={!!loading} onClick={()=>navigate(step-1)}><ArrowLeft size={15}/>上一步</Button>}
             <Button disabled={!g||!!loading||step===2&&needsCheck} onClick={()=>step===2?submit():navigate(step+1)}>{step===2?<><Check size={16}/>{warning?"保存为待核":"保存定义"}</>:<>{steps[step+1]}<ArrowRight size={16}/></>}</Button>

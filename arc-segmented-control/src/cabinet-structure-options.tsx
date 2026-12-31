@@ -151,7 +151,7 @@ export function StructureOptions(props:Props){
     return <div className="ae-choice" data-on={fitted||undefined} aria-current={current||undefined}
       aria-busy={busy==="outer-lock"||undefined}>
       <div className="ae-choice-line">
-        {source?<label className="ae-check" title={fitted?"移除外门锁及配套锁杆":"装配外门锁"}>
+        {source?<label className="ae-check" title={fitted?"移除外门锁及锁杆（MS821）":"装配外门锁"}>
           <input type="checkbox" aria-label="选配 门锁" checked={fitted} disabled={locked||!lockVariants.length}
             onChange={()=>apply(preset||lockVariants.find(v=>v.kind===(fitted?"none":"stock")))}/>
           <span><Check aria-hidden="true"/></span>

@@ -71,7 +71,7 @@ export function assemblyIndex(list:Subject[]){
         c.item.modelCode===slot.model&&c.item.version===slot.version);
       const child=candidates.length===1?candidates[0]:undefined;
       if(child?.ready&&!child.entry.rule&&!child.entry.active?.sites&&!child.entry.active?.placement)covered.add(child.key);
-      return {role:slot.role as FollowerRole,name:slot.name,item:child?.item,alias:"配套锁杆 "+slot.code,
+      return {role:slot.role as FollowerRole,name:slot.name,item:child?.item,alias:"锁杆（"+family.key+"） "+slot.code,
         suffix:slot.code,location:"随"+family.anchor};
     });
     if(!byParent.has(s.item.id))byParent.set(s.item.id,children);

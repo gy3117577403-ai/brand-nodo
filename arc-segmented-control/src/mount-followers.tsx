@@ -52,7 +52,7 @@ export function DriveFields({s,role,trial,section,choose,update,select,disabled,
   const issue=followerIssue(trial,s.item.id);
   const check=section==="check";
   const pair=<div className="br-section drive-pair">
-    <h4>{check?"跟随件核对":"配套锁杆"}<small>{group.local?"本柜调整":"随锁轴"}</small></h4>
+    <h4>{check?"跟随件核对":"锁杆（MS821）"}<small>{group.local?"本柜调整":"随锁轴"}</small></h4>
     {check&&<>
       <ValueLine title="位置与杆长">{pending?"":issue||"规则一致"}</ValueLine>
       <ValueLine title="啮合与实际行程">待确认</ValueLine>

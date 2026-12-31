@@ -209,6 +209,8 @@ class Door:
         def fault(label, message):
             return status("issue", label, message)
 
+        if match.get("conflict"):
+            return fault("模型冲突", match["conflict"])
         if self.scope in match.get("expired", ()):
             return fault("匹配失效", "模型或装配规则已变化，请重新核对当前门型")
         if not self.current(key):
@@ -300,15 +302,31 @@ class Door:
 
     def records(self):
         for members in self.groups.values():
-            host = next((k for k in members if self.rows[k]["code"] == PLATE), None)
+            by_code = defaultdict(list)
+            for member in members:
+                by_code[self.rows[member]["code"]].append(member)
             guard = next((self.guards[k] for k in members if k in self.guards), "")
             for key in members:
-                # Price references of AE03 are dimensions of the same physical
-                # plate. They never acquire an independent technical approval.
-                actual = host if host and self.rows[key]["code"].startswith("JN-XL-") else key
+                # Explicit tariff aliases borrow only their unique host display.
+                # A tariff never receives a technical match or a second sales option.
+                code = self.rows[key]["code"]
+                hosts = by_code.get(ae_kits.CATALOG["prices"].get(code), ())
+                actual = hosts[0] if len(hosts) == 1 and not self.matches.get(key, {}).get("version") else key
                 state = self.describe(actual)
+                source = self.rows[actual]
+                record = self.items.get(actual)
+                spec = (self.binding or {}).get("items", {}).get(actual)
+                name = ae_kits.business_name(source["code"], source["name"])
+                captions = {ae_kits.business_name(source["code"], item["name"])
+                            for item in (record, spec) if item}
+                state.update(nameIssue=any(label != name for label in captions), source=self.source,
+                             technical=self.current(actual),
+                             configured=bool(actual in self.paths or source["code"] == PLATE or
+                                             state["kind"] == "linked"),
+                             sales=state["kind"] in ("default", "select", "linked"),
+                             usage=_hint(self.paths.get(actual, [])))
                 if actual != key:
-                    state["why"] += " · 同组规格，共用结构定位"
+                    state["why"] += " · 同组价档，装配以原模型为准"
                 if guard:
                     state["guard"] = guard
                 if actual in self.affects_others:

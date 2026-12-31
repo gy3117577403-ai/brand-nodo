@@ -42,8 +42,9 @@ export function priceGroups(items:readonly PriceRecord[]){
     if(members.length){
       const roles=kit.id==="posts"?["hinge","lock"]:["top","bottom"];
       const [head,other]=roles.map(role=>members.find(p=>p.kitRole===role));
-      if(members.length===2&&head&&other&&head.id!==other.id&&head.unit===other.unit){
-        register({kitId,head,parts:[head,other],paired:true,name:head.kitName||kit.name,
+      if(members.length===2&&head&&other&&head.id!==other.id&&head.unit===other.unit&&
+        head.code===kit.codes[0]&&other.code===kit.codes[1]){
+        register({kitId,head,parts:[head,other],paired:true,name:kit.name,
           labels:[head.kitPartName||kit.labels[0],other.kitPartName||kit.labels[1]]});
       }
       continue;
@@ -73,7 +74,7 @@ export function priceGroups(items:readonly PriceRecord[]){
 }
 
 export function groupName(p:PriceRecord,group?:PriceGroup){
-  return group&&(group.paired||group.head.id===p.id)?group.name:p.kitPartName||aeKitPartName(p.code,p.name);
+  return group&&(group.paired||group.head.id===p.id)?group.name:p.kitName||aeKitPartName(p.code,p.name);
 }
 
 // Drawing reviews are visible to both roles and never change pricing eligibility.

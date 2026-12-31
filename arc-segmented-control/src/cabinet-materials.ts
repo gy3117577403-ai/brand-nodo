@@ -147,7 +147,7 @@ export function summaryRows({sheet,parts,items,standard,meshParts}:MaterialSnaps
 
 export function groupedMaterials(rows:MaterialLine[]){
   function owner(line:MaterialLine){
-    if(line.owner||line.entry)return line.owner;
+    if(line.owner)return line.owner;
     const family=profile.followerFamilies.find(f=>f.slots.some(s=>s.code===line.code));
     const parent=family?.code??profile.innerDoor.codes.leaf;
     const owners=rows.filter(r=>r.code===parent);

@@ -250,7 +250,7 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
       }
       startTransition(()=>{
         if (!region.current || !region.current.isConnected) { notifyMaterialsChanged(); return; }
-        notifyScopeChanged(plan.changes,!prompt || needsMatchSync(plan,items,directory));
+        notifyScopeChanged(plan.changes,!prompt || needsMatchSync(plan,items,directory),result.id);
         if (prompt && prompt.scope===view.current) onRemoved(affected);
       });
     } catch(error) {
