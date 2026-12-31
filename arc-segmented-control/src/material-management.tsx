@@ -8,7 +8,7 @@ import { Root as DirectoryRoot } from "@radix-ui/react-dialog";
 import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Minus, Plus, Settings2 } from "lucide-react";
 import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
 import type { FilterChip } from "./arc/filter-toolbar/filter-toolbar";
-import { cabinetName as modelName, cabinetShortName, inZone, progress } from "./material-zone";
+import { cabinetName as modelName, cabinetShortName, inZone, progress, removalTarget } from "./material-zone";
 import { CabinetStrip, MaterialProgress, progressField, statusFilter, useCabinetScope } from "./material-zone-controls";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -87,7 +87,8 @@ function directoryOrigin(button: HTMLButtonElement) {
 }
 
 export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[], compact = false,
-  trialMatch?:(item:PriceRecord,scope:string)=>boolean) {
+  trialMatch?:(item:PriceRecord,scope:string)=>boolean,
+  detach?:(rows:PriceRecord[],scope:string)=>void) {
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
@@ -153,6 +154,10 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
       !!(manage&&!batch&&!adding&&trialMatch?.(item,filter))));
   function batchMode(value: boolean, add = false) {
     setBatch(value); setAdding(add); setSelected([]); setNotice("");
+  }
+  function associate(rows: PriceRecord[], target: string, mode: "append" | "remove") {
+    if (mode === "remove" && detach) detach(rows, target);
+    else setJob({action: "scope", rows, preset: {mode, target}});
   }
   function toggle(key: string) {
     setSelected(old => old.includes(key) ? old.filter(k => k !== key) : [...old, key]);
@@ -228,11 +233,10 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
             <Button type="button" size="sm" variant="secondary" onClick={()=>setRates(true)}>批量录价</Button>}
           {hasUniversal && <span className="mat-count">包含通用件，请在「适用柜型」中覆盖范围。</span>}
           <div className="zone-tray"><FloatingButtonGroup label="已选物料操作" size="sm" variant="floating" items={[
-            ...(quick && filter !== "*" && filter !== "readonly" ? [{ id: "quick", label: (remove ? "移出" : "加入") + targetLabel,
+            ...(quick && filter !== "*" && filter !== "readonly" ? [{ id: "quick", label: remove ? "移出 " + removalTarget(quick) : "加入" + targetLabel,
               icon: remove ? <Minus size={15}/> : <Plus size={15}/>,
               disabled: hasUniversal,
-              onSelect: () => setJob({ action: "scope", rows: chosen, preset: {
-                mode: remove ? "remove" : "append", target: quick.code } }) }] : []),
+              onSelect: () => associate(chosen, quick.code, remove ? "remove" : "append") }] : []),
             ...(!adding ? (["scope", "category", "move"] as const).filter(a=>a==="scope"||(!chosen.some(p=>p.kind!==chosen[0]?.kind))).map(action => ({
               id: action, label: action === "move" ? "移至" + priceLabels[other(chosen[0].kind)] : titles[action],
               onSelect: () => preview(action) })) : []),
@@ -262,10 +266,11 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   }
   return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
     filter, setFilter, active, adding, batchMode, openDirectory,
+    clearRemoved:(ids:Set<string>)=>setSelected(old=>old.some(k=>ids.has(k))?old.filter(k=>!ids.has(k)):old),
     edit,
     review: (id?: string,pdf=false,door?:string)=>showReview({id,pdf,scope:door||(data.materialCatalog?.cabinetIndex[filter]?filter:undefined)}),
     create: (source?:ModelKind)=>define(source??(kind==="auxiliary"?"auxiliary":"accessory")),
-    associate:(rows:PriceRecord[],target:string,mode:"append"|"remove")=>setJob({action:"scope",rows,preset:{mode,target}}), test: ()=>setTrial(true), standard: ()=>setSimulation(true),
+    associate, test: ()=>setTrial(true), standard: ()=>setSimulation(true),
     bom: ()=>setBom(true), rates: ()=>setRates(true),
     status: browsing ? progressField(filtered.filter(covers), current, data.items.some(row => row.priceHidden), filters) : null };
 }

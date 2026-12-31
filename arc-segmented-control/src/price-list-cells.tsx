@@ -1,3 +1,4 @@
+import { removalTarget } from "./material-zone";
 import { useRef, type ReactNode } from "react";
 import { BookOpenCheck, Box, Factory, ShoppingBag, Ellipsis, FileText, Folder, History, MoveRight } from "lucide-react";
 import { Badge } from "./arc/badge/badge";
@@ -97,7 +98,7 @@ export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail)
       {manage&&!disabled&&<>
         {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配与规则</Command>}
         <Command onClick={()=>launch?.({mode:"classify",items:[p]})}><Folder/>结构分类</Command>
-        {m.active&&!p.targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出当前柜型</Command>}
+        {m.active&&!p.targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出 {removalTarget(m.active)}</Command>}
         <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
         {!m.filter&&info.canRetire&&!p.targets?.length&&!p.kitId&&p.selectable!==false&&
@@ -111,7 +112,7 @@ export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,
   const {p,group,name}=row;
   const batch=m.batch&&!group?.paired;
   const caption=specPicker?sourceLabel(p):row.spec;
-  return <Card className="price-card" title={name} description={caption}
+  return <Card className="price-card" data-item={p.id} title={name} description={caption}
     media={<div className="price-cover">
       <GridPoster key={posterKey(p)} item={p}/>
       {p.meshUrl&&<span className="price-3d-mark"><Box size={13}/>3D</span>}

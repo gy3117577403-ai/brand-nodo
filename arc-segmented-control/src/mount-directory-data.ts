@@ -4,7 +4,7 @@ import {materialsChanged} from "./material-events";
 import {permitsLockSelection} from "./door-lock-policy";
 import {confirmed,proofLabels,statusFor} from "./assembly-evidence";
 import {assemblyIndex,childItem,type Child} from "./welded-assemblies";
-import {useEffect, useMemo, useState} from "react";
+import {startTransition, useEffect, useMemo, useState} from "react";
 import {materialRequest, type MaterialCatalog, type PriceRecord} from "./price-library-api";
 import {cabinetShortName} from "./material-zone";
 import {example, identity, isMain, labels, states, type Subject, type State} from "./mount-review";
@@ -124,6 +124,45 @@ export function matchedScopes(d:Directory|undefined,p:PriceRecord,model=""){
 
 export const loadAdaptations=(signal:AbortSignal)=>refreshSnapshot("engineering-adaptations",
   request=>materialRequest<Directory>("mount-directory",undefined,request),signal);
+
+// The material hub needs the effective door matches, not the technical
+// review ledger and trial reports. Keep the last directory while refreshing:
+// clearing it would empty every filtered "已匹配" list between responses.
+export function useCatalogDirectory(enabled:boolean) {
+  const [version, retry] = useState(0);
+  const [directory, store] = useState<Directory>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    if (!enabled) { store(undefined); fail(false); return; }
+    let timer: number | undefined;
+    let read: AbortController | undefined;
+    function load() {
+      read?.abort();
+      read = new AbortController();
+      const {signal} = read;
+      loadAdaptations(signal).then(value => {
+        if (!signal.aborted) startTransition(() => { store(value); fail(false); });
+      }).catch(() => { if (!signal.aborted) fail(true); });
+    }
+    function schedule() {
+      read?.abort();
+      clearTimeout(timer);
+      timer = window.setTimeout(load, 160);
+    }
+    load();
+    window.addEventListener(materialsChanged, schedule);
+    window.addEventListener("focus", schedule);
+    window.addEventListener("nodo:review-closed", schedule);
+    return () => {
+      read?.abort();
+      clearTimeout(timer);
+      window.removeEventListener(materialsChanged, schedule);
+      window.removeEventListener("focus", schedule);
+      window.removeEventListener("nodo:review-closed", schedule);
+    };
+  }, [enabled, version]);
+  return {directory:enabled ? directory : undefined, failed:enabled && failed, reload:()=>retry(n=>n+1)};
+}
 
 // Both the structure panel and the assembly list offer only independent,
 // adapted replacements. Keep the full catalogue for geometry and fit checks.

@@ -10,6 +10,13 @@ export function cabinetName(item: CabinetTarget) {
     ? item.name : item.displayCode + " " + item.name;
 }
 
+export function removalTarget(item: CabinetTarget) {
+  if (item.code === "AE") return "AE 箱";
+  if (item.code === "AE-101") return "AE 箱单门";
+  if (item.code === "AE-202") return "AE 箱双开门";
+  return cabinetName(item);
+}
+
 export function inZone(item: PriceRecord, info: MaterialCatalog, scope: string) {
   const tags = item.targets ?? [];
   switch (scope) {

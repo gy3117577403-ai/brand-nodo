@@ -236,15 +236,25 @@ export function catalogSources(items:PriceRecord[]) {
   return {models,rates,groups};
 }
 
-export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:string,library?:CostLibrary):Entry[] {
+export function catalogEntries(items:PriceRecord[],info:MaterialCatalog,scope:string,library?:CostLibrary,
+  single?:WeakMap<PriceRecord,Entry>):Entry[] {
   const {models,rates,groups}=catalogSources(items);
+  // Recompute membership every time. Only a standalone archive can reuse
+  // its description without consulting other members or the linked rate.
+  const standalone=(row:PriceRecord)=>{
+    const cached=single?.get(row);
+    if(cached)return cached;
+    const value=describe(row,info,scope,library);
+    single?.set(row,value);
+    return value;
+  };
   return models.map(p=>{
       const group=groups.get(p.id);
       if(group?.paired)return kitEntry(group,info,scope,library);
-      const model=describe(p,info,scope,library,group);
+      const model=group?describe(p,info,scope,library,group):standalone(p);
       const rate=rates.get(p.id);
       if(!rate)return model;
-      const linkedRate=describe(rate,info,scope,library);
+      const linkedRate=standalone(rate);
       return {...model,linkedRate,price:linkedRate.price,face:linkedRate.face,
         faceIssue:linkedRate.faceIssue,text:model.text+" "+normalize([rate.code,rate.name,rate.specification].join(" "))};
     });

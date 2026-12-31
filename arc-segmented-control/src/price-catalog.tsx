@@ -1,5 +1,6 @@
 import { WorkbenchTable } from "./workbench-table";
-import { useEffect, useState, type MouseEvent } from "react";
+import { startTransition, useEffect, useRef, useState, type MouseEvent } from "react";
+import { ScopeChanged, type ScopeChange } from "./material-events";
 import { materialsChanged, MaterialTags, useMaterials } from "./material-management";
 import { QuickPrice } from "./material-pricing";
 import { MaterialCatalogView } from "./price-material-list";
@@ -19,6 +20,18 @@ import {
   type ModelContext, type PriceKind, type PriceList, type PriceRecord,
 } from "./price-library-api";
 
+function patchAssignments<T extends PriceList>(data: T, changes: Map<string, ScopeChange>): T {
+  let touched = false;
+  const items = data.items.map(row => {
+    const change = changes.get(row.id);
+    if (!change || (row.managementVersion ?? 0) >= change.after.version) return row;
+    touched = true;
+    const { targets, version, aeRule } = change.after;
+    return { ...row, targets, managementVersion: version, aeRule: !!aeRule };
+  });
+  return touched ? { ...data, items } : data;
+}
+
 export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSnapshot = true) {
   const quote = context?.quote;
   const line = context?.line;
@@ -27,6 +40,9 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
   const picking = !!context;
   const key = JSON.stringify([kind, quote, line, picking, model, series]);
   const [version, refresh] = useState(0);
+  // A read started before the commit may finish later. Merge only the newer
+  // assignments into that response, without losing unrelated price changes.
+  const pending = useRef<Map<string, ScopeChange> | null>(null);
   const [data, setData] = useState<(PriceList & { key: string; error?: string })|undefined>(()=>{
     const value=allowSnapshot&&!picking?recent<PriceList>("price:"+kind):undefined;
     return value?{key,...value}:undefined;
@@ -34,26 +50,38 @@ export function usePriceCatalog(kind: PriceKind, context?: ModelContext, allowSn
 
   useEffect(() => {
     if (!isModelKind(kind) && kind !== "sheet" && kind !== "freight") return;
-    const update = () => refresh(n => n + 1);
+    const update = (event: Event) => {
+      if (!picking && isModelKind(kind) && event instanceof ScopeChanged) {
+        event.changes.forEach((value, id) => pending.current?.set(id, value));
+        startTransition(() => setData(prev => prev?.key === key ? patchAssignments(prev, event.changes) : prev));
+      } else refresh(n => n + 1);
+    };
     window.addEventListener(materialsChanged, update);
     if (picking) window.addEventListener("focus", update);
     return () => {
       window.removeEventListener(materialsChanged, update);
       window.removeEventListener("focus", update);
     };
-  }, [kind, picking]);
+  }, [kind, picking, key]);
 
   useEffect(() => {
     const request = new AbortController();
+    const changes = new Map<string, ScopeChange>();
+    pending.current = changes;
     const scope = picking ? { quote, line, model, series } : undefined;
     loadPrices(kind, scope, request.signal).then(
-      (value) => { if (!request.signal.aborted) setData(prev=>prev?.key===key&&prev.items===value.items?prev:{ key, ...value }); },
+      (value) => {
+        if (request.signal.aborted) return;
+        pending.current = null;
+        const fresh = changes.size ? patchAssignments(value, changes) : value;
+        setData(prev=>prev?.key===key&&prev.items===fresh.items?prev:{ key, ...fresh });
+      },
       (error) => {
         if (!request.signal.aborted) setData({ key, items: [], configured: true, canMaintain: false, canReadHistory: false,
           error: error instanceof Error ? error.message : "价格库暂不可用。" });
       },
     );
-    return () => request.abort();
+    return () => { request.abort(); pending.current = null; };
   }, [kind, quote, line, picking, model, series, key, version]);
 
   const current = data?.key === key ? data : undefined;

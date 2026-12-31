@@ -1,0 +1,72 @@
+/* The tint stays static. Blur only the small surface, never the entire parts grid. */
+body > [data-state]:has(+ .mh-detach) {
+  z-index: 94;
+  background: rgba(23,52,63,.23);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.arc-workbench-theme.mh-detach {
+  --primary: #006e77;
+  --primary-foreground: white;
+  --space-6: 16px;
+  --text-lg: 16px;
+  --text-sm: 13px;
+  --border: #d8e9ed;
+  --foreground: #173e4c;
+  --text-secondary: #476571;
+  z-index: 95;
+  width: min(360px, calc(100vw - 28px));
+  border-radius: 18px;
+  background: linear-gradient(135deg,#fffffffa,#f1f9fbf5);
+  border: 1px solid #faffff;
+  box-shadow: inset 0 1px 0 white, 0 15px 50px #113c4a23, 0 3px 9px #17425010;
+  backdrop-filter: blur(12px);
+}
+.mh-detach > div:first-child { padding: 17px 16px 0 20px; border: 0; }
+.mh-detach h2 {
+  color: #173e4c;
+  font-family: var(--quote-serif,"Noto Serif SC","Songti SC",serif);
+  font-weight: 600;
+  line-height: 1.5;
+}
+.mh-detach > div:first-child p { margin: 11px 0 0; font-weight: 550; color: #1d4855; }
+.mh-detach > div:last-child { padding: 4px 20px 17px; color: #526d7b; line-height: 1.55; }
+.mh-detach > div:last-child p { margin: 0; overflow-wrap: anywhere; }
+.mh-detach > div:last-child :is(.mh-detach-impact, [role="alert"]) {
+  margin-top: 9px; padding: 7px 10px; background: #e5f3f5; color: #155663; border-radius: 9px;
+}
+.mh-detach > div:last-child [role="alert"] { color: #854012; background: #fff4e9; }
+.mh-detach footer { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:20px; }
+.mh-detach footer button { min-width:66px; min-height:32px; font-size:13px; border-radius:10px; }
+.mh-detach footer button + button { min-width:90px; color:white; background:linear-gradient(160deg,#087983,#00636c); }
+.mh-detach footer button + button:hover:not(:disabled) { background:#005b63; }
+.mh-detach footer button:disabled { opacity:.54; cursor:wait; }
+.arc-workbench-theme.mh-detach-stack {
+  position:fixed; z-index:85; bottom:max(22px,env(safe-area-inset-bottom)); inset-inline:14px; margin:auto;
+  display:flex; flex-direction:column; align-items:center; gap:7px; pointer-events:none;
+  font-size:13px; line-height:1.45; color:#173e4c;
+}
+.mh-detach-message, .mh-detach-saving {
+  display:flex; align-items:center; gap:9px; border-radius:14px; padding:7px 10px 7px 14px;
+  border:1px solid #cfe3e7; background:linear-gradient(115deg,#fff,#f1f9fbf5);
+  box-shadow:0 7px 21px #173e4c1a, inset 0 1px #fff;
+  max-width:min(510px,100%); pointer-events:auto;
+  animation:mh-receipt-in .18s cubic-bezier(.2,.8,.25,1) both;
+}
+.mh-detach-message > svg { flex:none; color:#007981; }
+.mh-detach-message[data-error] > svg { color:#a24a0b; }
+.mh-detach-message > span { overflow-wrap:anywhere; }
+.mh-detach-message button {
+  display:inline-flex; flex:none; align-items:center; justify-content:center; padding:5px 7px; gap:4px;
+  cursor:pointer; border:0; border-radius:8px; background:transparent; color:#00666f;
+  font:inherit; font-weight:550; transition:background .14s ease,transform .14s ease;
+}
+.mh-detach-message button:disabled { opacity:.5; cursor:wait; }
+.mh-detach-message button:hover:not(:disabled) { background:#dceff1; }
+.mh-detach-message button:active { transform:scale(.97); }
+.mh-detach-message button:focus-visible { outline:2px solid #087983; }
+.mh-detach-saving { pointer-events:none; padding:8px 14px; animation-delay:.28s; }
+@keyframes mh-receipt-in { from { opacity:0; transform:translateY(5px) } to { opacity:1; transform:none } }
+@media (prefers-reduced-motion:reduce) {
+  .mh-detach-message, .mh-detach-saving, .mh-detach-message button { animation:none; transition:none; }
+}

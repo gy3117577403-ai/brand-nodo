@@ -271,6 +271,45 @@ def moved_parts(db, company):
     return moves
 
 
+def removal_impact(db, company, info, changes):
+    """Use the effective configuration tree, never a draft or an old quote."""
+    import material_standards as standards
+    from standard_library import catalog_rules
+
+    inventory = standards.inventory(db, company)
+    if not any(c["id"] in inventory for c in changes):
+        return ""
+    relations = standards.catalog_relations(info, inventory)
+    catalog_rules(db, company, info, inventory, relations)
+    removed = {}
+    for change in changes:
+        for model, entry in info["cabinetIndex"].items():
+            if not entry["parent"] or not entry["active"]:
+                continue
+            scope = {model, entry["parent"]}
+            if scope.intersection(change["before"]["targets"]) and not scope.intersection(change["after"]["targets"]):
+                removed.setdefault(model, set()).add(change["id"])
+
+    notes = set()
+    for model, ids in removed.items():
+        for key in sorted(ids & inventory.keys()):
+            item = inventory[key]
+            rules = standards.rules_for(item, model, info)
+            need(not any(r["mode"] == "standard" for r in rules),
+                 f"「{item['name']}」是必需标配，请先在标准配置库更换。")
+            for peer, link in relations.get(key, {}).items():
+                if model not in link["models"] or peer in ids:
+                    continue
+                dependent = link["direction"] == "parent" and any(
+                    r["qty"]["type"] == "follow" or r["mode"] == "conditional" for r in rules)
+                need(not dependent, f"「{item['name']}」随「{link['name']}」配置，请先调整配套规则。")
+                if link["direction"] == "child":
+                    notes.add("随件")
+            if any(r["mode"] == "conditional" for r in rules):
+                notes.add("条件标配")
+    return "移出将影响新选型的" + "和".join(sorted(notes)) + "。" if notes else ""
+
+
 def plan(db, company, data, show_prices):
     action = data.get("action")
     need(isinstance(action, str) and action in ACTIONS, "请选择管理操作。")
@@ -301,7 +340,9 @@ def plan(db, company, data, show_prices):
          and len(set(ids)) == len(ids), "每次请选择 1–500 条不同档案。")
     states = assignments(db, company)
     impacts = references(db, company, ids) if ids else {}
+    detaching = action == "scope" and data.get("mode") == "remove"
     changes = []
+    check_rules = False
     for key in ids:
         row = db.execute("SELECT * FROM price_catalog WHERE company=? AND id=? AND archived=0", (company, key)).fetchone()
         need(row and row["kind"] in KINDS, "物料已不可用，请刷新目录。", 409)
@@ -343,7 +384,10 @@ def plan(db, company, data, show_prices):
                 need(not name or (category and category["status"] != "deleted"), "原分类已变更，请先恢复目录。", 409)
             patches[key] = dict(category=items[key]["original"] if new["category"] is None else new["category"],
                                 targets=new["targets"], kind=new["kind"])
-        if new["targets"] != old["targets"] and not set(new["targets"]).intersection(("AE", "AE-101", "AE-202")):
+        # Assignment controls eligibility. Detaching (or restoring) it must
+        # not erase the prior AE admission or change the mounting definition.
+        if (not detaching and action != "restore" and new["targets"] != old["targets"]
+                and not set(new["targets"]).intersection(("AE", "AE-101", "AE-202"))):
             new.pop("aeRule", None)
         if action == "category" and new["category"] == items[key]["category"]:
             continue
@@ -359,12 +403,18 @@ def plan(db, company, data, show_prices):
         if show_prices:
             item.update(price=row["price"], unit=meta["unit"])
         changes.append(item)
+        if detaching and meta.get("selectable"):
+            check_rules = True
     if action == "category":
         patches = {c["id"]: dict(category=c["after"]["category"]) for c in changes}
     delta = directory.difference(entries, updated, items, patches) if updated is not entries else []
     need(changes or delta, "所选档案已经符合本次设置，无需更改。")
     requested = len(undo) if action == "restore" else len(ids)
     result = dict(action=title, changes=changes, skipped=requested-len(changes), directory=delta)
+    if check_rules:
+        impact = removal_impact(db, company, info, changes)
+        if impact:
+            result["impact"] = impact
     result["check"] = directory.digest([company, data.get("batch"), entries, result])
     return result
 
