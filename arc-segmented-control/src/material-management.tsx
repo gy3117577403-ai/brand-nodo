@@ -1,14 +1,14 @@
 import { specificationLabel } from "./material-specification";
 import { attachmentCategories, attachmentCategory } from "./attachment-categories";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { materialsChanged, notifyMaterialsChanged } from "./material-events";
+import { materialsChanged, notifyMaterialsChanged, notifyScopeChanged } from "./material-events";
 import { catalogModelNote } from "./inner-panel-preview";
 import { excludedModel, includesModel } from "./mount-scope-data";
 import { Root as DirectoryRoot } from "@radix-ui/react-dialog";
 import { Box, Check, ChevronDown, Ellipsis, History, ListChecks, Minus, Plus, Settings2 } from "lucide-react";
 import FloatingButtonGroup from "./arc/floating-button-group/floating-button-group";
 import type { FilterChip } from "./arc/filter-toolbar/filter-toolbar";
-import { cabinetName as modelName, cabinetShortName, inZone, progress, removalTarget } from "./material-zone";
+import { cabinetView, cabinetName as modelName, distinctGroups, cabinetShortName, inZone, progress, removalTarget } from "./material-zone";
 import { CabinetStrip, MaterialProgress, progressField, statusFilter, useCabinetScope } from "./material-zone-controls";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -30,8 +30,8 @@ import { DirectoryPanel, DirectoryChanges, editTitle, quickEdit, type CabinetRem
 type Data = Pick<PriceList, "items" | "canManage" | "canInspect" | "materialCatalog" | "picking"> & { canMaintain?: boolean };
 type Action = "scope" | "category" | "move" | "history" | "configure" | "standards";
 type Job = { scope?: string; action: Action; rows: PriceRecord[]; launch?: Launch; origin?: ReturnType<typeof directoryOrigin>; preset?: { mode: "append" | "remove"; target: string } };
-type Assignment = { version?: number; kind: ModelKind; targets: string[]; category: string | null; aeRule?: boolean };
-type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification"> & {
+type Assignment = { version: number; kind: ModelKind; targets: string[]; category: string | null; aeRule?: boolean };
+type Change = Pick<PriceRecord, "id" | "name" | "code" | "specification" | "cabinetGroup"> & {
   before: Assignment; after: Assignment; beforeNames?: string[]; afterNames?: string[]; originalCategory: string; targetCategory: string;
   refs: { quotes: number; receipts: number; drafts: number; projects: number }; price?: string | null; unit?: string;
 };
@@ -88,7 +88,8 @@ function directoryOrigin(button: HTMLButtonElement) {
 
 export function useMaterials(data: Data, kind: PriceKind, query: string, filters: FilterChip[], filtered: PriceRecord[], compact = false,
   trialMatch?:(item:PriceRecord,scope:string)=>boolean,
-  detach?:(rows:PriceRecord[],scope:string)=>void) {
+  detach?:(rows:PriceRecord[],scope:string)=>void,
+  scopeOf:(item:PriceRecord)=>PriceRecord=item=>item) {
   const [filter, setFilter] = useCabinetScope(!!data.picking);
   const filterKey = JSON.stringify([query, filters]);
   const [job, setJob] = useState<Job>();
@@ -150,7 +151,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
   const visible = filtered.filter(row => selectedStates.every(chip =>
     current.get(row.id)?.some(state => state === chip.value)));
   const covers = (item: PriceRecord) => !info || (picking ? pickerMatches(item, filter) :
-    (adding && active ? !inZone(item, info, filter) : inZone(item, info, filter)||
+    (adding && active ? !inZone(scopeOf(item), info, filter) : inZone(scopeOf(item), info, filter)||
       !!(manage&&!batch&&!adding&&trialMatch?.(item,filter))));
   function batchMode(value: boolean, add = false) {
     setBatch(value); setAdding(add); setSelected([]); setNotice("");
@@ -170,7 +171,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
     const series = picking && info.families.find(f => f.code === picking.series);
     const quick = active;
     const remove = !!active && !adding;
-    const hasUniversal = remove && chosen.some(row => row.targets?.includes("*"));
+    const hasUniversal = remove && chosen.some(row => scopeOf(row).targets?.includes("*"));
     const targetLabel = quick && (quick.parent ? cabinetShortName(quick) : modelName(quick));
     return <>
       {!compact && <div className="mat-tools" data-library={!picking || undefined}>
@@ -184,7 +185,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
             {data.canInspect && <option value="invalid">查看不适用</option>}
           </select>
         </label> : <CabinetStrip info={info} items={filtered} scope={filter} select={setFilter} statuses={selectedStates} />}
-        <span className="mat-count" role="status">{adding ? "可添加 " : ""}{rows.length} 项
+        <span className="mat-count" role="status">{adding ? "可添加 " : ""}{picking ? rows.length : distinctGroups(rows).length} 项
           {picking && !filter && (picking.strict ? " · 严格筛选" : pending ? " · 含待分类" : "")}
           {picking && filter === "invalid" && " · 仅可预览"}
         </span>
@@ -264,7 +265,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
     return <StandardBadge item={item} info={info} scope={filter}
       open={manage && !batch ? ()=>edit("standards",item) : undefined}/>;
   }
-  return { tools, action, badge, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
+  return { tools, action, badge, scopeOf, notice:setNotice, batch: batch && manage, selected, toggle, rows: visible.filter(covers),
     filter, setFilter, active, adding, batchMode, openDirectory,
     clearRemoved:(ids:Set<string>)=>setSelected(old=>old.some(k=>ids.has(k))?old.filter(k=>!ids.has(k)):old),
     edit,
@@ -371,7 +372,7 @@ function CategoryList({ info, kind, items, category, change }: {
   </>;
 }
 
-function ChangeList({ changes, info }: { changes: Change[]; info: MaterialCatalog }) {
+function ChangeList({ changes, info, compact=false }: { changes: Change[]; info: MaterialCatalog; compact?: boolean }) {
   function caption(state: Assignment, category: string, names?: string[]) {
     const fallback = ["自制件", "采购件", "附件", "辅料", "外购件"].includes(category) ? "" : category;
     const use = (state.category ?? fallback) || "用途未分类";
@@ -379,6 +380,19 @@ function ChangeList({ changes, info }: { changes: Change[]; info: MaterialCatalo
       state.aeRule?"历史手动登记":""].filter(Boolean).join(" · ");
   }
   if (!changes.length) return null;
+  if(compact && changes.every(c=>c.cabinetGroup)){
+    const groups=new Map<string,Change[]>();
+    for(const change of changes){
+      const key=change.cabinetGroup!;
+      if(!groups.has(key)) groups.set(key,[]);
+      groups.get(key)!.push(change);
+    }
+    return <ul className="mat-changes">{Array.from(groups,([key,entries])=><li key={key}>
+      <strong>{entries[0].name}</strong>
+      {[...new Set(entries.map(c=>caption(c.before,c.originalCategory,c.beforeNames)+" → "+
+        caption(c.after,c.targetCategory,c.afterNames)))].map(label=><span key={label}>{label}</span>)}
+    </li>)}</ul>;
+  }
   return <ul className="mat-changes">{changes.map(c => <li key={c.id}>
     <strong>{[c.name, c.code, c.specification].filter(Boolean).join(" · ")}</strong>
     <span>{caption(c.before, c.originalCategory, c.beforeNames)} → <b>{caption(c.after, c.targetCategory, c.afterNames)}</b></span>
@@ -423,7 +437,8 @@ function BatchHistory({ info, id, restore, busy }: {
 }
 
 function summary(plan: Preview | Batch) {
-  return (plan.directory?.length ? "目录 " + plan.directory.length + " 项 · " : "") + "物料 " + plan.changes.length + " 项";
+  const total=new Set(plan.changes.map(c=>c.cabinetGroup||c.id)).size;
+  return (plan.directory?.length ? "目录 " + plan.directory.length + " 项 · " : "") + "物料 " + total + " 项";
 }
 
 export { materialsChanged };
@@ -536,8 +551,9 @@ function ManageDialog({ info, job, items, close, done }: {
   const [studio,setStudio] = useState(false);
   const one = rows.length === 1 ? items.find(i => i.id === rows[0].id) ?? rows[0] : undefined;
   const [action, setAction] = useState(job.action);
-  const [mode, setMode] = useState(job.preset?.mode ?? (one ? one.targets?.includes("*") ? "all" : "replace" : "append"));
-  const [targets, setTargets] = useState(job.preset ? [job.preset.target] : one?.targets?.filter(k => k !== "*") ?? []);
+  const [initialScope] = useState(()=>one ? cabinetView(items,info)(one).targets : undefined);
+  const [mode, setMode] = useState(job.preset?.mode ?? (one ? initialScope?.includes("*") ? "all" : "replace" : "append"));
+  const [targets, setTargets] = useState(job.preset ? [job.preset.target] : initialScope?.filter(k => k !== "*") ?? []);
   const [category, setCategory] = useState<string | undefined>(one?.purpose || undefined);
   const [launch, setLaunch] = useState<Launch | undefined>(job.action === "configure" ? job.launch ?? { tab: "family" } : undefined);
   const [dirEdit, setDirEdit] = useState<DirectoryEdit | undefined>(() => quickEdit(launch));
@@ -634,7 +650,8 @@ function ManageDialog({ info, job, items, close, done }: {
       const text = removal ? "已" + (plan.directory[0].after.status === "disabled" ? "停用" : "删除") +
         "「" + removal.entry.name + "」。可在变更记录 #" + result.id + " 中恢复。" :
         plan.action + "完成，" + summary(plan) + "。可在变更记录 #" + result.id + " 中查看或恢复。";
-      notifyMaterialsChanged();
+      if ("action" in input && input.action==="scope") notifyScopeChanged(plan.changes);
+      else notifyMaterialsChanged();
       if (!launch || (launch.quick && !rows.length)) { done(text); return; }
       setPreview(undefined);
       setDirEdit(undefined);
@@ -675,7 +692,7 @@ function ManageDialog({ info, job, items, close, done }: {
       title={preview ? "确认" + preview.plan.action
       : launch ? dirEdit ? editTitle(dirEdit) : titles.configure
       : rows.length ? "管理物料" : titles[action]} closeLabel="关闭"
-      description={fieldPreview ? undefined : preview ? summary(preview.plan) + (preview.plan.skipped ? " · 跳过 " + preview.plan.skipped + " 项" : "")
+      description={fieldPreview ? undefined : preview ? summary(preview.plan) + (preview.plan.skipped && !preview.plan.changes[0]?.cabinetGroup ? " · 跳过 " + preview.plan.skipped + " 项" : "")
         : launch ? undefined
         : one ? [one.name, one.code, specificationLabel(one)].filter(Boolean).join(" · ")
         : rows.length ? priceLabels[rows[0].kind] + " · 已选 " + rows.length + " 项" : undefined}
@@ -702,12 +719,14 @@ function ManageDialog({ info, job, items, close, done }: {
             reset={() => { setError(""); setNotice(""); }} />
         </div>}
         {preview ? <>
-          {!launch && <p>保留原编号、价格、模型和历史单据。适用范围变更后，已有选料会在下次提交时重新检查。</p>}
+          {!launch && (preview.plan.changes[0]?.cabinetGroup
+            ? <p>按物料名称和型号整组调整，保留各规格的价格和装配。</p>
+            : <p>保留原编号、价格、模型和历史单据。适用范围变更后，已有选料会在下次提交时重新检查。</p>)}
           <DirectoryChanges changes={preview.plan.directory} fieldsOnly={fieldPreview} />
           {fieldPreview ? !!preview.plan.changes.length && <details className="dir-affected">
             <summary>同步更新 {preview.plan.changes.length} 项物料分类</summary>
             <ul>{preview.plan.changes.map(c => <li key={c.id}>{[c.name,c.code,c.specification].filter(Boolean).join(" · ")}</li>)}</ul>
-          </details> : <ChangeList changes={preview.plan.changes} info={info} />}
+          </details> : <ChangeList changes={preview.plan.changes} info={info} compact />}
         </> : !launch && <>
           {!!rows.length && <div className="mat-actions" role="group" aria-label="物料操作">
             {(["scope", ...(one?.selectable && !one.standard?.trees ? ["standards" as const] : []), "category", "move", ...(one ? ["history" as const] : [])] as const).filter(key =>

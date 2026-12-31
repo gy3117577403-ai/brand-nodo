@@ -156,7 +156,7 @@ def install(root, name, code, model, version):
 
 
 def save(db, company, data, actor, now, roots):
-    from material_catalog import catalog
+    from material_catalog import catalog, directory
     need(db.in_transaction and data.get("kind") in prices.MODEL_KINDS, "请选择物料库。")
     key, kind = data.get("id"), data["kind"]
     creating = key is None
@@ -188,6 +188,13 @@ def save(db, company, data, actor, now, roots):
          "请至少选择一种适用柜型。")
     cabinet = catalog(db,company)["cabinetIndex"]
     need(all(cabinet.get(k,{}).get("active") for k in raw), "存在已停用的柜型。")
+    # Mount definitions describe a single physical specification. Updating
+    # one drawing must not reattach a detached family or grant a sibling a fit.
+    inherited = None
+    if creating or meta.get("customModel"):
+        siblings = directory.read_items(db, company)
+        siblings.pop(key, None)
+        inherited = directory.inherited_scope(siblings, meta, key)
     rules = {k:fit.rule(r,"panel") for k,r in raw.items()}
     need(all(r["enabled"] for r in rules.values()),"请启用安装定位。")
     version = meta.get("version") or 0
@@ -234,14 +241,15 @@ def save(db, company, data, actor, now, roots):
     if creating:
         db.execute("""INSERT INTO price_catalog(company,id,kind,metadata,price,basis,note,revision)
                        VALUES(?,?,?,?,NULL,'参考价','',1)""",(company,key,kind,encoded(meta)))
-        db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)",(company,key,encoded(list(raw))))
+        targets = list(raw) if inherited is None else inherited
+        db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)",(company,key,encoded(targets)))
     elif upload is not None:
         db.execute("UPDATE price_catalog SET metadata=?,revision=revision+1 WHERE company=? AND id=?",
                    (encoded(meta),company,key))
-    if not creating and meta.get("customModel"):
+    if not creating and meta.get("customModel") and inherited is None:
         state=db.execute("SELECT targets FROM material_assignments WHERE company=? AND item=?", (company,key)).fetchone()
         targets=json.loads(state[0]) if state else []
-        if not set(targets)-set(fit.MODELS) and set(targets)!=set(raw):
+        if targets and not set(targets)-set(fit.MODELS) and set(targets)!=set(raw):
             db.execute("""INSERT INTO material_assignments VALUES(?,?,NULL,?,1)
                        ON CONFLICT(company,item) DO UPDATE SET targets=excluded.targets,version=version+1""",
                        (company,key,encoded(list(raw))))

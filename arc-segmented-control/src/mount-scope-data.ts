@@ -1,6 +1,6 @@
 import type {MaterialCatalog, PriceRecord} from "./price-library-api";
 import type {Proposal} from "./material-management";
-import {cabinetName} from "./material-zone";
+import {cabinetGroup,cabinetName} from "./material-zone";
 import {eyeCode,plateCode} from "./fixing-layout";
 import {hardware} from "./assembly-layout";
 import profile from "./ae-linkage.json" with {type:"json"};
@@ -59,10 +59,15 @@ export function scopeAllowed(item:PriceRecord,info:MaterialCatalog,next:string[]
 
 // The preview must start from what was displayed. The server's check then
 // protects the interval between the impact preview and the actual commit.
-export function matchesPreview(plan:Proposal["plan"],item:PriceRecord,info:MaterialCatalog,next:string[]){
-  const row=plan.changes[0];
-  return !!plan.check&&plan.changes.length===1&&row.id===item.id&&row.code===item.code&&
-    row.name===item.name&&row.specification===item.specification&&row.before.kind===item.kind&&
-    row.before.version===(item.managementVersion??0)&&sameTargets(row.before.targets,item.targets??[])&&
-    row.after.kind===item.kind&&sameTargets(row.after.targets,next)&&scopeAllowed(item,info,row.after.targets);
+export function matchesPreview(plan:Proposal["plan"],item:PriceRecord,info:MaterialCatalog,next:string[],items=[item]){
+  const members=items.filter(p=>cabinetGroup(p)===cabinetGroup(item));
+  const changed=new Map(members.filter(p=>!sameTargets(p.targets??[],next)).map(p=>[p.id,p]));
+  if(!plan.check||!changed.size||plan.changes.length!==changed.size)return false;
+  return plan.changes.every(row=>{
+    const current=changed.get(row.id);
+    return !!current&&changed.delete(row.id)&&row.code===current.code&&row.name===current.name&&
+      row.specification===current.specification&&row.before.kind===current.kind&&
+      row.before.version===(current.managementVersion??0)&&sameTargets(row.before.targets,current.targets??[])&&
+      row.after.kind===current.kind&&sameTargets(row.after.targets,next)&&scopeAllowed(current,info,row.after.targets);
+  });
 }

@@ -548,15 +548,18 @@ def prepare(db, company, data):
 
 
 def scope_change(db, company, key, model):
-    old = catalog.assignments(db, company).get(key, {}).get("targets", [])
+    items = catalog.directory.read_items(db, company)
+    members = catalog.directory.group_members(items, [key])
+    old = {t for member in members for t in items[member]["targets"]}
     info = catalog.catalog(db, company)
     family = info["cabinetIndex"][model]["parent"]
     need("*" not in old, "请先在物料库指定具体柜型，保留原有通用范围。", 409)
+    if family not in old:
+        return dict(action="scope", ids=[key], mode="append", targets=[model])
     # Keep all existing children of a historic family selection.
     targets = set(old)
-    if family in targets:
-        targets.remove(family)
-        targets.update(k for k, m in info["cabinetIndex"].items() if m["parent"] == family and m["active"])
+    targets.remove(family)
+    targets.update(k for k, m in info["cabinetIndex"].items() if m["parent"] == family and m["active"])
     targets.add(model)
     return dict(action="scope", ids=[key], mode="replace", targets=sorted(targets))
 

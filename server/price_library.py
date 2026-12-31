@@ -169,6 +169,8 @@ def snapshot_records(company, snapshot, *, assets=None):
         }
         metadata.update(asset=asset, version=item.get("version"), thumbnail=item.get("thumbnail") is True,
                         mesh=item.get("mesh") is True, selectable=item.get("selectable") is True)
+        if kind in MODEL_KINDS and item.get("materialModel"):
+            metadata["materialModel"] = string(item["materialModel"], 120)
         if kind in MODEL_KINDS and item.get("modelNote"):
             metadata["modelNote"] = string(item["modelNote"], 240)
         if kind in MODEL_KINDS:
@@ -188,10 +190,22 @@ def snapshot_records(company, snapshot, *, assets=None):
 def import_snapshot(db, company, path, *, assets=None):
     records = snapshot_records(company, json.loads(path.read_text(encoding="utf-8")), assets=assets)
     with db:
-        inserted = db.executemany(
-            "INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,?)",
-            records,
-        ).rowcount
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        directory = material_catalog.directory
+        existing = directory.read_items(db, company)
+        inserted = 0
+        for record in records:
+            added = db.execute(
+                "INSERT OR IGNORE INTO price_catalog(company,id,kind,metadata,price,basis,note,revision) VALUES(?,?,?,?,?,?,?,?)",
+                record,
+            ).rowcount
+            inserted += added
+            if added and record[2] in MODEL_KINDS and existing:
+                targets = directory.inherited_scope(existing, json.loads(record[3]), record[1])
+                if targets is not None:
+                    db.execute("INSERT INTO material_assignments VALUES(?,?,NULL,?,1)",
+                               (company, record[1], encoded(targets)))
         ae_kits.register(db, company)
     return {"records": len(records), "inserted": inserted, "retained": len(records) - inserted}
 
@@ -299,6 +313,7 @@ def public_record(row, *, root, covers, view, editable, scope=""):
         meta.pop(field, None)
     # Only translate the public model category. Pricing and edits use the stored metadata.
     if row["kind"] in MODEL_KINDS:
+        meta["cabinetGroup"] = material_catalog.directory.cabinet_group(meta, row["id"])
         meta["category"] = material_catalog.display_category(row["kind"], meta.get("category", ""))
         editable = editable and meta.get("selectable") is True
     history = meta.pop("modelArchive", [])
@@ -431,8 +446,10 @@ def directory(db, company, kind, role, root, covers, quote=None, line=None, *, o
         fit_rules = material_catalog.fittings.latest(db, company)
         from mount_stud_rule import lock_brace_registered
         lock_brace = lock_brace_registered(db, company)
-        rows = [material_catalog.fittings.describe(material_catalog.describe(row, states, ctx), fit_rules, lock_brace) for row in rows
-                if not ctx or row.get("selectable")]
+        detached = material_catalog.detached_groups(db, company) if ctx and not ctx["strict"] else set()
+        rows = [material_catalog.fittings.describe(
+                    material_catalog.describe(row, states, ctx, detached=detached), fit_rules, lock_brace)
+                for row in rows if not ctx or row.get("selectable")]
         if not ctx:
             # Draw cross-library labels from the same snapshot as the BOM. Never expose
             # inventory pricing or attach rule suggestions to a quote picker.

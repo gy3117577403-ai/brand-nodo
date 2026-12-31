@@ -17,6 +17,39 @@ export function removalTarget(item: CabinetTarget) {
   return cabinetName(item);
 }
 
+// Only the service resolves model and legacy catalogue aliases. A missing
+// identity (for example an old quote snapshot) never merges unrelated items.
+export const cabinetGroup = (item: Pick<PriceRecord, "id" | "cabinetGroup">) => item.cabinetGroup || item.id;
+export function distinctGroups(items: PriceRecord[]) {
+  const groups = new Map<string, PriceRecord>();
+  for (const p of items) if (!groups.has(cabinetGroup(p))) groups.set(cabinetGroup(p), p);
+  return Array.from(groups.values());
+}
+
+// Browsing a legacy group must show the same cabinets on every specification.
+// Do not project this union into sales eligibility, matching or price records.
+export function cabinetView(items: PriceRecord[], info: MaterialCatalog) {
+  const targets = new Map<string, Set<string>>();
+  for (const item of items) {
+    const key = cabinetGroup(item);
+    let group = targets.get(key);
+    if (!group) targets.set(key, group = new Set());
+    for (const code of item.targets ?? []) group.add(code);
+  }
+  const view = new Map<string, string[]>();
+  for (const [key, group] of targets) {
+    view.set(key, group.has("*") ? ["*"] : [...group].filter(code => {
+      const parent = info.cabinetIndex[code]?.parent;
+      return !parent || !group.has(parent);
+    }).sort());
+  }
+  return (item: PriceRecord) => {
+    const tags = view.get(cabinetGroup(item));
+    return !tags || (tags.length === (item.targets?.length ?? 0) &&
+      tags.every((tag, index) => tag === item.targets?.[index])) ? item : {...item, targets: tags};
+  };
+}
+
 export function inZone(item: PriceRecord, info: MaterialCatalog, scope: string) {
   const tags = item.targets ?? [];
   switch (scope) {
@@ -44,21 +77,27 @@ function matchesCabinet(tags: string[], index: CabinetIndex, scope: string) {
     : tags.some(tag => index[tag]?.parent === scope && index[tag].active));
 }
 
-// Count each catalog record once per visible scope, regardless of how many doors it fits.
+// Count each product once per visible scope, regardless of how many doors it fits.
 // Build from the directory's own revision so refresh does not depend on an older price tab.
 export function directoryTotals(
   entries: { key: string; name: string; kind: "family" | "model" | "category"; parent: string; status: string }[],
-  items: { kind: ModelKind; targets: string[]; category: string }[],
+  items: { cabinetGroup?: string; kind: ModelKind; targets: string[]; category: string }[],
 ): Record<string, Record<ModelKind, number>> {
   const active = new Set(entries.filter(e => e.status === "active").map(e => e.key));
   const index: CabinetIndex = Object.fromEntries(entries.filter(e => e.kind !== "category").map(e =>
     [e.key, { parent: e.parent, active: active.has(e.key) && (!e.parent || active.has(e.parent)) }]));
   return Object.fromEntries(entries.map(e => {
     const count = { accessory: 0, auxiliary: 0 };
+    const seen = new Set<string>();
     for (const item of items) {
       const matches = e.kind === "category" ? item.category === e.name
         : matchesCabinet(item.targets, index, e.key);
-      if (matches) count[item.kind]++;
+      if (!matches) continue;
+      if (item.cabinetGroup) {
+        if (seen.has(item.cabinetGroup)) continue;
+        seen.add(item.cabinetGroup);
+      }
+      count[item.kind]++;
     }
     return [e.key, count];
   }));

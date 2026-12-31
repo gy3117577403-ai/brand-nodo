@@ -102,6 +102,7 @@ export type PriceRecord = {
   selectable?: boolean;
   priceHidden?: boolean;
   targets?: string[];
+  cabinetGroup?: string;
   managementVersion?: number;
   aeRule?: boolean;
   applicable?: boolean;

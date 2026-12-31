@@ -5,6 +5,7 @@ import { tableOptions } from "./workbench-table-values";
 import { SearchX } from "lucide-react";
 import Button from "./arc/button/button";
 import { sortDataTableRows, type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
+import { cabinetView } from "./material-zone";
 import { useCabinetScope } from "./material-zone-controls";
 import { useMaterials } from "./material-management";
 import { boundCost, modelPriceRows, sameDims, selectedRule, validSale, specificationLabel } from "./material-cost";
@@ -95,6 +96,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     return attachmentCategories(info.categories,[kind],actual);
   },[catalog,info,kind]);
   const models=useMemo(()=>catalog.map(row=>row.p),[catalog]);
+  const scopeOf=useMemo(()=>cabinetView(data.items,info),[data.items,info]);
   const parents=useMemo(()=>specificationParents(models),[models]);
   const specificationKey=useMemo(()=>{
     const kits=new Set(catalog.filter(r=>r.group?.paired).map(r=>r.id));
@@ -116,9 +118,16 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const verdicts=useMemo(()=>new Map(catalog.map(row=>[row.id,verdict(row,scope,query.hand||"",directory)])),[catalog,directory,scope,query.hand]);
   const masters=useMemo(()=>catalog.filter(r=>parents.get(r.id)?.kind!=="auxiliary"||parents.get(r.id)?.id===r.id),[catalog,parents]);
   const progress=useMemo(()=>doors(scope,query.hand).map(key=>{
-    const cells=masters.filter(r=>assigned(r.p,info,scope)).map(r=>verdicts.get(r.id)?.cells.find(c=>c.key===key)).filter(c=>c?.counts);
-    return {key,confirmed:cells.filter(c=>c?.done).length,total:cells.length};
-  }),[scope,query.hand,masters,info,verdicts]);
+    const covered=new Map<string,boolean>();
+    for(const {p,id} of masters){
+      if(!assigned(p,info,scope))continue;
+      const cell=verdicts.get(id)?.cells.find(c=>c.key===key);
+      if(!cell?.counts)continue;
+      const group=specificationKey(p);
+      covered.set(group,(covered.get(group)??true)&&cell.done);
+    }
+    return {key,confirmed:Array.from(covered.values()).filter(Boolean).length,total:covered.size};
+  }),[scope,query.hand,masters,info,verdicts,specificationKey]);
   const matchedItems=new Map<string,PriceRecord>();
   const [selectedSpecs,setSelectedSpecs]=useState<Record<string,string>>({});
   const [selectedSizes,setSelectedSizes]=useState<Record<string,string>>({});
@@ -169,7 +178,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     if(!match)return false;
     if(r.group?.paired)matchedItems.set(r.id,match.p);
     const model=parents.get(r.id);
-    const owner=model?.kind==="auxiliary"?model:r.p;
+    const owner=scopeOf(model?.kind==="auxiliary"?model:r.p);
     if(!assigned(owner,info,scope))return false;
     if(query.origin&&query.origin!=="all"&&sourceOf(owner)!==query.origin)return false;
     if(!scope&&query.affiliation&&(query.affiliation==="已关联"?!owner.targets?.length:affiliation(owner)!==query.affiliation))return false;
@@ -183,7 +192,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
     return query.progress.every(value=>states.some(s=>s===value));
   }).map(r=>r.p);
   const manager=useMaterials(data,kind,JSON.stringify(query),[],candidates,true,undefined,
-    (items,key)=>removal.current?.open(items,key));
+    (items,key)=>removal.current?.open(items,key),scopeOf);
   const structureOf=(p:PriceRecord)=>parents.get(p.id)?.kind==="auxiliary"?parents.get(p.id)!:p;
   const display=useMemo(()=>{
 
@@ -455,7 +464,7 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
       <HubHeader {...controls} progress={progress} ready={!!directory&&!failed}/>
     </Filters>
     {layer&&manage&&<HubDialog manager={manager} info={info} layer={layer} progress={progress}
-      items={masters.filter(r=>!r.group?.paired).map(r=>r.p)} close={()=>launch(undefined)}/>}
+      items={catalog.filter(r=>!r.group?.paired).flatMap(r=>r.linkedRate?[r.p,r.linkedRate.p]:[r.p])} close={()=>launch(undefined)}/>}
     {manager.tools(actionRows,item=>activeRates.get(item.id)?.p??item)}
     <div className="pc-content" data-fold={layout.collapsed||undefined}>
       {!layout.collapsed&&<StructureTree {...controls} items={manager.rows.map(structureOf)} keyOf={specificationKey}/>}

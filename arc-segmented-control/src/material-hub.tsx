@@ -8,8 +8,8 @@ import {Menu} from "./mount-directory-filters";
 import {Command,type Manager} from "./price-list-filters";
 import {materialRequest,type PriceRecord,type MaterialCatalog} from "./price-library-api";
 import {notifyMaterialsChanged} from "./material-events";
-import {normalize,targetName,type Query,type Entry} from "./price-list-data";
-import {cabinetName, inZone} from "./material-zone";
+import {normalize,specificationGroups,targetName,type Query,type Entry} from "./price-list-data";
+import {cabinetName, cabinetGroup, distinctGroups, inZone} from "./material-zone";
 import {excludedModel} from "./mount-scope-data";
 import {affiliation,area,areaKey,leaf,doorName,isAE,sourceLabel,sourceLabels,type Verdict,type Source} from "./material-hub-data";
 import {icons} from "./material-sections";
@@ -170,16 +170,23 @@ export function HubDialog({layer,manager:m,info,close,progress,items}:{
   const [error,warn]=useState("");
   const drag=useRef(-1);
   const adding=mode==="assign"||mode==="import";
-  const list=items.filter(p=>{
+  const families=specificationGroups(items,cabinetGroup);
+  const list=Array.from(families.values()).filter(members=>!target||members.every(p=>{
     const excluded=isAE(target)?excludedModel(p):"";
-    return !target||(!inZone(p,info,target)&&excluded!==target&&!(target==="AE"&&excluded));
-  });
-  const filtered=list.filter(p=>(!origin||inZone(p,info,origin))&&
-    (!text||normalize([p.code,p.name,p.specification,area(p),leaf(p),sourceLabel(p)].join(" ")).includes(normalize(text))));
+    return !inZone(p,info,target)&&excluded!==target&&!(target==="AE"&&excluded);
+  })).map(members=>m.scopeOf(members[0]));
+  const needle=normalize(text);
+  const filtered=list.filter(head=>families.get(cabinetGroup(head))!.some(p=>
+    (!origin||inZone(p,info,origin))&&(!needle||
+      normalize([p.code,p.name,p.specification,p.material,area(p),leaf(p),sourceLabel(p)].join(" ")).includes(needle))));
   const codes=mode==="import"?[...new Set(text.toUpperCase().split(/[\s，,;；]+/).filter(Boolean))]:[];
-  const exact=codes.map(c=>({c,hits:items.filter(p=>p.code?.toUpperCase()===c)}));
-  const invalid=exact.filter(e=>e.hits.length!==1||!list.includes(e.hits[0]));
-  const rows=mode==="import"?exact.flatMap(e=>e.hits.length===1&&list.includes(e.hits[0])?e.hits:[]):list.filter(p=>selected.includes(p.id));
+  const candidates=new Map(list.map(head=>[cabinetGroup(head),head]));
+  const exact=codes.map(c=>{
+    const hits=distinctGroups(items.filter(p=>p.code?.toUpperCase()===c));
+    return {c,head:hits.length===1?candidates.get(cabinetGroup(hits[0])):undefined};
+  });
+  const invalid=exact.filter(e=>!e.head);
+  const rows=list.filter(p=>mode==="import"?exact.some(e=>e.head===p):selected.includes(p.id));
   const destinations=info.families.flatMap(f=>[f,...f.models]).filter(c=>c.active);
   const options=destinations.map(c=><option key={c.code} value={c.code}>{c.parent?targetName(info,c.parent)+" · ":""}{cabinetName(c)}</option>);
   const selectAll=filtered.length>0&&filtered.every(p=>selected.includes(p.id));
@@ -226,7 +233,7 @@ export function HubDialog({layer,manager:m,info,close,progress,items}:{
           <small title={p.targets?.map(v=>targetName(info,v)).join("、")}>{p.targets?.length?p.targets.map(v=>targetName(info,v)).join("、"):affiliation(p)}</small>
         </label>)}
         {mode==="assign"&&!filtered.length&&<p>没有符合条件的可添加物料</p>}</div>
-        <small>已选 {rows.length} 项　仅增加适用柜型，保留原价档与装配记录。</small>
+        <small>已选 {rows.length} 项　同名同型号的全部规格一起移入。</small>
       </>}
       {mode==="coverage"&&<><div className="mh-key">
         {["已匹配","待适配","已失效","随件装配","不适用"].map(k=><div className="mh-fit" key={k}>

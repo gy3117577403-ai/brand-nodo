@@ -7,7 +7,7 @@ import {Checkbox} from "./arc/checkbox/checkbox";
 import Segments from "./arc/segmented-control/segmented-control";
 import {SearchField} from "./arc/search-field/search-field";
 import {materialRequest,PriceRequestError,type PriceRecord} from "./price-library-api";
-import {cabinetName} from "./material-zone";
+import {cabinetName,cabinetView} from "./material-zone";
 import type {Proposal} from "./material-management";
 import {labels,states,type Data,type Subject} from "./mount-review";
 import {partTitle} from "./part-review-data";
@@ -29,7 +29,8 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
     const rect=trigger.getBoundingClientRect();
     return {"--msr-x":rect.left+rect.width/2+"px","--msr-y":rect.top+rect.height/2+"px"} as CSSProperties;
   });
-  const info=data.info,old=item.targets??[],blocked=excludedModel(item);
+  const info=data.info,blocked=excludedModel(item);
+  const [old]=useState(()=>cabinetView(data.items,info)(item).targets??[]);
   const [mode,choose]=useState(old.includes("*")?"all":old.length?"models":"pending");
   const [checked,set]=useState(()=>old.filter(t=>t!=="*"));
   const [query,search]=useState("");
@@ -46,7 +47,7 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
   const families=info.families.filter(f=>f.active||checked.includes(f.code)||f.models.some(m=>checked.includes(m.code)));
   const visible=families.filter(f=>match(f.code+" "+f.name)||f.models.some(m=>match(m.code+" "+m.name)));
   const unknown=checked.filter(t=>!info.cabinetIndex[t]);
-  const change=proposal?.plan.changes[0];
+  const change=proposal?.plan.changes.find(c=>c.id===item.id)??proposal?.plan.changes[0];
   const current=list.filter(row=>row.item.id===item.id);
   const directed=canTrial(item,"AE-202");
   const fresh=directed&&!current.some(row=>row.scope==="AE-202");
@@ -96,7 +97,7 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
       }else{
         const input={action:"scope",ids:[item.id],mode:mode==="all"?"all":"replace",targets:next};
         const plan=await materialRequest<Proposal["plan"]>("preview",input);
-        if(!matchesPreview(plan,item,info,next)){
+        if(!matchesPreview(plan,item,info,next,data.items)){
           conflict(true);fail("物料或适用柜型已变化，请重新读取后核对。");
         }else {approveExit(false);preview({input,plan});}
       }
@@ -192,7 +193,7 @@ export function ScopeEditor({target,data,list,close,refresh,saved,tryOn,exitTria
             {checked.length>0&&mode==="models"&&families.length>1&&<small>已选　{rangeText(checked,info)}</small>}
           </div>:<div className="msr-section" key="preview">
             <div className="msr-diff">
-              <div><small>当前</small><strong>{rangeText(change.before.targets,info)}</strong></div><ArrowRight size={16}/>
+              <div><small>当前物料组</small><strong>{rangeText(old,info)}</strong></div><ArrowRight size={16}/>
               <div><small>变更后</small><strong>{rangeText(change.after.targets,info)}</strong></div>
             </div>
             <div className="msr-scenes">

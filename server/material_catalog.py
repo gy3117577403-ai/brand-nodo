@@ -109,7 +109,21 @@ def matches(targets, ctx):
     return "*" in targets or (not ctx.get("inactive") and not applicable.isdisjoint(targets))
 
 
-def describe(record, states, ctx=None):
+def detached_groups(db, company):
+    """An explicitly emptied product must not enter a lenient picker as unclassified.
+
+    Keep the distinction in the existing versioned action journal so an undo
+    restores the old behaviour even for a group that was never classified.
+    """
+    latest = {}
+    for row in db.execute("""SELECT json_extract(changes,'$[0].groupVisibility')
+        FROM material_batches WHERE company=? AND instr(changes,'"groupVisibility"')>0 ORDER BY id""", (company,)):
+        for group, flag in json.loads(row[0] or "{}").items():
+            latest[group] = flag["detached"]
+    return {key for key, detached in latest.items() if detached}
+
+
+def describe(record, states, ctx=None, *, detached=()):
     state = states.get(record["id"], {})
     record.update(targets=state.get("targets", []), managementVersion=state.get("version", 0),
                   aeRule=bool(state.get("aeRule")))
@@ -117,7 +131,9 @@ def describe(record, states, ctx=None):
         record["category"] = state["category"]
     record["purpose"] = directory.purpose(record["category"])
     if ctx:
-        record["applicable"] = matches(record["targets"], ctx)
+        blocked = (not record["targets"] and (ctx["series"] or ctx["model"])
+                   and record.get("cabinetGroup") in detached)
+        record["applicable"] = not blocked and matches(record["targets"], ctx)
     return record
 
 
@@ -127,7 +143,14 @@ def incompatible(db, company, fields, ids):
     info = catalog(db, company)
     ctx = context(info, fields.get("model"), fields.get("series"))
     states = assignments(db, company)
-    return [key for key in ids if not matches(states.get(key, {}).get("targets", []), ctx)]
+    detached = detached_groups(db, company) if not ctx["strict"] and (ctx["series"] or ctx["model"]) else set()
+    items = directory.read_items(db, company) if detached else {}
+    result = []
+    for key in ids:
+        targets = states.get(key, {}).get("targets", [])
+        if not matches(targets, ctx) or (not targets and items.get(key, {}).get("cabinetGroup") in detached):
+            result.append(key)
+    return result
 
 
 def validate_parts(db, company, fields, parts, *, independent=False):
@@ -209,10 +232,14 @@ def change_targets(info, old, mode, selected):
                 result.remove(group)
                 result.update(leaves)
         result.difference_update(selected)
+    # A group can include an older SKU that already satisfied this request.
+    # Never rewrite that SKU just to reorder unrelated cabinet codes.
+    if mode != "replace" and result == set(old):
+        return old
     for group, leaves in families.items():
         if group in result:
             result.difference_update(leaves)
-    return sorted(result)
+    return old if result == set(old) else sorted(result)
 
 
 def references(db, company, ids):
@@ -310,6 +337,16 @@ def removal_impact(db, company, info, changes):
     return "移出将影响新选型的" + "和".join(sorted(notes)) + "。" if notes else ""
 
 
+def _membership(items, members, changes=()):
+    # A group undo must also check siblings which already had the requested
+    # scope and therefore did not need a write in the original batch.
+    patches = {change["id"]: change["after"] for change in changes}
+    return directory.digest([
+        (key, items[key]["cabinetGroup"], items[key]["kind"], state["version"], state["targets"])
+        for key in members for state in (patches.get(key, items[key]),)
+    ])
+
+
 def plan(db, company, data, show_prices):
     action = data.get("action")
     need(isinstance(action, str) and action in ACTIONS, "请选择管理操作。")
@@ -338,6 +375,21 @@ def plan(db, company, data, show_prices):
     need(isinstance(ids, list) and (action in ("directory", "restore") or 0 < len(ids) <= 500)
          and all(isinstance(k, str) for k in ids)
          and len(set(ids)) == len(ids), "每次请选择 1–500 条不同档案。")
+    members = []
+    if action in ("scope", "category"):
+        # Read before any price/permission projection. The client only needs
+        # to supply one representative, even from a filtered specification.
+        ids = members = directory.group_members(items, ids)
+    elif action == "restore" and ids:
+        stamp = next((c["groupCheck"] for c in undo.values() if "groupCheck" in c), None)
+        if stamp:
+            members = directory.group_members(items, ids)
+            need(_membership(items, members) == stamp,
+                 "这组物料的规格或柜型已变更，不能覆盖后续操作。", 409)
+        elif not log and any(c["before"]["targets"] != c["after"]["targets"] for c in undo.values()):
+            # A legacy single-SKU undo would silently split the group again.
+            members = directory.group_members(items, ids)
+            need(set(members) == set(ids), "旧记录仅涉及部分规格，请在物料总库按组调整柜型。", 409)
     states = assignments(db, company)
     impacts = references(db, company, ids) if ids else {}
     detaching = action == "scope" and data.get("mode") == "remove"
@@ -386,7 +438,7 @@ def plan(db, company, data, show_prices):
                                 targets=new["targets"], kind=new["kind"])
         # Assignment controls eligibility. Detaching (or restoring) it must
         # not erase the prior AE admission or change the mounting definition.
-        if (not detaching and action != "restore" and new["targets"] != old["targets"]
+        if (action not in ("scope", "restore") and new["targets"] != old["targets"]
                 and not set(new["targets"]).intersection(("AE", "AE-101", "AE-202"))):
             new.pop("aeRule", None)
         if action == "category" and new["category"] == items[key]["category"]:
@@ -403,7 +455,11 @@ def plan(db, company, data, show_prices):
         if show_prices:
             item.update(price=row["price"], unit=meta["unit"])
         changes.append(item)
-        if detaching and meta.get("selectable"):
+        if members:
+            item["cabinetGroup"] = items[key]["cabinetGroup"]
+        if (members and action in ("scope", "restore") and meta.get("selectable")
+                and old["targets"] != new["targets"]
+                and (detaching or action == "restore" or data.get("mode") == "replace")):
             check_rules = True
     if action == "category":
         patches = {c["id"]: dict(category=c["after"]["category"]) for c in changes}
@@ -411,6 +467,25 @@ def plan(db, company, data, show_prices):
     need(changes or delta, "所选档案已经符合本次设置，无需更改。")
     requested = len(undo) if action == "restore" else len(ids)
     result = dict(action=title, changes=changes, skipped=requested-len(changes), directory=delta)
+    if members and changes:
+        groups = {change["cabinetGroup"] for change in changes}
+        tracked = [key for key in members if items[key]["cabinetGroup"] in groups]
+        changes[0]["groupCheck"] = _membership(items, tracked, changes)
+        if action == "scope":
+            after = {c["id"]: c["after"] for c in changes}
+            attached = {items[k]["cabinetGroup"] for k in tracked if after.get(k, items[k])["targets"]}
+            previous = detached_groups(db, company)
+            flags = {g: dict(previous=g in previous, detached=g not in attached) for g in groups
+                     if (g in previous) != (g not in attached)}
+        elif action == "restore":
+            prior = next(iter(undo.values())).get("groupVisibility", {})
+            flags = {g: dict(previous=f["detached"], detached=f["previous"]) for g, f in prior.items()}
+        else:
+            flags = {}
+        if flags:
+            changes[0]["groupVisibility"] = flags
+        result["groupCount"] = len(groups)
+        result["membership"] = _membership(items, members)
     if check_rules:
         impact = removal_impact(db, company, info, changes)
         if impact:

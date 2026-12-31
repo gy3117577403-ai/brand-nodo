@@ -3,7 +3,7 @@ import { Box, CircleCheck, CircleHelp, Coins, SlidersHorizontal } from "lucide-r
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import type { FilterChip, FilterField } from "./arc/filter-toolbar/filter-toolbar";
 import type { MaterialCatalog, PriceRecord } from "./price-library-api";
-import { cabinetName, inZone, progress, progressOptions, type Progress } from "./material-zone";
+import { cabinetName, distinctGroups, inZone, progress, progressOptions, type Progress } from "./material-zone";
 import "./material-zone.css";
 
 const Zone = createContext<{ scope: string; select: (key: string) => void } | null>(null);
@@ -46,12 +46,12 @@ export function CabinetStrip({ info, items, scope, select, statuses }: {
   const family = info.families.find(f => f.code === (active?.parent || scope));
   const ae = info.families.find(f => f.code === "AE");
   const option = (value: string, label: string) => {
-    const count = items.filter(item => {
+    const count = distinctGroups(items.filter(item => {
       if (!inZone(item, info, value)) return false;
       if (!statuses.length) return true;
       const states = progress(item, info, value);
       return statuses.every(chip => states.some(s => s === chip.value));
-    }).length;
+    })).length;
     return { value, label, accessory: <span className="zone-total">{count}</span> };
   };
   const primary = [option("", "全部物料"), ...(ae ? [option(ae.code, cabinetName(ae))] : []),
@@ -96,10 +96,10 @@ export function progressField(items: PriceRecord[], current: Map<string, Progres
     options: progressOptions.filter(value => !hidden || (value !== "待定价" && value !== "已完成")).map(value => {
       const Icon = icons[value];
       const keep = selected.filter(f => value !== "已完成" && f.value !== "已完成");
-      const count = items.filter(item => {
+      const count = distinctGroups(items.filter(item => {
         const states = current.get(item.id);
         return states?.includes(value) && keep.every(f => states.some(s => s === f.value));
-      }).length;
+      })).length;
       return { value, icon: <Icon size={15} />, hint: (selected.some(f => f.value === value) ? "已选 · " : "") + count };
     }) };
 }

@@ -5,15 +5,15 @@ import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { materialRequest, PriceRequestError, type MaterialCatalog, type PriceRecord } from "./price-library-api";
 import { notifyMaterialsChanged, notifyScopeChanged, type ScopeChange } from "./material-events";
-import { removalTarget } from "./material-zone";
-import { errorText, titleOf } from "./standard-config";
+import { cabinetGroup, distinctGroups, inZone, removalTarget } from "./material-zone";
+import { errorText } from "./standard-config";
 import type { Directory } from "./mount-directory-data";
 import "./material-removal.css";
 
 type Request = {action:"scope"; mode:"remove"; targets:string[]; ids:string[]} | {action:"restore"; batch:number};
 type Plan = {changes:ScopeChange[]; skipped:number; check:string; impact?:string};
 type Prompt = {
-  scope:string; target:string; label:string; input:Request;
+  scope:string; target:string; label:string; multiple:boolean; input:Request;
   plan?:Plan; error?:string;
 };
 type Receipt = {message:string; error?:boolean; batch?:number; ids?:string[]};
@@ -26,7 +26,7 @@ export type RemovalHandle = {open:(rows:PriceRecord[],scope:string)=>void};
 async function prepare(input:Request, ids:string[], signal?:AbortSignal) {
   const plan = await materialRequest<Plan>("preview",input,signal);
   const requested = new Set(ids);
-  if (!plan.check || plan.skipped || !ids.length || plan.changes.length!==ids.length ||
+  if (!plan.check || !ids.length || plan.changes.length!==ids.length ||
       !plan.changes.every(c=>requested.delete(c.id) && c.after.version===c.before.version+1)) {
     throw new PriceRequestError("部分物料的柜型关联已变化，请重新选择。",409);
   }
@@ -141,23 +141,29 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
       if (reading.current || writing.current || !cabinet?.active || !rows.length || key!==scope) return;
       const controller=new AbortController();
       reading.current=controller;
-      const ids=rows.map(row=>row.id);
+      // Only the changed members are expected in the receipt. Siblings outside
+      // this cabinet are checked by the server but should not be touched by undo.
+      const groups=distinctGroups(rows);
+      const selected=new Set(groups.map(cabinetGroup));
+      const members=items.filter(p=>selected.has(cabinetGroup(p))&&inZone(p,info,key));
+      const expectedIds=members.map(p=>p.id);
+      const ids=groups.map(row=>row.id);
       const input:Request={action:"scope",mode:"remove",targets:[key],ids};
-      const prompt:Prompt={input,scope:key,target:removalTarget(cabinet),
-        label:rows.length===1?titleOf(rows[0]):"已选 "+rows.length+" 项物料"};
+      const prompt:Prompt={input,scope:key,target:removalTarget(cabinet),multiple:groups.length>1,
+        label:groups.length===1?(groups[0].name||groups[0].code):groups.length+" 项物料"};
       const row=Array.from(region.current?.querySelectorAll<HTMLElement>("[data-item]")??[])
         .find(el=>el.dataset.item===ids[0])?.closest("tr,.price-card");
       origin.current=row?.querySelector<HTMLElement>(".pc-more button,.price-card-target")??null;
       show(prompt);
       setOpen(true);
-      prepare(input,ids,controller.signal).then(plan=>{
+      prepare(input,expectedIds,controller.signal).then(plan=>{
         if (controller.signal.aborted) return;
-        const expected=new Map(rows.map(item=>[item.id,item.managementVersion??0]));
+        const expected=new Map(members.map(item=>[item.id,item.managementVersion??0]));
         if (plan.changes.some(c=>expected.get(c.id)!==c.before.version))
           throw new PriceRequestError("物料关联已更新，请按最新范围重新选择。",409);
         // Some welded components are not separately selectable in the price
         // library. Only surface a follow-on effect for a live match in this scope.
-        const follower=rows.find(item=>{
+        const follower=members.find(item=>{
           const record=directory?.adaptations?.[item.id];
           return record?.linked && record.managementVersion===(item.managementVersion??0) &&
             record.scopes.some(door=>key===door.split(":")[0]||info.cabinetIndex[door.split(":")[0]]?.parent===key);
@@ -186,7 +192,7 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
       if (result.count!==ids.length || !Number.isSafeInteger(result.id)) {
         throw new Error("柜型关联保存结果需要同步。");
       }
-      const affected=new Set(ids);
+      const affected=new Set(input.action==="scope"?[...ids,...input.ids]:ids);
       const key=view.current;
       // Never hold a committed write on a suspended tab or a cancelled animation.
       if (region.current && (!prompt || key===prompt.scope) && !document.hidden) {
@@ -209,7 +215,7 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
         notifyScopeChanged(plan.changes);
         if (prompt && prompt.scope===view.current) onRemoved(affected);
       });
-      tell(prompt ? {message:"已将"+(ids.length===1?"「"+prompt.label+"」":ids.length+" 项物料")+"移出 "+prompt.target,
+      tell(prompt ? {message:"已将"+(prompt.multiple?prompt.label:"「"+prompt.label+"」")+"移出 "+prompt.target,
         batch:result.id,ids} : {message:"已恢复原柜型关联"});
     } catch(error) {
       // A lost response can hide a successful write. Reconcile through the
@@ -234,14 +240,14 @@ export const MaterialRemoval = forwardRef<RemovalHandle,Props>(function Material
           const next=region.current?.querySelector<HTMLElement>(".md-name,.price-card-target");
           (origin.current?.isConnected?origin.current:next)?.focus({preventScroll:true});
         }}>
-        <p>物料仍保留在总库中。</p>
+        <p>整组移出，所有规格仍保留在总库中。</p>
         {dialog.scope==="AE-101"&&<p className="mh-detach-impact">同时影响左单门和右单门。</p>}
         {dialog.plan?.impact&&<p className="mh-detach-impact">{dialog.plan.impact}</p>}
         {dialog.error&&<p role="alert">{dialog.error}</p>}
         <footer>
           <Button ref={cancel} variant="secondary" size="sm" type="button" onClick={close}>取消</Button>
           {!dialog.error&&<Button size="sm" type="button" disabled={!dialog.plan||saving} loading={!dialog.plan}
-            onClick={()=>{if(dialog.input.action==="scope") void commit(dialog.input,dialog.input.ids,dialog);}}>确认移出</Button>}
+            onClick={()=>{if(dialog.plan) void commit(dialog.input,dialog.plan.changes.map(c=>c.id),dialog);}}>确认移出</Button>}
         </footer>
       </DialogContent>}
     </Dialog>

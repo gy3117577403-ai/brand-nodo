@@ -42,9 +42,10 @@ export function Identity({row,manager:m,manage,open,preview,selected,code}:Omit<
 }
 
 export function ScopeTags({row,info,manager:m,manage,trial}:RowProps&{trial?:string}){
-  const {p}=row;
+  const p=m.scopeOf(row.p);
   const targets=p.targets?.length?Array.from(new Set(p.targets.map(k=>isAE(k)?"AE":k))):trial?[]:[""];
-  const caption=[targets.length?row.cabinet:"",trial].filter(Boolean).join(" · ");
+  const scope=p===row.p?row.cabinet:p.targets?.map(code=>targetName(info,code,true)).join("、");
+  const caption=[targets.length?scope:"",trial].filter(Boolean).join(" · ");
   // On a resized column show at most two readable pills. The tooltip always contains the whole scope.
   const active=manage&&!m.batch&&!row.group?.paired;
   return <Tooltip content={<span className="pc-tip">{caption}{active&&<span>点击设置适用柜型</span>}</span>}>
@@ -98,10 +99,10 @@ export function Actions({row,manager:m,manage,open,info,launch}:RowProps&Detail)
       {manage&&!disabled&&<>
         {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配与规则</Command>}
         <Command onClick={()=>launch?.({mode:"classify",items:[p]})}><Folder/>结构分类</Command>
-        {m.active&&!p.targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出 {removalTarget(m.active)}</Command>}
+        {m.active&&!m.scopeOf(p).targets?.includes("*")&&<Command onClick={()=>m.associate([p],m.filter,"remove")}><MoveRight/>移出 {removalTarget(m.active)}</Command>}
         <Command onClick={()=>m.edit("move",p)}><MoveRight/>{p.kind==="accessory"?"移至采购件库":"移至自制件库"}</Command>
         <Command onClick={()=>m.edit("history",p)}><History/>变更记录</Command>
-        {!m.filter&&info.canRetire&&!p.targets?.length&&!p.kitId&&p.selectable!==false&&
+        {!m.filter&&info.canRetire&&!m.scopeOf(p).targets?.length&&!p.kitId&&p.selectable!==false&&
           <Command onClick={()=>launch?.({mode:"retire",items:[p]})}><Folder/>停用物料</Command>}
       </>}
     </Menu>

@@ -41,6 +41,72 @@ def purpose(category):
     return category if category and category.removeprefix("其他") not in GENERIC else ""
 
 
+# XL rows encode the source product family before the row/finish suffix.
+# The same drawing may have a separate tariff for each size or material.
+# Never infer a link from today's cabinet, folder, visibility or price.
+_XL_DRAWINGS = {
+    "02": "001", "04": "002", "05": "002", "08": "004",
+    "13": "009-LIMIT", **dict.fromkeys(("14", "15", "16", "17"), "009-LIGHT"),
+    **dict.fromkeys(map(str, range(20, 31)), "012"),
+    **dict.fromkeys(map(str, range(31, 39)), "013"),
+    "45": "023", "46": "024", "47": "025", "48": "026", "49": "027",
+    "52": "029", "53": "030", "55": "032", "57": "033", "58": "033",
+    "62": "036", "63": "036", "69": "050",
+}
+
+
+def cabinet_group(meta, item):
+    """Identity of a product, independent of the particular SKU being displayed."""
+    name = "".join(normal(meta["name"]).split())
+    code = normal(meta.get("code", "")).upper()
+    model = normal(meta.get("materialModel") or "").upper()
+    if not model:
+        xl = re.fullmatch(r"JN-XL-(\d{2})-\d+(?:-[A-Z0-9]+)*", code)
+        if xl:
+            family = xl[1]
+            model = "JN-ATT-" + _XL_DRAWINGS[family] if family in _XL_DRAWINGS else "JN-XL-" + family
+        elif re.fullmatch(r"JN-ATT-01[01]-SS", code):
+            model = code[:-3]
+        elif re.fullmatch(r"JN-MS[\w-]+-(?:STEEL|STAINLESS)", code):
+            model = code.rsplit("-", 1)[0]
+        elif code.startswith("JN-ATT-036-"):
+            model = "JN-ATT-036"
+        elif re.fullmatch(r"FJ\.AE\.KZG\.\d+", code):
+            model, name = "FJ.AE.KZG", re.sub(r"\d+$", "", name)
+        elif code in ("FJ.AE.HDXBGJ", "FJ.AE.HDXBGJ.40"):
+            model, name = "FJ.AE.HDXBGJ", name.removesuffix("40")
+        else:
+            # A purchasing number identifies the product even when the two
+            # finishes have different meshes. Unknown drawing numbers stay separate.
+            model = code if code.isdecimal() else normal(meta.get("modelCode") or code).upper()
+    if model == "JN-ATT-036" and name in ("接地线·编织带", "接地线"):
+        name = "接地线"
+    if not model or not name:
+        return "item:" + item
+    return digest([name, model])
+
+
+def group_members(items, ids):
+    need(all(key in items for key in ids), "物料已变更，请刷新目录。", 409)
+    groups = {items[key]["cabinetGroup"] for key in ids}
+    # Deterministic even if another specification became the displayed default.
+    return [key for key, item in items.items() if item["cabinetGroup"] in groups]
+
+
+def inherited_scope(items, meta, key):
+    """New variants inherit only cabinet membership, never a fitting or a tariff."""
+    group = cabinet_group(meta, key)
+    siblings = [i for i in items.values() if i["cabinetGroup"] == group]
+    if not siblings:
+        return None
+    # Existing assignments keep their exact history. Use the same product
+    # scope as the catalogue for a new size, including a previously emptied one.
+    targets = {target for sibling in siblings for target in sibling["targets"]}
+    if "AE" in targets:
+        targets.difference_update(("AE-101", "AE-202"))
+    return ["*"] if "*" in targets else sorted(targets)
+
+
 def read_items(db, company):
     # No prices, notes, customer data or quote identifiers in the directory response.
     result = {}
@@ -52,7 +118,7 @@ def read_items(db, company):
         meta = json.loads(row["metadata"])
         original = purpose(meta.get("category"))
         result[row["id"]] = dict(id=row["id"], kind=row["kind"], code=meta["code"], name=meta["name"],
-            specification=meta["specification"], original=original,
+            cabinetGroup=cabinet_group(meta, row["id"]), specification=meta["specification"], original=original,
             category=original if row["category"] is None else row["category"],
             targets=json.loads(row["targets"] or "[]"), version=row["version"] or 0)
     return result

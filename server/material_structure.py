@@ -67,8 +67,12 @@ def classify(item):
 
 def describe(db, company, items):
     revision, order, labels = layout(db, company)
+    # A later specification can inherit the position of its product without
+    # creating a classification edit, even when only one size was edited.
+    inherited = {item["cabinetGroup"]: labels[item["id"]] for item in items
+                 if item.get("cabinetGroup") and item["id"] in labels}
     for item in items:
-        section, leaf = labels.get(item["id"]) or classify(item)
+        section, leaf = labels.get(item["id"]) or inherited.get(item.get("cabinetGroup")) or classify(item)
         item["section"], item["sectionGroup"] = section, leaf
         item["sectionRank"] = order.index(section) if section in order else len(order)
     return dict(revision=revision, order=order, defaults=list(SECTIONS))
@@ -88,10 +92,8 @@ def organize(db, company, data, actor, now):
         section, leaf = data.get("section"), data.get("group")
         need(section in SECTIONS and isinstance(leaf, str) and 0 < len(leaf.strip()) <= 24
              and leaf.isprintable(), "请指定一级分类和二级名称。")
-        count = db.execute("""SELECT count(*) FROM price_catalog WHERE company=? AND archived=0
-                             AND kind IN ('accessory','auxiliary') AND id IN (SELECT value FROM json_each(?))""",
-                           (company, encoded(ids))).fetchone()[0]
-        need(count == len(ids), "物料已变更，请刷新。", 409)
+        import material_directory
+        ids = material_directory.group_members(material_directory.read_items(db, company), ids)
         for key in ids:
             labels[key] = [section, leaf.strip()]
     db.execute("""CREATE TABLE IF NOT EXISTS material_structure(

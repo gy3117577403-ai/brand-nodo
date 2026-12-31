@@ -5,7 +5,7 @@ import { boundCost, specificationLabel, validSale } from "./material-cost";
 import { drawingReview, groupName, priceGroups, type PriceGroup } from "./price-material-groups";
 import { registeredTrial } from "./fixing-layout";
 import type {Directory} from "./mount-directory-data";
-import { cabinetName, cabinetShortName, inZone, progress } from "./material-zone";
+import { cabinetGroup, cabinetName, cabinetShortName, inZone, progress } from "./material-zone";
 import { describeRule, modes, rulesIn } from "./standard-config";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
 
@@ -91,20 +91,6 @@ export function trialLabel(models:string[]){
 }
 
 
-// Display families only. Each selected variant keeps its own ID, unit, scope and formula.
-function specificationName(p:PriceRecord){
-  if(p.kind!=="accessory"||p.selectable===false||!p.name?.trim())return p.id;
-  let name=normalize(p.name).replace(/\s+/g,"");
-  if(p.code?.startsWith("FJ.AE.KZG."))name=name.replace(/^(ae箱深度扩展轨)\d+$/,"$1");
-  if(p.code==="FJ.AE.HDXBGJ.40")name=name.replace(/40$/,"");
-  if(p.code?.startsWith("FJ.AE.FJD1."))name=name.replace(/fjd1$/,"");
-  if(p.code?.startsWith("JN-ATT-037-GD-")&&name==="福马轮")return "family:JN-ATT-037-GD";
-  // Cabinet and enclosure accessories have separate size lists even for the same material.
-  const category=categoryOf(p);
-  if(category==="控制柜附件"||category==="控制箱附件")return "family:"+category+":"+name;
-  return "family:"+name;
-}
-
 function materialKey(p:PriceRecord){
   const label=p.costRule?.material?.trim()||p.material?.trim()||
     p.specification?.split("·").map(s=>s.trim()).find(s=>/^(SECC|SUS\s*(?:304|316)L?|冷轧板|镀锌板|钢制|不锈钢|304\s*不锈钢|316\s*不锈钢)$/i.test(s));
@@ -115,28 +101,20 @@ function materialKey(p:PriceRecord){
 const jpPanelDrawing="JN-ATT-001";
 export const jpPanelFamily="family:"+jpPanelDrawing;
 
-// Resolve once before filtering. An unmarked drawing can share a sole material,
-// but a search must never assign it to one of several distinct materials.
-const baseDrawing="FJ.AE.DZ.500.100.250";
-const catalogueLinks=[
-  {kind:"auxiliary",model:"JN-ATT-009-LIMIT",codes:/^JN-XL-13-078$/},
-  {kind:"auxiliary",model:"JN-ATT-009-LIGHT",codes:/^JN-XL-(14-079|15-080|16-081|17-082)$/},
-  {kind:"auxiliary",model:"JN-ATT-012",codes:/^JN-XL-(20-085|21-086|22-087|23-088|24-089|25-090|26-091|27-092|28-093|29-094|30-095)$/},
-  {kind:"auxiliary",model:"JN-ATT-013",codes:/^JN-XL-(31-096|32-097|33-098|34-099|35-100|36-101|37-102|38-103)$/},
-  {kind:"accessory",model:baseDrawing,codes:/^(JN-FIXED-BASE|JN-XL-11-0(4[2-9]|5[0-9]))$/},
-];
+// The drawing owns the assembly, while the linked prices stay distinct.
+const purchaseDrawings=["JN-ATT-009-LIMIT","JN-ATT-009-LIGHT","JN-ATT-012","JN-ATT-013"];
 
-// Only link known catalogue codes to a unique drawing in the same folder.
+// Only link known price rows to the unique drawing of the same product.
 // Purchasing rates remain separate records with their original units and revision.
 export function specificationParents(items:PriceRecord[]){
   const parents=new Map<string,PriceRecord>();
-  for(const {kind,model,codes} of catalogueLinks){
-    const eligible=items.filter(p=>p.kind===kind&&p.selectable!==false);
+  const eligible=items.filter(p=>p.kind==="auxiliary"&&p.selectable!==false);
+  for(const model of purchaseDrawings){
     const drawings=eligible.filter(p=>p.code===model);
     if(drawings.length!==1)continue;
     const head=drawings[0];
     for(const p of eligible){
-      if(codes.test(p.code)&&categoryOf(p)===categoryOf(head)){
+      if(p!==head&&p.code.startsWith("JN-XL-")&&cabinetGroup(p)===cabinetGroup(head)){
         parents.set(p.id,head);
         parents.set(head.id,head);
       }
@@ -146,40 +124,15 @@ export function specificationParents(items:PriceRecord[]){
 }
 
 export function specificationKeys(items:PriceRecord[],parents=specificationParents(items)){
-  const drawing=items.find(p=>p.code===jpPanelDrawing&&p.kind==="accessory"&&p.selectable!==false);
-  const panelName=drawing&&specificationName(drawing);
-  const materials=new Map<string,Set<string>>();
-  const records=items.map(p=>{
-    const name=specificationName(p);
-    const material=materialKey(p);
-    if(!materials.has(name))materials.set(name,new Set());
-    if(material)materials.get(name)!.add(material);
-    return {id:p.id,name,material};
-  });
-  const keys=new Map(records.map(({id,name,material})=>
-    [id,name===panelName?jpPanelFamily:materials.get(name)!.size>1?JSON.stringify([name,material]):name]));
-  // Purchased variants have independent drawings, prices and assembly records.
-  // Only collapse rows the specification picker can distinguish unambiguously.
-  const purchases=new Map<string,PriceRecord[]>();
-  for(const p of items){
-    if(p.kind!=="auxiliary"||p.selectable===false||p.customModel||p.kitId||
-       parents.has(p.id)||!p.name?.trim()||!p.specification?.trim())continue;
-    const series=p.code?.match(/^JN-ATT-\d+(?:-GD)?(?=-|$)/)?.[0]??"";
-    const key=JSON.stringify(["purchase",categoryOf(p),normalize(p.name),p.unit,p.measure,series]);
-    const group=purchases.get(key);
-    if(group)group.push(p);
-    else purchases.set(key,[p]);
-  }
-  for(const [key,variants] of purchases){
-    if(variants.length<2)continue;
-    const labels=new Set(variants.map(p=>normalize(specificationLabel(p)||p.code)));
-    if(labels.size===variants.length)for(const p of variants)keys.set(p.id,key);
-  }
-  for(const [id,head] of parents)keys.set(id,"family:"+head.code);
-  return (p:PriceRecord)=>keys.get(p.id)??p.id;
+  const panel=items.find(p=>p.code===jpPanelDrawing);
+  const panelKey=panel&&cabinetGroup(panel);
+  return (p:PriceRecord)=>{
+    const key=cabinetGroup(parents.get(p.id)??p);
+    return key===panelKey?jpPanelFamily:key;
+  };
 }
 
-const drawingCodes=new Set([jpPanelDrawing,...catalogueLinks.map(link=>link.model),"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"]);
+const drawingCodes=new Set([jpPanelDrawing,"FJ.AE.DZ.500.100.250",...purchaseDrawings,"JN-ATT-023","JN-ATT-029","JN-ATT-030","JN-ATT-047"]);
 export const parentDrawing=(p:PriceRecord)=>drawingCodes.has(p.code);
 
 const specOrder=new Intl.Collator("zh-CN",{numeric:true});
