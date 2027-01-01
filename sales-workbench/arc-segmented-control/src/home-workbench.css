@@ -655,14 +655,14 @@
 #home-workbench[data-sales-home] { container: sales-home / inline-size; }
 
 #home-workbench[data-sales-home] .home-workbench-scroll {
-  --home-page-gutter: 24px;
-  --home-column-gap: 16px;
-  --home-section-gap: 16px;
+  --home-page-gutter: clamp(14px, 1.45vw, 22px);
+  --home-column-gap: 12px;
+  --home-section-gap: 12px;
   --home-content-width: 1400px;
   --home-card-radius: var(--nodo-panel-radius);
   --home-card-inset: var(--nodo-inset);
   --home-card-shadow: var(--nodo-panel-shadow);
-  padding-block: 20px 24px;
+  padding-block: 15px 20px;
   scrollbar-gutter: stable;
 }
 
@@ -764,7 +764,7 @@
   display: flex;
   align-items: center;
   gap: clamp(7px, 0.85cqi, 12px);
-  padding: 12px clamp(10px, 1.1cqi, 16px);
+  padding: 10px clamp(9px, 1cqi, 14px);
 }
 .home-metric-copy { flex: 1; min-width: 0; }
 .sales-metric-icon {
@@ -786,7 +786,7 @@
   #home-workbench[data-sales-home] .sales-metric-icon { inline-size: 28px; block-size: 28px; }
   #home-workbench[data-sales-home] .home-metric-body .home-kpi-open-mark { display: none; }
 }
-.home-metric-title { display: block; color: var(--secondary); font: 500 14px/20px var(--workspace-font-body); }
+.home-metric-title { display: block; color: var(--secondary); font: 500 13px/19px var(--workspace-serif); }
 #home-workbench[data-sales-home] .home-kpi-card:is([data-metric="quality"], [data-metric="shipment"]) {
   --metric-color: var(--operation-ink);
   --metric-tint: var(--operation-surface);
@@ -822,7 +822,7 @@
 #home-workbench[data-sales-home] .home-kpi-value {
   gap: 6px;
   margin-top: 4px;
-  font: 650 20px/24px var(--workspace-font-body);
+  font: 650 21px/25px var(--workspace-font-body);
   letter-spacing: normal;
   white-space: normal;
 }
@@ -830,12 +830,12 @@
 
 #home-workbench[data-sales-home] :is(.home-todo-heading h2, .home-quote-tab-heading h2, .quote-activity-heading h2, .home-funnel-heading h2, .pipeline-heading h2) {
   margin: 0;
-  font: 650 16px/22px var(--workspace-font-body);
+  font: 650 14px/21px var(--workspace-serif);
 }
 
 #home-workbench[data-sales-home] :is(.home-quote-tab-heading, .quote-activity-heading, .home-funnel-heading, .pipeline-heading) {
-  min-height: 54px;
-  padding: 10px var(--home-card-inset);
+  min-height: 46px;
+  padding: 7px var(--home-card-inset);
 }
 #home-workbench[data-sales-home] .home-todo-heading { min-height: 56px; gap: 8px 12px; padding: 10px var(--home-card-inset); }
 #home-workbench[data-sales-home] .home-todo-category-bar { flex: 0 1 auto; order: 0; margin: 0; }

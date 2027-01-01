@@ -10,7 +10,7 @@
   overflow: clip;
   & .home-workbench-scroll {
     position: relative;
-    background: var(--canvas);
+    background: linear-gradient(130deg, color-mix(in srgb, var(--raised) 35%, var(--canvas)), var(--canvas) 52%);
     scrollbar-width: thin;
     scrollbar-color: var(--scroll-thumb) transparent;
   }
@@ -19,9 +19,7 @@
   }
   & :is(.home-todo-heading, .home-quote-tab-heading, .quote-activity-heading, .pipeline-heading) h2 {
     color: var(--text);
-    font-size: 16px;
-    font-weight: 600;
-    line-height: 24px;
+    font: 650 14px/21px var(--workspace-serif);
   }
   & :is(.tabular, time, .pipeline-money, .home-kpi-value, .home-todo-date, .quote-activity-day, .home-quote-reminders) {
     font-variant-numeric: tabular-nums;
@@ -56,10 +54,10 @@
     box-shadow: inset 0 0 0 1px var(--focus);
   }
   & .home-kpi-card:has(button:active) { background: var(--metric-tint); }
-  & .home-kpi-card h3 { font-size: 14px; font-weight: 500; color: var(--secondary); line-height: 20px; }
-  & .home-kpi-value { color: var(--text); font-weight: 600; font-size: 24px; line-height: 28px; gap: 6px; margin-top: 2px; }
+  & .home-kpi-card h3 { font: 500 13px/19px var(--workspace-serif); color: var(--secondary); }
+  & .home-kpi-value { color: var(--text); font-weight: 600; font-size: 21px; line-height: 25px; gap: 6px; margin-top: 2px; }
   & .home-kpi-unit { font-size: 13px; font-weight: 400; color: var(--secondary); }
-  & #home-create-inquiry button { min-height: 38px; font-size: 14px; border-radius: 9px; padding-inline: 16px; }
+  & #home-create-inquiry button { min-height: 34px; font-size: 13px; border-radius: 7px; padding-inline: 13px; }
 
   /* Keep the action and the time readable when notes or ownership take a column. */
   & .home-todo-panel { --home-todo-head-height: 38px; --space-4: 14px; }
@@ -218,7 +216,7 @@
       display: block;
       margin: 0;
       color: var(--text);
-      font: 600 20px/28px var(--workspace-font-body);
+      font: 650 18px/26px var(--workspace-serif);
     }
     & #home-create-inquiry { grid-column: 2; }
     & #home-workbench-kpis { grid-area: 2 / 1 / auto / -1; }

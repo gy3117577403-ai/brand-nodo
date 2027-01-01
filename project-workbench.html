@@ -94,8 +94,8 @@
 
     .workspace {
       display: grid;
-      --workspace-rail-open: 216px;
-      --workspace-rail-closed: 64px;
+      --workspace-rail-open: 192px;
+      --workspace-rail-closed: 52px;
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
       height: 100vh;
@@ -1771,6 +1771,7 @@
     document.addEventListener("keydown", event => {
       if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
       if (event.key === "Escape") {
+        if (event.target instanceof Node && workspaceSidebar.contains(event.target)) return;
         if (!ui.filter.hidden) {
           event.preventDefault();
           setFilterOpen(false, true);
@@ -2073,6 +2074,7 @@
     }
 
     if (engineeringWorkspace) {
+      workspaceSidebar.querySelector('[data-workspace-view="reports"]').href = workspaceDestination({ view: "reports" });
       const library = workspaceSidebar.querySelector('[data-workspace-view="prices"]');
       const label = library?.querySelector(".workspace-nav-label");
       if (label) label.textContent = "知识库";
@@ -2514,6 +2516,11 @@
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const next = new URL(link.href);
       if (next.origin !== location.origin || next.pathname !== location.pathname) return;
+      if (activeView === priceView && renderPrices?.beforeNavigation && event.composedPath().includes(workspaceSidebar)) {
+        event.preventDefault();
+        renderPrices.beforeNavigation(() => openWorkspaceDestination(next, link));
+        return;
+      }
       if (openWorkspaceDestination(next, link)) event.preventDefault();
     }
 

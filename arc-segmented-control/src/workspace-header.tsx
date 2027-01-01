@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ApprovalNotice } from "./approval-notice";
 import { MessageCenter } from "./message-center";
 import { FlowTrial, trialHome, useTrialNavigation } from "./flow-trial";
-import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound, FlaskConical, LogOut } from "lucide-react";
+import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound, FlaskConical, LogOut, Pin } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
@@ -29,7 +29,7 @@ export interface WorkspaceToolsOptions {
 type ToolSurface = "messages" | "account" | "account-switch" | "profile" | "security" | "notifications" | "meetings";
 
 export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, directNotifications, appearance,
-  onProfile, onNavigate, collapsed, compact }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean }) {
+  onProfile, onNavigate, collapsed, compact, managePins }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean; managePins: () => void }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
   const account = workspaceLogin();
   const trialNav = useTrialNavigation();
@@ -146,7 +146,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
         label="工作区快捷工具"
         variant="muted"
         size="sm"
-        orientation="vertical"
+        orientation={collapsed ? "vertical" : "horizontal"}
         iconOnly={collapsed}
         items={[
           ...(account?.messages ? [{
@@ -215,6 +215,8 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
               label: "全流程测试模式", icon: <FlaskConical size={16} strokeWidth={1.75}/>,
               onSelect: () => trialNav.navigate(trialHome("sales")),
             }] : []),
+            { label: "管理常用入口", icon: <Pin size={16} strokeWidth={1.75} />,
+              onSelect: () => requestAnimationFrame(managePins) },
             { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />,
               onSelect: account ? () => changeSurface("profile", true) : onProfile },
             ...(account ? [{label:"账号安全",icon:<KeyRound size={16} strokeWidth={1.75}/>,

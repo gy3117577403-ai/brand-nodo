@@ -4,19 +4,33 @@ import { CornerDownLeft, Search, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export interface NavigationSearchResult {
+  key: string;
   label: string;
+  action?: boolean;
   group: string;
   href: string;
   icon: LucideIcon;
 }
 
+const initials: Record<string, string> = {
+  工作台:"gzt sy", 客户:"kh khgl", 数据看板:"sjkb bb", 价格库:"jgk", 物料总库:"wlzk wlk fjk ae",
+  标准配置库:"bzpzk bpk", 装配规则库:"zpgzk zp", 选型基础库:"xxjck cp xlk", 柜体面价:"gtmj",
+  包装价格:"bzjg", 运费单价:"yfdj", 单据模板:"djmb", 开票信息:"kpxx", 员工账号:"ygzh",
+  权限管理:"qxgl", 客诉处理:"kscl zl", 销售报价:"xsbj dbj 报价 待报价", 发起报价:"fqbj xjbj",
+  新建订单:"xjdd", 新建客户:"xjkh", 新建合同:"xjht", 新建商机:"xjsj", 新建客诉:"xjks",
+  "3D 模型配置":"mxpz 3d mx", 技术任务:"jsrw", 订单管理:"ddgl", 项目列表:"xmlb",
+  我的订单:"wddd", 技术报表:"jsbb", 全部任务:"qbrw", 可领取:"klq", 处理中:"clz", 已完成:"ywc"
+};
+
 function normalize(text: string) {
   return text.normalize("NFKC").toLocaleLowerCase();
 }
 
-export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: {
+export function WorkspaceNavigationSearch({ id, entries, recent, pinned, onClose, onNavigate }: {
   id: string;
   entries: NavigationSearchResult[];
+  recent: string[];
+  pinned: string[];
   onClose: () => void;
   onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
@@ -25,7 +39,13 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
-  const matches = entries.filter(entry => terms.every(term => normalize(entry.label).includes(term)));
+  const ordered = [...new Set([...recent, ...pinned, ...entries.map(entry => entry.key)])];
+  const matches = terms.length ? entries.filter(entry => {
+    const index = normalize([entry.label, entry.group, initials[entry.label], initials[entry.group]].join(" "));
+    return terms.every(term => index.includes(term));
+  }) : ordered.flatMap(key => entries.filter(entry => entry.key === key));
+  const heading = (key: string) => terms.length ? "匹配功能" : recent.includes(key) ? "最近访问"
+    : pinned.includes(key) ? "常用" : "全部功能";
   const activeIndex = Math.min(index, matches.length - 1);
   const listId = id + "-search-results";
 
@@ -56,12 +76,12 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
           ref={field}
           type="text"
           role="combobox"
-          aria-label="搜索视图"
+          aria-label="搜索功能"
           aria-autocomplete="list"
           aria-expanded="true"
           aria-controls={listId}
           aria-activedescendant={activeIndex >= 0 ? listId + "-" + activeIndex : undefined}
-          placeholder="搜索视图"
+          placeholder="搜索功能或拼音首字母"
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -72,13 +92,16 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
           <X size={17} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
-      {matches.length === 0 && <p role="status" className="workspace-nav-search-empty">未找到匹配的视图</p>}
+      {matches.length === 0 && <p role="status" className="workspace-nav-search-empty">没有找到匹配的功能</p>}
       <ul id={listId} ref={results} role="listbox" aria-label="导航搜索结果" className="workspace-nav-search-results">
-        {matches.map(({ href, label, group, icon: Icon }, resultIndex) => (
-          <li key={href} role="presentation">
+        {matches.map(({ key, href, label, group, icon: Icon }, resultIndex) => (
+          <li key={key} role="presentation">
+            {(!resultIndex || heading(matches[resultIndex-1].key) !== heading(key)) &&
+              <div className="workspace-rail-caption" aria-hidden="true">{heading(key)}</div>}
             <a
               id={listId + "-" + resultIndex}
               href={href}
+              data-rail-key={key}
               role="option"
               tabIndex={-1}
               aria-selected={resultIndex === activeIndex}
@@ -94,6 +117,7 @@ export function WorkspaceNavigationSearch({ id, entries, onClose, onNavigate }: 
           </li>
         ))}
       </ul>
+      <div className="workspace-search-keys" aria-hidden="true"><span>↑ ↓ 选择</span><span>Enter 进入</span><span>Esc 关闭</span></div>
     </div>
   );
 }

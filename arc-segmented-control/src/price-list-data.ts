@@ -33,7 +33,7 @@ export type Layout = {collapsed:boolean;hidden:string[];widths:Record<string,num
 export const defaults:Layout={collapsed:false,hidden:[],widths:{}};
 export type Resume = {query:Query;sort?:SortState;scope:string;top:number;last:string;byCode:boolean};
 
-export function preferences(key:string,scope:string,privatePrices:boolean) {
+export function preferences(key:string,scope:string,privatePrices:boolean,session=key) {
   let layout=defaults;
   const resume:Resume={query:emptyQuery,scope,top:0,last:"",byCode:privatePrices};
   if (key) try {
@@ -46,7 +46,7 @@ export function preferences(key:string,scope:string,privatePrices:boolean) {
       }
       layout={collapsed:!!saved.collapsed,hidden:saved.hidden.filter((v:string)=>["code","spec","price","face","assembly"].includes(v)),widths};
     }
-    const view=JSON.parse(sessionStorage.getItem(key)||"null");
+    const view=JSON.parse(sessionStorage.getItem(session)||"null");
     if (view?.scope===scope && Array.isArray(view.query?.progress) && typeof view.query.text==="string"){
       resume.query={...emptyQuery,...view.query};
       const q=resume.query;

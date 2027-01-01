@@ -14,6 +14,17 @@ function readScope() {
 
 export function MaterialZoneProvider({ children }: { children: ReactNode }) {
   const [scope, setScope] = useState(readScope);
+  const route = location.search;
+  useEffect(() => {
+    // pushState navigation between the price tabs does not emit popstate.
+    const next = readScope();
+    if (next !== scope) setScope(next);
+    const params = new URLSearchParams(route);
+    const library = params.get("library");
+    if (params.get("view") === "prices" && (next || !library || ["materials", "accessory", "auxiliary"].includes(library))) {
+      window.dispatchEvent(new CustomEvent("nodo:cabinet-scope", {detail: next}));
+    }
+  }, [route, scope]);
   useEffect(() => {
     const restore = () => setScope(readScope());
     window.addEventListener("popstate", restore);

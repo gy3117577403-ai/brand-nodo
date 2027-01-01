@@ -409,10 +409,20 @@ function MaterialLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement 
 
 const libraryTabs=priceKinds.filter(t=>t==="packaging" || t==="freight");
 
-function PriceLibrary({ kind, select:navigate, target, canViewFacePrices }: {
+type ExitGuard = (leave: () => void) => void;
+function PriceLibrary({ kind, select:navigate, target, canViewFacePrices, navigation }: {
+  navigation: { current: ExitGuard | null };
   kind: LibrarySection; select: (kind: LibrarySection) => void; target?: PriceTarget; canViewFacePrices: boolean;
 }) {
   const seriesExit = useRef<((leave:()=>void)=>void)|null>(null);
+  useEffect(() => {
+    navigation.current = leave => {
+      const check = kind === "series" ? seriesExit.current : kind === "standards" ? guard.current : null;
+      if (check) check(leave);
+      else leave();
+    };
+    return () => { navigation.current = null; };
+  }, [kind, navigation]);
   const select = useCallback((next:LibrarySection) => {
     if (kind==="series" && seriesExit.current) seriesExit.current(()=>navigate(next));
     else navigate(next);
@@ -467,8 +477,9 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
   // The same trigger can report a change on both mouse-down and focus.
   const switchTab=(next:LibrarySection)=>{if(next!==previous)select(next==="accessory"||next==="supplies"?"materials":next);};
   let page:React.ReactElement|null=null;
-  return (active: boolean, route: URLSearchParams) => {
-    if(!active){page=null;previous="accessory";root.render(null);return;}
+  const navigation: { current: ExitGuard | null } = { current: null };
+  const render = (active: boolean, route: URLSearchParams) => {
+    if(!active){navigation.current=null;page=null;previous="accessory";root.render(null);return;}
     const review=canReviewAssembly&&route.get("library")==="mount-rules";
     const tab = route.get("library");
     // Preserve the stable tab identity. Legacy item URLs narrow the source inside the same catalogue.
@@ -479,8 +490,12 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
       ? { id, version: route.get("modelVersion") } : undefined;
     if(!review){
       previous=kind;
-      page=<PriceLibrary kind={kind} select={switchTab} target={target} canViewFacePrices={canViewFacePrices}/>;
+      page=<PriceLibrary navigation={navigation} kind={kind} select={switchTab} target={target} canViewFacePrices={canViewFacePrices}/>;
     }
     root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous==="accessory"?"materials":previous)}/></>);
   };
+  return Object.assign(render, {beforeNavigation(leave: () => void) {
+    if (navigation.current) navigation.current(leave);
+    else leave();
+  }});
 }

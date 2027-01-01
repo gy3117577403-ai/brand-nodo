@@ -120,15 +120,12 @@
 #sales-record-copy .quote-copy-check, #quote-record-picker .quote-chevron, #sales-output-discuss > svg { display: none; }
 
 /* Local to the full quote. Contract, order and inquiry pages retain their own theme. */
-#sales-record:has(.quote-compact), .workspace:has(#sales-record:not([hidden]) .quote-compact) > .workspace-sidebar {
+#sales-record:has(.quote-compact) {
   --text:#1e3746; --ink:#1e3746; --secondary:#586f80; --muted:#586f80;
   --line:#dfe9ed; --edge:#cedfe5; --well:#f0f7f8; --raised:#fff;
   --selected:#d8edef; --selected-outline:#badde1; --focus:#075e69;
   --operation-ink:#146b76; --operation-surface:#e7f3f5; --rock-green:#146b76;
   --action-bottom:#076773; --action-ink:white; --action-hover:#075e69;
-}
-.workspace:has(#sales-record:not([hidden]) .quote-compact) > .workspace-sidebar {
-  background:#e3eff2; border-color:var(--edge); color:var(--text);
 }
 #sales-record:has(.quote-compact), #sales-record .quote-compact, #quote-header-card, .quote-journey, #document-picker[data-quote-switcher] {
   --quote-serif: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;

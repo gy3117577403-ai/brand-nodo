@@ -104,8 +104,8 @@
 
     .workspace {
       display: grid;
-      --workspace-rail-open: 216px;
-      --workspace-rail-closed: 64px;
+      --workspace-rail-open: 192px;
+      --workspace-rail-closed: 52px;
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
       height: 100vh;
@@ -7819,6 +7819,10 @@
         byId("home-workbench-scroll").scrollTop = reminderPosition.top;
       });
       const locateTodos = onHome && !stage && !hasTodoPosition && !returningToLedger && !reminderPosition && location.hash === todoAnchor;
+      if (locateTodos && salesNavigation && route.get("todo") === "quote" && todoCategory !== "quote") {
+        todoCategory = "quote";
+        void refreshTechnicalCosting();
+      }
       if (locateTodos && isSalesSupervisor && route.get("todo") === "approval") {
         todoScope = "all";
         todoCategory = "approval";
@@ -8048,6 +8052,11 @@
         if (!workspaceAliases.includes(next.pathname) || !workspaceAliases.includes(location.pathname)) return;
         if (!next.searchParams.size) return;
         next.pathname = location.pathname;
+      }
+      if (activeView === priceView && renderPrices?.beforeNavigation && event.composedPath().includes(workspaceSidebar)) {
+        event.preventDefault();
+        renderPrices.beforeNavigation(() => openWorkspaceDestination(next, link));
+        return;
       }
       if (openWorkspaceDestination(next, link)) event.preventDefault();
     }

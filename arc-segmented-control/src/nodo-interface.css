@@ -3,6 +3,7 @@
 @media screen {
   :root:has(#sales-record, #costing) {
     --workspace-font-body: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    --workspace-serif: "Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
     --workspace-page-title-size: 20px;
     --workspace-page-title-leading: 28px;
     --workspace-detail-title-size: 18px;
@@ -112,31 +113,6 @@
     --rose-surface: #4b303e;
   }
 
-  :root:has(#sales-record) body .workspace-sidebar {
-    --rail-hover: var(--hover);
-    --rail-current: var(--selected);
-    --rail-item-font-size: 14px;
-    --rail-secondary: var(--secondary);
-    --rail-text: var(--text);
-
-    & .workspace-rail-module[data-current] .workspace-nav-item {
-      color: var(--accent);
-      font-weight: 600;
-    }
-    &:not([data-collapsed]) {
-      & .workspace-rail-business { margin-block-start: 18px; }
-      & .workspace-nav-item { height: 35px; gap: 10px; }
-      & .workspace-rail-child { min-height: 32px; font-size: 13px; }
-      & .workspace-rail-section-label {
-        display: block;
-        padding: 0 8px 6px;
-        font-size: 12px;
-        line-height: 18px;
-        color: var(--muted);
-        font-weight: 500;
-      }
-    }
-  }
   :root:has(#sales-record, #costing) body {
     font-family: var(--workspace-font-body);
     color: var(--text);
@@ -245,7 +221,36 @@
     color: var(--secondary);
     background: var(--well);
   }
+  /* Apply desk typography to the two landing pages only. Record editors,
+     CAD tools and report output keep their original dimensions and colours. */
+  :is(#home-workbench[data-sales-home], #engineering-workspace:has(.engineering-task-layout)) {
+    --nodo-panel-radius: 10px;
+    --nodo-panel-shadow: 0 2px 5px rgb(var(--shadow-rgb) / .045), inset 0 1px rgb(255 255 255 / .12);
+    --nodo-inset: clamp(12px, 1vw, 16px);
+    --workspace-section-size: 14px;
+    --workspace-section-leading: 21px;
+    --workspace-heading-size: 14px;
+  }
+  :root:not([data-theme="dark"]) :is(#home-workbench[data-sales-home], #engineering-workspace:has(.engineering-task-layout)) {
+    --text: #153847;
+    --secondary: #455f6e;
+    --muted: #5a7280;
+    --canvas: #f1f6f8;
+    --edge: #d6e4e9;
+    --line: #e0eaee;
+    --well: #eff6f8;
+    --selected: #d7edef;
+    --selected-strong: #cde7ea;
+    --selected-outline: #acd6dc;
+    --accent: #086c76;
+    --eng-accent: #315f80;
+    --hover: #e6f1f4;
+    --focus: #086c76;
+  }
   #engineering-workspace {
+    & .engineering-task-layout :is(.engineering-card-heading, .eng-recent-heading) h2 {
+      font-family: var(--workspace-serif);
+    }
     & .engineering-card { border-radius: var(--nodo-panel-radius); border-color: var(--edge); box-shadow: var(--nodo-panel-shadow); }
     & .eng-table td { font-size: var(--workspace-control-size); }
     & .eng-table-document strong { font-size: 14px; font-weight: 600; }

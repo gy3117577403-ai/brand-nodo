@@ -53,13 +53,17 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   const manage=!!data.canManage;
   const hidden=!data.items.length||data.items.some(p=>p.priceHidden);
   const library=!hidden&&kind==="accessory"?data.costLibrary:undefined;
-  const [{layout:initial,resume}]=useState(()=>preferences(storage,scope,hidden));
+  const desk=document.documentElement.dataset.workspaceRole==="engineering"?"engineering":"sales";
+  const session=storage ? storage+"."+desk : "";
+  const [{layout:initial,resume}]=useState(()=>preferences(storage,scope,hidden,session));
   const [showModels,setModels]=useState(()=>manage&&isAE(scope)&&new URLSearchParams(location.search).get("layout")==="models");
   const modelMode=showModels&&manage&&isAE(scope);
   const [layout,saveLayout]=useState(initial);
   const [query,setQuery]=useState<Query>(()=>{
     const view=new URLSearchParams(location.search).get("library");
-    return {...(modelMode?emptyQuery:resume.query),origin:view==="accessory"||view==="auxiliary"?view:"all"};
+    const saved=modelMode?emptyQuery:resume.query;
+    const origin=view==="accessory"||view==="auxiliary"?view:saved.origin;
+    return {...saved,origin:origin==="accessory"||origin==="auxiliary"?origin:"all"};
   });
   const [layer,launch]=useState<Layer>();
   const [compact,condense]=useState(false);
@@ -443,10 +447,10 @@ function Catalog({kind,data,toolbarHost,onOpen,visibleOrder,preferredSpecs,refle
   },[layout,storage]);
   useEffect(()=>{
     memory.current={...memory.current,scope,query,sort,last,byCode};
-    function save(){if(storage)try{sessionStorage.setItem(storage,JSON.stringify(memory.current));}catch{/* session only */}}
+    function save(){if(session)try{sessionStorage.setItem(session,JSON.stringify(memory.current));}catch{/* session only */}}
     window.addEventListener("pagehide",save);
     return ()=>{window.removeEventListener("pagehide",save);save();};
-  },[scope,query,sort,last,storage,byCode]);
+  },[scope,query,sort,last,session,byCode]);
   const priceVisible=visible.has(price)||[...activeRates.values()].some(rate=>rate.id===price);
   useEffect(()=>{
     if(price&&!priceVisible)edit("");

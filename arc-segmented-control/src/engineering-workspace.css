@@ -21,7 +21,7 @@
   --eng-row-hover: color-mix(in srgb, var(--selected) 74%, var(--surface));
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
   max-width: 1400px;
   height: 100%;
@@ -39,6 +39,7 @@
   box-shadow: 0 2px 6px rgb(var(--shadow-rgb) / .055);
 }
 .engineering-task-layout :is(.eng-queue-card, .eng-recent-reviews, .eng-model-card) {
+  background: linear-gradient(140deg, var(--surface) 45%, color-mix(in srgb, var(--canvas) 40%, var(--surface)));
   border-color: color-mix(in srgb, var(--edge) 80%, var(--surface));
   box-shadow: 0 2px 6px rgb(var(--shadow-rgb) / .055);
   transition: border-color var(--eng-card-feedback) var(--ease-standard),
@@ -186,11 +187,11 @@
 }
 .eng-queue-card .home-todo-heading {
   justify-content: flex-start;
-  min-height: 56px;
-  gap: 8px 12px;
-  padding: 10px var(--home-card-inset);
+  min-height: 48px;
+  gap: 7px 10px;
+  padding: 7px var(--home-card-inset);
 }
-.eng-queue-card .home-todo-heading h2 { font: 700 var(--workspace-heading-size, 16px)/1.4 var(--workspace-font-body); }
+.eng-queue-card .home-todo-heading h2 { font: 650 var(--workspace-heading-size, 14px)/1.4 var(--workspace-serif); }
 .eng-queue-card .home-todo-heading h2 {
   padding: 6px 10px;
   border-radius: var(--radius-control);
@@ -308,7 +309,7 @@
   flex: none;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   align-items: stretch;
-  gap: 16px;
+  gap: 12px;
 }
 .eng-recent-heading {
   display: grid;
