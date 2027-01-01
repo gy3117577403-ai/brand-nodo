@@ -1,21 +1,27 @@
 /* Sales only. Keep theme variables live when an account switches themes. */
-#home-workbench[data-sales-home], .desk-drawer, .desk-more, .desk-filter-panel, .desk-products-tip {
-  --desk-ink: #193b4c;
-  --desk-muted: #506b79;
+#home-workbench[data-sales-home], .desk-drawer, .desk-more, .desk-filter-panel, .desk-products-tip, .desk-options {
+  --desk-ink: #123d4c;
+  --desk-text: #254654;
+  --desk-muted: #426474;
+  --desk-meta: #597785;
+  --desk-warning: #965709;
   --desk-edge: #dbe9ee;
-  --desk-teal: #086d76;
+  --desk-teal: #006d75;
   --desk-well: #edf5f7;
   --desk-glass: rgb(250 254 255 / 95%);
   --desk-paper: #fff;
   --desk-hover: #eff8f9;
   --desk-active: #ddf0f2;
   --desk-font: var(--workspace-serif, "Noto Serif SC", serif);
-  --desk-numeric: var(--workspace-font-body, system-ui, sans-serif);
+  --desk-numeric: "Segoe UI", var(--desk-font);
   --desk-shadow: 0 10px 36px rgb(25 62 79 / 13%), inset 0 1px 0 rgb(255 255 255 / 65%);
 }
-:root[data-theme="dark"] :is(#home-workbench[data-sales-home], .desk-drawer, .desk-more, .desk-filter-panel, .desk-products-tip) {
+:root[data-theme="dark"] :is(#home-workbench[data-sales-home], .desk-drawer, .desk-more, .desk-filter-panel, .desk-products-tip, .desk-options) {
   --desk-ink: var(--text, #edf7fa);
+  --desk-text: #daecf2;
   --desk-muted: var(--secondary, #aec6d0);
+  --desk-meta: #a3bfcb;
+  --desk-warning: #efbd7a;
   --desk-edge: var(--edge, #345360);
   --desk-teal: #8be0df;
   --desk-well: #1a3340;
@@ -31,25 +37,39 @@
   box-shadow: 0 3px 14px rgb(27 71 86 / 5%);
   & .pipeline-heading {
     background: linear-gradient(110deg, var(--desk-paper), var(--desk-glass) 65%, var(--desk-well));
-    min-height: 56px;
-    padding: 9px 16px;
+    min-height: 49px;
+    padding: 0 16px;
     border-color: var(--desk-edge);
-    gap: 8px 14px;
+    gap: 0 16px;
   }
   & .pipeline-heading > [data-segment-style] {
-    --border: var(--desk-edge);
-    --surface-muted: var(--desk-well);
-    --surface: var(--desk-paper);
-    --space-1: 3px;
-    --control-height-sm: 32px;
-    --segment-active-color: var(--desk-teal);
-    --segment-active-weight: 650;
-    --radius-control: 11px;
-    --text-sm: 15px;
+    --space-1: 0px;
+    --control-height-sm: 48px;
+    --surface-muted: var(--desk-glass);
+    background: transparent;
+    border: 0;
+    border-radius: 0;
     font-family: var(--desk-font);
-    & [role="tab"] { padding-inline: 17px; font: 500 15px/1.4 var(--desk-font); color: var(--desk-muted); transition: color 180ms; }
-    & [role="tab"][data-state="active"] { color: var(--desk-teal); font-weight: 650; }
-    & [role="tab"] > span[aria-hidden] { background: var(--desk-paper); box-shadow: 0 1px 4px rgb(32 76 94 / 10%); }
+    & [role="tablist"] { display: flex; gap: 8px; padding: 0; }
+    & [role="tab"] {
+      min-width: 0;
+      padding-inline: 10px;
+      font: 500 15px/1.4 var(--desk-font);
+      color: var(--desk-muted);
+      transition: color 150ms ease;
+      &:focus-visible { outline: 2px solid var(--desk-teal); outline-offset: -4px; }
+      &:hover { color: var(--desk-teal); }
+      &[data-state="active"] { color: var(--desk-teal); font-weight: 600; }
+      /* Keep Arc's shared layout animation, with a line that follows the caption. */
+      & > span[aria-hidden] {
+        inset: auto 10px 0;
+        height: 2.5px;
+        border: 0;
+        border-radius: 4px;
+        background: var(--desk-teal);
+        box-shadow: none;
+      }
+    }
   }
   & .pipeline-todo-heading[hidden] { display: none; }
 }
@@ -99,7 +119,7 @@
   min-inline-size: 0;
   min-block-size: 0;
   --desk-height: 52px;
-  --home-todo-head-height: 38px;
+  --home-todo-head-height: 36px;
   --accent: var(--desk-teal);
   --surface: var(--desk-paper);
   --foreground: var(--desk-ink);
@@ -109,10 +129,10 @@
   &[data-sales-desk="compact"] { --desk-height: 44px; }
   & .home-todo-heading {
     flex: none;
-    padding: 7px 14px;
-    min-height: 48px;
-    gap: 6px 10px;
-    background: var(--desk-glass);
+    padding: 6px 16px;
+    min-height: 44px;
+    gap: 5px 10px;
+    background: linear-gradient(100deg, var(--desk-glass), var(--desk-paper));
   }
   & .home-todo-category-bar {
     order: 0;
@@ -122,44 +142,38 @@
     & [data-segment-style] {
       --text-sm: 13px;
       --control-height-sm: 30px;
-      --space-1: 1px;
+      --space-1: 2px;
       --text-muted: var(--desk-muted);
       --foreground: var(--desk-teal);
       --segment-active-color: var(--desk-teal);
       --radius-control: 11px;
       --surface-muted: var(--desk-paper);
       background: transparent;
-      border-color: transparent;
+      border: 0;
       font-family: var(--desk-font);
-      & [data-value] { padding-inline: 11px; transition: color 150ms; }
-      & [data-value][aria-pressed="true"] { font-weight: 650; color: var(--desk-teal); }
+      --space-2: 5px;
+      & [data-value] { min-inline-size: 0; padding-inline: 10px; transition: color 130ms, background-color 130ms; }
+      & [data-value][aria-pressed="false"]:hover { background: var(--desk-well); }
+      & [data-value][aria-pressed="true"] { font-weight: 600; color: var(--desk-teal); }
       & [data-value] > span[aria-hidden] { background: var(--desk-active); border-color: transparent; box-shadow: none; }
     }
   }
-  & .home-todo-count {
-    position: static;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
+  & .home-todo-category-bar .home-todo-count, & .desk-tool b {
+    display: inline;
     translate: none;
-    min-width: 17px;
-    height: 17px;
-    font: 600 11px/1 var(--desk-numeric);
-    border: 0;
-    border-radius: 5px;
-    color: var(--desk-muted);
-    background: var(--desk-well);
-    box-shadow: none;
+    font: 550 12px/1 var(--desk-numeric);
+    font-variant-numeric: tabular-nums;
+    color: inherit;
+    background: transparent;
+    &[data-urgent] { color: var(--desk-warning); }
   }
-  & [aria-pressed="true"] .home-todo-count { background: #086d76; color: #fff; }
   & .home-todo-controls { gap: 3px; margin-inline-start: auto; }
-  & .desk-tool, & .desk-sort, & .desk-peek {
+  & .desk-tool, & .desk-peek {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 5px;
-    min-height: 30px;
+    min-height: 32px;
     border-radius: 7px;
     padding: 0 8px;
     border: 1px solid transparent;
@@ -168,37 +182,45 @@
     font: 500 13px/1.4 var(--desk-font);
     color: var(--desk-muted);
     cursor: pointer;
-    transition: color 120ms, background-color 120ms;
+    transition: color 130ms, background-color 130ms, border-color 130ms;
+    & svg { width: 15px; height: 15px; flex: none; }
     &:hover { background: var(--desk-well); color: var(--desk-ink); }
     &:is([aria-pressed="true"], [data-state="open"], [aria-expanded="true"], [data-filtered]) {
       background: var(--desk-active); color: var(--desk-teal); border-color: color-mix(in srgb, currentColor 20%, transparent);
     }
   }
-  & .desk-peek { width: 29px; padding: 0; }
-  & .desk-sort select {
-    cursor: pointer;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    padding: 0;
-    border: none;
-    width: auto;
-    height: 28px;
+  & .desk-peek, & .desk-tool:has(> svg:only-child) { width: 32px; padding: 0; }
+  & .desk-sort {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-inline-start: 5px;
+    &::before { content: ""; height: 16px; border-inline-start: 1px solid var(--desk-edge); }
+    & > div { width: 92px; }
+    & .desk-tool { --text-muted: currentColor; }
   }
-  & .desk-sort option { color: var(--desk-ink); background: var(--desk-paper); }
   & .home-todo-table { flex: 1 1 auto; min-height: 0; }
   &[data-desk-batch] .home-todo-table > div > div:has(> table) { padding-block-end: 72px; scroll-padding-block-end: 72px; }
 }
 
 #home-workbench[data-sales-home] [data-sales-desk] .home-todo-table {
-  & th { height: 38px; color: var(--desk-muted); background: var(--desk-well); font: 500 13px/1.4 var(--desk-font); }
+  & th {
+    --text-sm: 12px;
+    height: var(--home-todo-head-height);
+    color: var(--desk-meta);
+    background: var(--desk-well);
+    font: 500 12px/1.4 var(--desk-font);
+    & button { font: inherit; }
+    & .home-todo-column-resizer::before { opacity: .45; }
+    & .home-todo-column-resizer:is(:hover, :focus-visible)::before { opacity: 1; }
+  }
   & th[data-key="rowAction"] { padding-inline-end: 24px; }
   & tbody td:not([colspan]) {
     height: var(--desk-height);
     font: 500 13px/1.45 var(--desk-font);
     color: var(--desk-ink);
     background: var(--row-fill);
-    transition: background-color 100ms ease-out;
+    transition: background-color 130ms ease-out;
   }
   & tbody tr:has(.home-todo-open) {
     --row-fill: var(--desk-paper);
@@ -207,11 +229,14 @@
   }
   & .home-todo-cell::before, & .home-todo-cell::after { display: none; }
   & td[data-primary] .home-todo-item { min-height: 0; }
+  & .home-todo-identity { gap: 1px; }
   & .home-todo-order-line { flex-wrap: nowrap; align-items: center; gap: 4px; }
-  & .home-todo-number { white-space: nowrap; font: 620 14px/20px var(--desk-numeric); color: var(--desk-ink); }
+  & .home-todo-number { white-space: nowrap; font: 600 14px/20px var(--desk-numeric); color: var(--desk-ink); }
+  & .desk-updated { color: var(--desk-meta); font: 400 12px/16px var(--desk-numeric); font-variant-numeric: tabular-nums; white-space: nowrap; }
   & .home-todo-type { flex: none; padding: 1px 5px; border-radius: 4px; font: 500 11px/17px var(--desk-font); }
-  & td[data-label="客户"] .desk-copy { font: 500 14px/20px var(--desk-font); }
+  & td[data-label="客户"] .desk-copy { font: 500 14px/20px var(--desk-font); color: var(--desk-text); }
   & .home-todo-owner { color: var(--desk-muted); font: 500 13px/18px var(--desk-font); }
+  & .desk-stage { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 7px; }
   & .home-todo-status {
     --status: #576f7f;
     display: inline-flex;
@@ -246,12 +271,15 @@
   & .home-todo-open {
     min-height: 30px;
     padding: 0 8px;
-    background: var(--desk-well);
+    background: transparent;
     color: var(--desk-muted);
     font: 600 13px/18px var(--desk-font);
     border-radius: 8px;
-    &[data-actionable] { color: var(--desk-teal); background: var(--desk-active); }
-    &:hover { color: white; background: #086d76; }
+    transition: color 130ms, background-color 130ms;
+    &[data-actionable] { color: var(--desk-teal); background: color-mix(in srgb, var(--desk-active) 52%, transparent); }
+    &:is(:hover, :focus-visible) { color: var(--desk-teal); background: var(--desk-active); }
+    & svg { transition: transform 140ms; }
+    &:hover svg { transform: translateX(2px); }
   }
 }
 :root[data-theme="dark"] #home-workbench[data-sales-home] [data-sales-desk] .home-todo-table {
@@ -260,14 +288,15 @@
   & .home-todo-wait[data-alert="near"] { color: #efbd7a; }
   & .home-todo-wait[data-alert="overdue"] { color: #ff9691; }
 }
-.desk-copy, .desk-main, .desk-sub, .desk-progress {
+.desk-copy, .desk-progress {
   display: flex;
   align-items: center;
   min-width: 0;
   max-width: 100%;
   gap: 4px;
 }
-.desk-copy > span:first-child, .desk-sub > span:first-child:not(.desk-progress) {
+.desk-copy > span:first-child {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -287,15 +316,39 @@
   font: 600 11px/16px var(--desk-numeric);
   color: var(--desk-teal);
 }
-.desk-copy > button { opacity: 0; transition: opacity 100ms; }
-.desk-copy:is(:hover, :focus-within) > button, .desk-copy > button[data-copied] { opacity: 1; }
-.desk-copy > button:hover, .desk-main > button:hover { background: var(--desk-active); }
-.desk-summary { display: grid; gap: 1px; min-width: 0; font: 530 13px/18px var(--desk-numeric); }
-.desk-sub { font: 400 11.5px/15px var(--desk-numeric); color: var(--desk-muted); gap: 10px; }
-.desk-progress { flex: none; color: var(--desk-teal); font-variant-numeric: tabular-nums; }
+.desk-copy { width: fit-content; }
+.desk-copy > button { opacity: 0; pointer-events: none; transition: opacity 130ms, background-color 130ms; }
+.desk-copy:is(:hover, :focus-within) > button, .desk-copy > button[data-copied] { opacity: 1; pointer-events: auto; }
+.desk-copy > button[data-copied] { background: var(--desk-active); }
+.desk-copy > button:hover, .desk-main > button:is(:hover, [aria-expanded="true"]) { background: var(--desk-active); }
+.desk-main {
+  display: grid;
+  min-width: 0;
+  font: 500 13px/18px var(--desk-numeric);
+  color: var(--desk-text);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  & > button {
+    grid-column: 2;
+    grid-row: 1;
+    padding-inline: 7px;
+    min-height: 24px;
+    font: 500 12px/16px var(--desk-font);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    background: transparent;
+    transition: background-color 130ms;
+  }
+  & > .desk-sub { grid-column: 1; grid-row: 2; }
+  &:has(.desk-sub) > button { grid-row: 1 / 3; }
+}
+.desk-sub { min-width: 0; font: 400 12px/16px var(--desk-numeric); color: var(--desk-meta); }
+.desk-sub .desk-copy > button { min-height: 16px; }
+.desk-progress { flex-direction: column; align-items: flex-start; gap: 3px; color: var(--desk-teal); font: 500 12px/15px var(--desk-numeric); font-variant-numeric: tabular-nums; }
 .desk-progress progress {
-  width: 54px;
-  height: 4px;
+  width: 36px;
+  height: 3px;
   border: 0;
   border-radius: 5px;
   overflow: hidden;
@@ -336,7 +389,7 @@
   font: 500 13px/1.55 var(--desk-font);
   backdrop-filter: blur(16px);
   max-width: calc(100vw - 20px);
-  animation: desk-float 140ms ease-out;
+  animation: desk-float 160ms ease-out;
 }
 .desk-filter-panel, .desk-more {
   overflow: auto;
@@ -351,9 +404,28 @@
   padding: 14px;
   & header, & footer { display: flex; align-items: center; justify-content: space-between; }
   & header { font-size: 14px; font-weight: 650; }
-  & label { display: grid; grid-template-columns: 66px minmax(0, 1fr); align-items: center; color: var(--desk-muted); }
-  & select { border-radius: 7px; border: 1px solid var(--desk-edge); background: var(--desk-paper); padding: 5px; color: var(--desk-ink); font: inherit; }
-  & button { font: inherit; background: transparent; border: 0; color: var(--desk-teal); cursor: pointer; }
+  & > div:has(.desk-choice) { display: grid; gap: 8px; grid-template-columns: 64px minmax(0, 1fr); align-items: center; color: var(--desk-muted); }
+  & .desk-choice { border-radius: 7px; border-color: var(--desk-edge); background: var(--desk-paper); min-height: 32px; padding: 4px 8px; color: var(--desk-ink); font: inherit; }
+  & :is(header, footer) button { font: inherit; background: transparent; border: 0; color: var(--desk-teal); cursor: pointer; }
+  & footer button:disabled { opacity: .55; cursor: default; }
+}
+.arc-workbench-theme.desk-options {
+  --duration-standard: 160ms;
+  --surface: var(--desk-glass);
+  --foreground: var(--desk-ink);
+  --accent: var(--desk-teal);
+  border: 1px solid var(--desk-edge);
+  border-radius: 11px;
+  background: var(--desk-glass);
+  box-shadow: var(--desk-shadow);
+  backdrop-filter: blur(14px);
+  min-width: min(calc(100vw - 24px), max(146px, var(--radix-select-trigger-width)));
+  & .nodo-option-item {
+    min-height: 32px;
+    font: 500 13px/1.5 var(--desk-font);
+    &[data-highlighted] { background: var(--desk-hover); }
+    &[data-state="checked"] { background: var(--desk-active); color: var(--desk-teal); }
+  }
 }
 .desk-more {
   min-width: 176px;
@@ -372,6 +444,9 @@
 }
 .desk-products-tip {
   padding: 9px 13px;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: var(--radix-tooltip-content-available-height);
+  overflow: auto;
   font: 500 12px/22px var(--desk-numeric);
   & > span { display: flex; justify-content: space-between; gap: 18px; overflow-wrap: anywhere; }
   & small { color: var(--desk-muted); font-size: 12px; flex: none; }
@@ -449,7 +524,7 @@
   outline: 2px solid var(--desk-teal);
   outline-offset: -2px;
 }
-@container sales-todos (width < 970px) {
+@container sales-todos (width < 930px) {
   #home-workbench[data-sales-home] [data-sales-desk] {
     & .home-todo-category-bar { flex-basis: 100%; }
     & .home-todo-controls { margin-inline-start: 0; }
@@ -458,16 +533,18 @@
 @container sales-home (width < 720px) {
   #home-workbench[data-sales-home] .home-workbench-scroll { padding: 8px; }
   #home-workbench[data-sales-home] .home-pipeline[data-workbench-tabs] {
-    & .pipeline-heading { gap: 7px; padding: 8px; }
+    & .pipeline-heading { gap: 7px; padding: 0 8px 8px; }
     & .pipeline-todo-heading { flex-basis: 100%; }
     & .desk-primary > div { flex: 1; }
-    & .pipeline-heading > [data-segment-style] [role="tab"] { padding-inline: 10px; font-size: 14px; }
+    & .pipeline-heading > [data-segment-style] [role="tab"] { font-size: 14px; min-height: 42px; }
   }
   #home-workbench[data-sales-home] [data-sales-desk] {
     & .home-todo-heading { padding: 6px; }
     & .home-todo-controls { gap: 1px; }
-    & .desk-tool, & .desk-sort { padding-inline: 6px; }
-    & .desk-tool:has(svg + :not(svg)) svg { display: none; }
+    & .desk-tool { padding-inline: 5px; }
+    & .desk-sort { gap: 3px; margin: 0; }
+    & .desk-sort > div { width: 84px; }
+    & .home-todo-controls > .desk-tool[aria-pressed] svg { display: none; }
     & .home-todo-table table[data-selectable] td[data-label="列设置"] { position: static; }
     & .home-todo-table table[data-selectable] th[data-key="rowAction"] { position: relative; }
   }
@@ -478,7 +555,7 @@
   .desk-drawer > header { padding: 12px 10px; gap: 3px; }
 }
 @media (hover: none) {
-  .desk-copy > button { opacity: 1; min-width: 28px; min-height: 28px; }
+  .desk-copy > button { opacity: 1; pointer-events: auto; min-width: 28px; min-height: 28px; }
   #home-workbench [data-sales-desk] :is(.desk-peek, .desk-tool, .home-todo-open) { min-height: 36px; }
 }
 @keyframes desk-pulse { to { opacity: .48; } }
@@ -489,5 +566,7 @@
   :is(.desk-more, .desk-products-tip, .desk-filter-panel, .desk-drawer, .desk-content, .desk-skeleton i, .home-quote-tools) {
     animation: none !important;
   }
-  #home-workbench [data-sales-desk] *, .desk-create, .desk-copy button { transition: none !important; }
+  #home-workbench [data-sales-desk] *, .pipeline-heading [role="tab"], .desk-create, .desk-copy button { transition: none !important; }
+  #home-workbench [data-sales-desk] .home-todo-open:hover svg { transform: none; }
+  .arc-workbench-theme.desk-options { animation: none; }
 }

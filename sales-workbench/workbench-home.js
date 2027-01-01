@@ -1143,6 +1143,7 @@ function getHomeWorkbenchTasks({
       return [...studioFollowUps(quote, currentOwner),
         ...quoteLineTasks(quote, currentOwner).map(task => ({
           ...task, deskLines, deskCreated, emptyQuote: isEmptySalesDraft(quote),
+          project: quote.intake?.project?.name ?? task.project,
           ...(alert && { alert })
         }))];
     }),
@@ -1531,12 +1532,17 @@ function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
     const quoteAmount = linkedQuote ? salesQuoteAmount(linkedQuote) ?? undefined : undefined;
     const contractDetails = order?.contract;
     const original = task.category === "订单" ? directOrder : isContract ? contract : undefined;
-    const names = task.deskLines?.length ? task.deskLines.map(line => line.name)
+    const names = task.emptyQuote ? [] : task.deskLines?.length ? task.deskLines.map(line => line.name)
       : task.productNames?.length ? task.productNames : task.lineName ? [task.lineName]
       : directOrder?.lines ? directOrder.lines.map(line => line.name) : [quote?.lineName ?? quote?.product];
     const productNames = [...new Set(names.map(name => name?.trim()).filter(Boolean))];
     return {
-      ...task, project: original?.project ?? original?.name ?? quote?.subject ?? task.project,
+      ...task,
+      // An empty draft can carry a provisional subject even though it has no product.
+      // Only a linked project is authoritative there. Keep the subject searchable.
+      project: original?.project ?? original?.name ?? quote?.intake?.project?.name ??
+        task.project ?? (task.emptyQuote ? undefined : quote?.subject),
+      deskSubject: quote?.subject,
       amount: original?.amount ?? (isQuote ? quoteAmount : task.amount),
       lineName: task.lineName || productNames.join("、"), productNames,
       drawingName: typeof quote?.drawing?.file === "string" ? quote.drawing.file : undefined,

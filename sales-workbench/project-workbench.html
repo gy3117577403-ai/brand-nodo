@@ -7511,11 +7511,18 @@
       }, options);
     }
 
-    function restoreTodoFocus(id) {
+    function restoreTodoFocus(id, requestId) {
       if (activeView !== homeView || homeTaskPanel.id) return;
-      const row = byId("home-todo-table")?.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
-      const heading = todoHeadingHost ?? byId("home-workbench-todos");
-      (row ?? heading.querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
+      const table = byId("home-todo-table");
+      let action = table?.querySelector(`[data-task-id="${CSS.escape(id)}"]`);
+      if (!action && requestId) {
+        // A grouped task gets a new ID when only one product remains.
+        const matches = table?.querySelectorAll(`[data-desk-request="${CSS.escape(requestId)}"]`);
+        if (matches?.length === 1) action = matches[0].closest("tr")?.querySelector("[data-task-id]");
+      }
+      const category = byId("home-workbench-todos").querySelector('.home-todo-category-bar [aria-pressed="true"]');
+      (action ?? category ?? todoHeadingHost?.querySelector('[aria-pressed="true"]') ?? byId("home-todo-title"))?.focus({ preventScroll: true });
+      return action?.closest("tr");
     }
 
     function isSalesRecord(route) {
@@ -7533,13 +7540,18 @@
         pendingHomeSection = null;
       }
       if (!pendingTodoReturn || byId("home-workbench-todos").closest("[hidden]")) return;
-      const { taskId, top, left, listTop = 0 } = pendingTodoReturn;
+      const { taskId, requestId, rowOffset, top, left, listTop = 0 } = pendingTodoReturn;
       pendingTodoReturn = null;
-      restoreTodoFocus(taskId);
-      motion?.highlight(document.activeElement?.closest("#home-workbench-todos tr"));
+      const row = restoreTodoFocus(taskId, requestId);
       byId("home-workbench-scroll").scrollTop = top;
       const table = todoTableScroller();
-      if (table) { table.scrollLeft = left; table.scrollTop = listTop; }
+      if (table) {
+        table.scrollLeft = left;
+        // Follow the original row even if saving the quote changed its sort position.
+        table.scrollTop = row && Number.isFinite(rowOffset)
+          ? table.scrollTop + row.getBoundingClientRect().top - table.getBoundingClientRect().top - rowOffset : listTop;
+      }
+      if (row) motion?.highlight(row);
     }
 
     function returnFromSalesRecord() {
@@ -8115,8 +8127,12 @@
             if (taskId) {
               if (openingRecord) salesOrigin = "todo";
               else projectOrigin = selectedOrderQueue() === "shipment" ? "待发货" : "我的待办";
+              const table = todoTableScroller();
+              const row = link.closest("tr");
+              const peek = row?.querySelector("[data-desk-preview]");
+              const rowOffset = peek && table ? row.getBoundingClientRect().top - table.getBoundingClientRect().top : undefined;
               const todoPosition = { scope: todoScope, category: todoCategory, taskId, top,
-                listTop: todoTableScroller()?.scrollTop ?? 0, left: todoTableScroller()?.scrollLeft ?? 0 };
+                requestId: peek?.dataset.deskRequest, rowOffset, listTop: table?.scrollTop ?? 0, left: table?.scrollLeft ?? 0 };
               history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
             } else {
               if (openingRecord) salesOrigin = "reminder";

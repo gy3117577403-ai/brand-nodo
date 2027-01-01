@@ -17,8 +17,8 @@ import { orderedTableColumnKeys } from "./table-column-settings";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { SortableDataTable, type DataColumn, type SortState } from "./arc/sortable-data-table/sortable-data-table";
 import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
-import { BusinessSummary, CopyValue, DeskFeedback, DeskFilters, DeskSearch, SalesPreview, WaitLabel,
-  deskAction, deskRank, matchesDesk, stageForDesk, stageTone, useDeskPreferences, type DeskLine, type SalesDesk } from "./sales-desk";
+import { BusinessSummary, CopyValue, DeskFeedback, DeskFilters, DeskSearch, DeskUpdated, SalesPreview, SelectionProgress, WaitLabel,
+  deskAction, deskRank, matchesDesk, officeDay, stageForDesk, stageTone, useDeskPreferences, type DeskLine, type SalesDesk } from "./sales-desk";
 import { defaultTodoColumns, businessColumns, clampTodoWidth, loadTodoColumns, relatedSystemColumns, shipmentColumns, systemColumns, TodoColumnSettings, todoWidthLimits,
   type RelatedTodoFields, type TodoColumns } from "./home-todo-columns";
 import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout,
@@ -31,7 +31,7 @@ import "./sales-desk.css";
 export type WorkbenchTask = {
   id: string;
   deskRank?: number;
-  deskWait?: number;
+  deskSubject?: string;
   deskLines?: DeskLine[];
   emptyQuote?: boolean;
   drawingName?: string;
@@ -424,6 +424,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const { state: preferences, update: updateDesk, reset: resetPreferences } = useDeskPreferences(currentOwner, !technical);
   const [query, setQuery] = useState("");
   const [previewId, setPreviewId] = useState("");
+  // Record the displayed order without making a second full render on every search.
+  const listedKeys = useRef<string[]>([]);
   const [rowOrder, setRowOrder] = useState<string[]>([]);
   const [preset, setPreset] = useState(0);
   const [progressId, setProgressId] = useState<string | null>(null);
@@ -523,8 +525,13 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     return selection;
   }
   const columnFilters = selectedFilters(columnConfig.shown);
-  const filterCount = Object.values(columnFilters).filter(Boolean).length;
-  const narrowed = businessQueue && Boolean(filterCount || query.trim() || preferences.mine || preferences.warnings);
+  // Without a visible column Arc reads a raw field. Sort by duration, not start date.
+  const hiddenWait = businessQueue && !columnConfig.shown.includes("waitingSince");
+  const deskSort = hiddenWait && preferences.sort.key === "waitingSince"
+    ? { ...preferences.sort, key: "waitDuration" } : preferences.sort;
+  const filterCount = Object.values(columnFilters).filter(Boolean).length +
+    Number(!!query.trim()) + Number(preferences.mine) + Number(preferences.warnings);
+  const narrowed = businessQueue && filterCount > 0;
   function clearFilters() {
     setTableFilters({ tab: activeCategory, ...defaultColumnFilters });
     setQuery("");
@@ -593,7 +600,14 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     (!product || taskProducts(task).includes(product)) && (!department || taskResponsibility(task) === department) &&
     (!shipment || shipmentFilterKeys.every(key => !columnFilters[key] || shipmentFilterFields[key](task) === columnFilters[key]));
   const filteredTasks = categoryTasks.filter(matchesFilters);
+  const mixedTypes = businessQueue && filteredTasks.some(task => task.category !== "报价");
+  const warningCount = businessQueue ? filteredTasks.reduce((total, task) =>
+    total + Number(!!task.alert?.bucket && !isFinished(task)), 0) : 0;
+  const documentCodes = businessQueue ? filterOptions(optionTasks.map(shipmentFilterFields.docCode), columnFilters.docCode, true) : [];
+  const projects = businessQueue && columnConfig.shown.includes("project")
+    ? filterOptions(optionTasks.map(shipmentFilterFields.project), columnFilters.project, true) : [];
   const quickFilters: [ColumnFilterKey, string, string[]][] = [
+    ["docCode", "单号", documentCodes], ["project", "项目", projects],
     ["customer", "客户", customers], ["label", "状态", stages], ["owner", "处理人", owners],
     ["category", "业务类型", [...businessTypes]], ["lineName", "产品", products], ["responsibility", "责任部门", departments],
   ];
@@ -606,18 +620,23 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     matchesCategory(task, activeCategory) && matchesFilters(task)) : [];
   const visibleTasks = technical ? categoryTasks : [...filteredTasks, ...finishing].map(task =>
     businessQueue ? { ...task, docCode: task.docCode ?? task.id, deskRank: deskRank(task, currentOwner),
-        deskWait: waitingTime(task).durationMs }
+        waitDuration: hiddenWait ? waitingTime(task).durationMs : undefined }
       : task.updatedAt && task.docCode ? task : { ...task, docCode: task.docCode ?? task.id, updatedAt: task.updatedAt || undefined });
   const [checked, setChecked] = useState<string[]>([]);
   useLayoutEffect(() => { setChecked([]); }, [activeCategory, activeScope, currentOwner, visible]);
   const syncSelection = useCallback((keys: string[]) => {
-    setRowOrder(keys);
+    listedKeys.current = keys;
+    if (previewId) setRowOrder(keys);
     setChecked(previous => {
       if (!previous.length) return previous;
       const selected = new Set(previous);
       return keys.filter(key => selected.has(key));
     });
-  }, []);
+  }, [previewId]);
+  function openPreview(id: string) {
+    setRowOrder(listedKeys.current);
+    setPreviewId(id);
+  }
   const byId = new Map(visibleTasks.map(task => [task.id, task]));
   const previewTask = visible && businessQueue ? byId.get(previewId) : undefined;
   const previewIndex = rowOrder.indexOf(previewId);
@@ -656,12 +675,12 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     observer.observe(frame);
     if (scroller) observer.observe(scroller);
     return () => observer.disconnect();
-  }, [shipment, businessQueue, preset]);
+  }, [shipment, businessQueue, hiddenWait, preset]);
   const firstFilter = useRef(true);
   useLayoutEffect(() => {
     const table = tableFrame.current?.querySelector("table");
     if (table?.parentElement && !technical) table.parentElement.scrollTop = 0;
-    if (!firstFilter.current) workspaceMotion.change(table?.tBodies[0] ?? tableFrame.current, 100);
+    if (!firstFilter.current && !reduced && visible && !businessQueue) workspaceMotion.change(table?.tBodies[0] ?? tableFrame.current, 100);
     firstFilter.current = false;
   }, [scope, activeCategory, stage, customer, owner, businessType, product, department, sort, technical,
     query, preferences.mine, preferences.warnings, preferences.sort, columnFilters.docCode, columnFilters.project]);
@@ -760,7 +779,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     {
       key: "docCode", label: technical ? "单号 / 客户" : "单号", width: technical ? titleWidth : businessQueue ? 170 : 182,
       header: businessQueue ? <TableColumnFilter label="单号" allLabel="全部单号"
-        options={filterOptions(optionTasks.map(shipmentFilterFields.docCode), columnFilters.docCode, true)}
+        options={documentCodes}
         value={columnFilters.docCode} onChange={value => changeTableFilter("docCode", value)} /> : undefined,
       filterValue: task => technical ? [contractCode(task.docCode ?? task.id), task.customer] : contractCode(task.docCode ?? task.id),
       render: (_, task) => (
@@ -772,11 +791,13 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
                   <b className="home-todo-number">{contractCode(task.docCode ?? task.id)}</b>
                 </CopyValue> : <span className="home-todo-number">{contractCode(task.docCode ?? task.id)}</span>}
                 {task.version && <span className="home-todo-version tabular">{task.version}</span>}
-                {(!businessQueue || !["quote", "followup"].includes(activeCategory) || task.category !== "报价") &&
+                {(!businessQueue || (!columnConfig.shown.includes("category") && mixedTypes)) &&
                   <span className="home-todo-type" data-type={task.category}>
                     {technical ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}
                   </span>}
               </span>
+              {businessQueue && <DeskUpdated updated={task.updated || task.updatedAt}
+                created={task.deskCreated || task.createdAt} today={officeDay(now)} />}
               {(technical || task.quoteEngineeringChange) && <span className="home-todo-context">
                 {technical ? task.customer || task.title : task.lineName}</span>}
             </div>
@@ -797,7 +818,10 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         if (businessQueue) {
           const status = shownStage(task);
           const tone = stageTone(task, status);
-          return <span className="home-todo-status" data-tone={tone} title={task.technicalProgress ? task.next : undefined}>{status}</span>;
+          return <div className="desk-stage">
+            <span className="home-todo-status" data-tone={tone} title={task.technicalProgress ? task.next : undefined}>{status}</span>
+            {status === "选型中" && <SelectionProgress items={task.deskLines} />}
+          </div>;
         }
         if (technical) return <TaskFlow task={task} />;
         return <>
@@ -833,8 +857,9 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         const rowState = finished ? "finished" : task.alert?.bucket ?? undefined;
         return <div className="home-todo-row-end" data-row-state={rowState}>
           {businessQueue && <button type="button" className="desk-peek" data-desk-preview={task.id}
+            data-desk-request={task.salesRecord && !task.approvalStep && !task.quoteEngineeringChange ? task.requestId : undefined}
             aria-label={"预览 " + contractCode(task.docCode ?? task.id)} title="快速预览" aria-haspopup="dialog"
-            aria-expanded={task.id === previewId} onClick={() => setPreviewId(task.id === previewId ? "" : task.id)}>
+            aria-expanded={task.id === previewId} onClick={() => task.id === previewId ? closePreview() : openPreview(task.id)}>
             <PanelRightOpen size={16} />
           </button>}
           {verify ? <button type="button" className="home-todo-open" data-task-id={task.id} data-actionable="true"
@@ -870,8 +895,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const fields: Record<string, DataColumn<WorkbenchTask>> = {
     docCode: columns[0]!,
     label: columns[1]!,
-    deskSummary: { key: "deskSummary", label: "业务摘要", width: 272, sortable: false,
-      render: (_, task) => <BusinessSummary task={task} /> },
+    deskSummary: { key: "deskSummary", label: "项目 / 产品", width: 248, sortable: false, disableNameFilter: true,
+      render: (_, task) => <BusinessSummary task={task} expanded={previewId === task.id} preview={() => openPreview(task.id)} /> },
     customer: { key: "customer", label: "客户", width: businessQueue ? 202 : 135, sortable: false,
       header: <TableColumnFilter label="客户" allLabel="全部客户"
         options={customers} value={customer} onChange={value => changeTableFilter("customer", value)} />,
@@ -921,7 +946,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   };
   if (businessQueue) fields.project = { key: "project", label: "项目", width: 180, sortable: false,
     header: <TableColumnFilter label="项目" allLabel="全部项目"
-      options={filterOptions(optionTasks.map(shipmentFilterFields.project), columnFilters.project, true)}
+      options={projects}
       value={columnFilters.project} onChange={value => changeTableFilter("project", value)} />,
     render: (_, task) => task.project || "—" };
   for (const [key, label] of systemColumns) {
@@ -1016,7 +1041,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const options = availableCategories.filter(option => technical || (option.value === "approval" ? showApproval
     : !["alert", "shipment", "invoice"].includes(option.value) || activeCategory === option.value))
     .map(({ help, ...option }) => {
-    const count = tasksForCategory(option.value).filter(task => !isFinished(task) &&
+    const count = (option.value === activeCategory ? categoryTasks : tasksForCategory(option.value)).filter(task => !isFinished(task) &&
       (!businessQueue || matchesSearch(task))).length;
     const unavailable = option.value === "technical-order" ? technicalStatus : "";
     return { ...option, title: unavailable || (option.value === "alert"
@@ -1050,15 +1075,15 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
             options={options.map(({ count, ...option }) => ({
               ...option, accessory: technical || count === "—" ? <span className="nodo-segment-count tabular">{count}</span>
                 : count === "0" ? <span className="sr-only"> 0 项</span>
-                : <span className="workspace-rail-unread home-todo-count"
-                  data-urgent={option.value === "alert" || undefined}>{count}</span>
+                : <span className="home-todo-count"
+                  data-urgent={option.value === "alert" || option.value === "approval" || undefined}>{count}</span>
             }))}
             value={activeCategory} onValueChange={selectCategory}
           />
         </div>}
         <div className="home-todo-controls">
           {businessQueue && <>
-            <DeskFilters count={filteredTasks.length} active={filterCount} state={preferences} clear={clearFilters}
+            <DeskFilters count={filteredTasks.length} active={filterCount} warnings={warningCount} state={preferences} clear={clearFilters}
               update={changes => {
                 if (changes.sort) setPreset(old => old + 1);
                 updateDesk(changes);
@@ -1108,7 +1133,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
           onAuxClick={openTaskFromRow} data-todo-columns={!technical || undefined} data-todo-category={activeCategory}
           style={!technical ? { "--todo-table-width": configuredTableWidth + "px" } as CSSProperties : undefined}>
           <SortableDataTable<WorkbenchTask>
-            key={shipment ? "shipment" : businessQueue ? "desk-" + preset : "todo"}
+            key={shipment ? "shipment" : businessQueue ? "desk-" + preset + (hiddenWait ? "-hidden" : "") : "todo"}
             rows={visibleTasks}
             rowKey="id"
             selectable={businessQueue}
@@ -1122,7 +1147,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
             caption={complaintQueue ? "客诉记录" : orderQueue ? category === "shipment" ? "待发货订单" : "待开票订单" : "待办事项"}
             emptyMessage={businessQueue && narrowed ? "未找到匹配的业务" : businessQueue && summary?.desk?.loading ? "" :
               emptyMessage !== "暂无待办" ? emptyMessage : activeCategory !== "all" ? "此分类暂无待办" : "当前范围暂无待办"}
-            defaultSort={technical ? undefined : shipment ? shipmentSort : businessQueue ? preferences.sort : sort}
+            defaultSort={technical ? undefined : shipment ? shipmentSort : businessQueue ? deskSort : sort}
             onSortChange={technical ? undefined : shipment ? setShipmentSort : businessQueue ? value => updateDesk({ sort: value }) : setSort}
             getSortLabel={(label, direction) => label + (direction === "asc" ? "，当前升序" : direction === "desc" ? "，当前降序" : "，点击排序")}
           />

@@ -25,7 +25,7 @@ const commonColumns = [
 const businessField = (key: string) => key !== "next" && key !== "updatedAt";
 export const systemColumns = commonColumns;
 export const businessColumns = [
-  ...commonColumns.slice(0, 2), ["deskSummary", "业务摘要", "业务概览"] as const,
+  ...commonColumns.slice(0, 2), ["deskSummary", "项目 / 产品", "业务摘要", "业务概览"] as const,
   ...commonColumns.slice(2).filter(([key]) => businessField(key))
 ];
 
@@ -61,7 +61,7 @@ const catalog = [
 ];
 const businessCatalog = [...catalog.filter(({ key }) => businessField(key))
   .map(item => item.key === "waitingSince" ? { ...item, label: "等待时长", aliases: [...item.aliases, "停滞时间"] } : item),
-  { key: "deskSummary" as const, label: "业务摘要", area: "待办", aliases: ["业务概览"] }];
+  { key: "deskSummary" as const, label: "项目 / 产品", area: "待办", aliases: ["业务摘要", "业务概览"] }];
 type SystemKey = typeof businessCatalog[number]["key"];
 type BuiltInColumnKey = typeof businessColumns[number][0] | typeof shipmentColumns[number][0];
 export type RelatedTodoFields = Partial<Record<typeof relatedSystemColumns[number][0] | typeof shipmentColumns[number][0], string | number>>;

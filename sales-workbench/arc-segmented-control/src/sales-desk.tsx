@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import * as Drawer from "@radix-ui/react-dialog";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { AlertCircle, ArrowRight, ArrowUpDown, BellRing, Check, ChevronLeft, ChevronRight,
+import { AlertCircle, ArrowRight, BellRing, Check, ChevronLeft, ChevronRight,
   Clock3, Copy, Plus, RefreshCw, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { SearchField } from "./arc/search-field/search-field";
+import { Select } from "./arc/select/select";
 import { contractCode } from "./contract-code";
 import { copyCodes } from "./home-quote-batch";
 import { parseTodoInstant } from "./sales-home-presentation";
@@ -22,7 +23,7 @@ export const recent: SortState = { key: "updatedAt", direction: "desc" };
 const presets: { label: string; sort: SortState }[] = [
   { label: "最近更新", sort: recent },
   { label: "优先处理", sort: { key: "deskRank", direction: "asc" } },
-  { label: "等待最久", sort: { key: "deskWait", direction: "desc" } }
+  { label: "等待最久", sort: { key: "waitingSince", direction: "desc" } }
 ];
 type Preferences = { compact: boolean; width: number; mine: boolean; warnings: boolean; sort: SortState };
 const defaults: Preferences = { compact: false, width: 412, mine: false, warnings: false, sort: recent };
@@ -37,7 +38,7 @@ export function useDeskPreferences(owner: string, enabled: boolean) {
       return { compact: input.compact === true, mine: input.mine === true, warnings: input.warnings === true,
         width: Number.isFinite(input.width) ? clampWidth(input.width) : defaults.width,
         sort: typeof input.sort?.key === "string" && /^(asc|desc)$/.test(input.sort.direction) ?
-          { key: input.sort.key, direction: input.sort.direction } : recent };
+          { key: input.sort.key === "deskWait" ? "waitingSince" : input.sort.key, direction: input.sort.direction } : recent };
     } catch { return defaults; }
   });
   useEffect(() => {
@@ -57,7 +58,10 @@ export function stageForDesk(task: Task) {
   if (!task.salesRecord || task.approvalStep || task.quoteEngineeringChange) return;
   if (task.activity === "selection" || task.activity === "costing") {
     if (task.emptyQuote) return "待添加产品";
-    if (task.label === "待选型" && task.deskLines?.some(line => line.confirmed)) return "选型中";
+    if (task.label === "待选型" || task.label === "待选型配置") {
+      return task.deskLines?.some(line => line.confirmed) && task.deskLines.some(line => !line.confirmed)
+        ? "选型中" : "待选型";
+    }
     return task.label;
   }
 }
@@ -91,21 +95,49 @@ export function matchesDesk(task: Task, owner: string, state: Preferences, query
   if (!query.trim()) return true;
   const related = task.relatedFields;
   const data = [task.docCode || task.id, contractCode(task.docCode || task.id), task.version, task.customer,
-    task.project, task.lineName, task.drawingName, ...(task.productNames || []), related?.quoteNumber,
+    task.project, task.deskSubject, task.lineName, task.drawingName, ...(task.productNames || []), related?.quoteNumber,
     related?.contractNumber, related?.customerContractNumber, related?.orderNumber,
     ...(task.deskLines?.flatMap(item => [item.name, ...item.drawings]) || [])];
   const text = data.filter(Boolean).map(value => normalise(String(value))).join("\n");
   return query.trim().split(/\s+/).every(token => text.includes(normalise(token)));
 }
 
-function stamp(value?: string | number, short = false) {
+const officeTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+function stamp(value?: string | number) {
   const time = parseTodoInstant(value);
-  return Number.isFinite(time) ? new Date(time).toLocaleString("zh-CN", {
-    timeZone: "Asia/Shanghai", year: short ? undefined : "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23"
-  }) : "";
+  return Number.isFinite(time) ? officeTime.format(time) : "";
 }
+// Same clock as the waiting column. No per-row timers or formatter construction.
+export const officeDay = (time: number) => Math.floor((time + 8 * 3600_000) / 86400_000);
+export const DeskUpdated = memo(function DeskUpdated({ updated, created, today }: {
+  updated?: string | number; created?: string; today: number;
+}) {
+  const time = parseTodoInstant(updated);
+  if (!Number.isFinite(time) || time <= 0) return null;
+  const full = stamp(time);
+  const days = today - officeDay(time);
+  const display = days === 0 ? full.slice(-5) : days === 1 ? "昨天 " + full.slice(-5)
+    : full.slice(0, 4) === stamp(today * 86400_000).slice(0, 4) ? full.slice(5) : full;
+  const start = stamp(created);
+  const title = (start ? "创建 " + start + " · " : "") + "更新 " + full;
+  return <time className="desk-updated" title={title} aria-label={title} dateTime={new Date(time).toISOString()}>{display}</time>;
+});
+
+export function SelectionProgress({ items }: { items?: DeskLine[] }) {
+  if (!items?.length) return null;
+  const done = items.reduce((count, item) => count + Number(item.confirmed), 0);
+  if (!done || done === items.length) return null;
+  return <span className="desk-progress" title={"已选型 " + done + " / " + items.length + " 项"}>
+    <span>{done}/{items.length}</span>
+    <progress max={items.length} value={done} aria-label="已选型产品项数" />
+  </span>;
+}
+
 function deskProducts(task: Task): DeskLine[] {
+  if (task.emptyQuote) return [];
   if (task.deskLines) return task.deskLines;
   return (task.productNames?.length ? task.productNames : task.lineName ? [task.lineName] : [])
     .map(name => ({ name, drawings: [], state: "", confirmed: false }));
@@ -129,34 +161,26 @@ export function CopyValue({ text, label, children }: { text: string; label: stri
   </span>;
 }
 
-export function BusinessSummary({ task }: { task: Task }) {
+export function BusinessSummary({ task, preview, expanded }: { task: Task; preview: () => void; expanded: boolean }) {
   const items = deskProducts(task);
-  const first = items[0]?.name || task.drawingName;
-  const project = task.project && task.project !== first && task.project !== task.customer ? task.project : "";
-  const name = first || project || task.relatedFields?.orderNumber || task.relatedFields?.contractNumber;
-  const done = items.filter(line => line.confirmed).length;
-  const progress = task.deskLines && items.length > 1 && ["selection", "costing"].includes(task.activity || "");
-  const detail = (first && project) || stamp(task.deskCreated || task.createdAt || task.updated, true);
-  return <div className="desk-summary">
-    <div className="desk-main">
-      {name ? <CopyValue text={String(name)} label="业务摘要" /> : <span className="desk-muted">—</span>}
-      {items.length > 1 && <Tooltip.Root delayDuration={240}>
-        <Tooltip.Trigger type="button" aria-label={"预览全部 " + items.length + " 项产品"}
-          onClick={event => event.currentTarget.closest("tr")?.querySelector<HTMLButtonElement>("[data-desk-preview]")?.click()}>
-          +{items.length - 1}
-        </Tooltip.Trigger>
-        <Tooltip.Portal><Tooltip.Content side="bottom" sideOffset={6} className="desk-products-tip">
-          {items.slice(0, 10).map((item, index) => <span key={index}>{item.name || "—"}<small>{item.state}</small></span>)}
-          {items.length > 10 && <small>共 {items.length} 项，点击查看全部</small>}
-        </Tooltip.Content></Tooltip.Portal>
-      </Tooltip.Root>}
-    </div>
-    {(detail || progress) && <div className="desk-sub">
-      {detail && <span title={detail}>{detail}</span>}
-      {progress && <span className="desk-progress" title={"已选型 " + done + " / " + items.length + " 项"}>
-        <progress max={items.length} value={done} aria-label="选型进度" />{done}/{items.length}
-      </span>}
-    </div>}
+  const first = task.emptyQuote ? "" : items[0]?.name || items[0]?.drawings[0] || task.drawingName?.trim();
+  const title = typeof task.project === "string" ? task.project.trim() : "";
+  const project = title === task.customer?.trim() ? "" : title;
+  const name = project || first || (task.emptyQuote ? "" : task.relatedFields?.orderNumber || task.relatedFields?.contractNumber);
+  const detail = project && first && first !== project ? first : "";
+  return <div className="desk-main">
+    {name ? <CopyValue text={String(name)} label={project ? "项目" : "产品"} /> : <span className="desk-muted">—</span>}
+    {items.length > 1 && <Tooltip.Root delayDuration={250}>
+      <Tooltip.Trigger type="button" aria-label={"预览全部 " + items.length + " 项产品"}
+        aria-haspopup="dialog" aria-expanded={expanded} onClick={preview}>
+        共 {items.length} 项
+      </Tooltip.Trigger>
+      <Tooltip.Portal><Tooltip.Content side="bottom" align="end" collisionPadding={10} sideOffset={6} className="desk-products-tip">
+        {items.slice(0, 8).map((item, index) => <span key={index}>{item.name || item.drawings[0] || "—"}<small>{item.state}</small></span>)}
+        {items.length > 8 && <small>另有 {items.length - 8} 项，点击查看全部</small>}
+      </Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root>}
+    {detail && <div className="desk-sub"><CopyValue text={detail} label="产品" /></div>}
   </div>;
 }
 
@@ -183,40 +207,49 @@ export function DeskSearch({ desk, value, onChange }: {
   </div>;
 }
 
-export function DeskFilters({ state, update, count, active, clear, fields }: {
-  state: Preferences; update: (changes: Partial<Preferences>) => void; count: number; active: number;
+export function DeskFilters({ state, update, count, active, warnings, clear, fields }: {
+  state: Preferences; update: (changes: Partial<Preferences>) => void; count: number; active: number; warnings: number;
   clear: () => void; fields: { name: string; options: string[]; value: string; change: (value: string) => void }[];
 }) {
-  const selected = presets.findIndex(({ sort }) => sort.key === state.sort.key && sort.direction === state.sort.direction);
+  const selected = presets.find(({ sort }) => sort.key === state.sort.key && sort.direction === state.sort.direction);
   return <>
     <button className="desk-tool" type="button" aria-pressed={state.mine}
       onClick={() => update({ mine: !state.mine })}><UserRound size={15} />仅看我的</button>
     <button className="desk-tool" type="button" aria-pressed={state.warnings} title="只看临期和逾期"
-      onClick={() => update({ warnings: !state.warnings })}><BellRing size={15} />预警</button>
-    <span className="desk-sort"><ArrowUpDown size={14} />
-      <select aria-label="业务排序" value={selected} onChange={e => update({ sort: presets[Number(e.target.value)]!.sort })}>
-        {selected < 0 && <option value={-1} disabled>按列排序</option>}
-        {presets.map((item, i) => <option value={i} key={item.label}>{item.label}</option>)}
-      </select>
-    </span>
+      onClick={() => update({ warnings: !state.warnings })}><BellRing size={15} />预警
+      {warnings > 0 && <b data-urgent>{warnings}</b>}
+    </button>
+    <div className="desk-sort">
+      <Select label="业务排序" hideLabel align="end" className="desk-tool" popupClassName="desk-options"
+        value={selected?.sort.key ?? ""} placeholder={state.sort.key === "waitingSince" ? "等待最短" : "按列排序"}
+        options={presets.map(({ label, sort }) => ({ label, value: sort.key }))}
+        onValueChange={value => {
+          const preset = presets.find(item => item.sort.key === value);
+          if (preset) update({ sort: preset.sort });
+        }} />
+    </div>
     <Popover.Root>
-      <Popover.Trigger className="desk-tool" aria-label="业务筛选" data-filtered={active > 0 || undefined}>
+      <Popover.Trigger className="desk-tool" aria-label={active ? "业务筛选，已选 " + active + " 项" : "业务筛选"} data-filtered={active > 0 || undefined}>
         <SlidersHorizontal size={15} />筛选{active > 0 && <b>{active}</b>}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={8} collisionPadding={10} aria-label="组合筛选" className="desk-filter-panel">
+        <Popover.Content align="end" sideOffset={8} collisionPadding={10} aria-label="组合筛选" className="arc-workbench-theme desk-filter-panel">
           <header>业务筛选<Popover.Close aria-label="关闭筛选"><X size={16} /></Popover.Close></header>
-          {fields.map(field => <label key={field.name}>{field.name}
-            <select value={field.value} onChange={e => field.change(e.target.value)}>
-              <option value="">全部</option>
-              {field.options.map(option => <option key={option} value={option}>{option}</option>)}
-            </select>
-          </label>)}
-          <footer><button type="button" onClick={clear}>清除筛选</button><Popover.Close>查看 {count} 项</Popover.Close></footer>
+          {fields.map(field => <DeskChoice key={field.name} {...field} />)}
+          <footer><button type="button" disabled={!active} onClick={clear}>清除筛选</button><Popover.Close>查看 {count} 项</Popover.Close></footer>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   </>;
+}
+
+// Mount option lists only inside the open popover. The empty value is reserved by Arc.
+function DeskChoice({ name, value, change, options }: {
+  name: string; value: string; change: (next: string) => void; options: string[];
+}) {
+  return <Select label={name} className="desk-choice" popupClassName="desk-options"
+    value={value ? "item:" + value : "all"} onValueChange={next => change(next === "all" ? "" : next.slice(5))}
+    options={[{ value: "all", label: "全部" }, ...options.map(option => ({ value: "item:" + option, label: option }))]} />;
 }
 
 export function DeskFeedback({ desk, hasRows, filtered, clear }: {
@@ -331,7 +364,7 @@ export function SalesPreview({ task, index, total, move, stage, action, handle, 
         </header>
         <div key={task.id} ref={content} className="desk-content">
           <div className="desk-customer">{task.customer && <CopyValue label="客户" text={task.customer} />}</div>
-          {task.project && task.project !== task.customer && <p>{task.project}</p>}
+          {task.project && task.project !== task.customer && task.project !== items[0]?.name && <p>{task.project}</p>}
           <section><h3>业务进度 <b>{stage}</b></h3>
             {task.flow && <ol className="desk-steps">{task.flow.steps.map((step, i) =>
               <li key={i} aria-current={i === task.flow!.current ? "step" : undefined}
