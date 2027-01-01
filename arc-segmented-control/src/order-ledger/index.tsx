@@ -282,5 +282,5 @@ export function mount(ctx: Context) {
     return exportRows(ctx, shownOrders, selection.fields, prefs.layouts[selection.fields] ?? []);
   }
 
-  return { render, focus, exportData, close: () => { returnFocus = false; if (preview) close(); } };
+  return { render, focus, exportData, displayed: () => shownOrders, close: () => { returnFocus = false; if (preview) close(); } };
 }

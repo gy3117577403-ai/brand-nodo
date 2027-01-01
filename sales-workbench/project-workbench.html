@@ -934,7 +934,6 @@
     .order-ledger-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
     .order-field-picker { justify-self: end; }
     #order-data-status:empty { position: absolute; }
-    #order-progress-shipment[aria-pressed="true"] { color: var(--accent); background: var(--selected); border-color: var(--edge); }
     .order-ledger-tools select, .order-field-picker { min-height: 34px; max-width: min(11rem, 48vw); }
     @media (max-width: 820px) {
       #workarea .queue-header:has(.order-field-picker:not([hidden])) { grid-template-columns: minmax(0, 1fr) auto; }
@@ -1780,7 +1779,6 @@
                   <input type="search" id="project-search" placeholder="搜索项目名称或编号" autocomplete="off">
                 </label>
                 <div class="order-ledger-tools" id="order-ledger-tools" hidden></div>
-                <button type="button" class="button" id="order-progress-shipment" aria-pressed="false" aria-controls="project-rows" hidden>待发货</button>
                 <button type="button" class="button ghost" id="clear-all" hidden>清除筛选</button>
               </div>
               <select class="button order-field-picker" id="order-fields" aria-label="显示字段" hidden></select>
@@ -2765,6 +2763,7 @@
     const orderDesk = desk.mount({
       account: homeOwnerId, stages: orderStages, person: orderPerson, groups: orderColumnGroups,
       money: formatAmount, field: orderFieldValue, stage: statusMarkup, url: orderUrl, escape: textValue,
+      progressSummary: canUseSales ? () => trackView.options.detail ? undefined : tracking.columns(trackingRows) : undefined,
       exportField: (order, column, line) => orderFieldValue(order, column, line, true),
       table: ledger.table, head: ledger.head, rows: ui.rows, tools: ledger.tools,
       open: openOrderFromList, directDetails: true, hideOverviewAmount: canUseSales, fixedColumns: canUseSales, change: setLedgerSelection
@@ -2781,12 +2780,65 @@
     const orderImportFile = byId("order-import-file");
     const orderImport = byId("order-import");
     const orderRefresh = byId("order-refresh");
-    const orderProgressShipment = byId("order-progress-shipment");
-    orderProgressShipment.addEventListener("click", () => {
+    const tracking = window.WorkbenchArcScope.salesTracking;
+    const trackKey = "nodo:sales-progress:v1:" + homeOwnerId;
+    const trackView = { options: { ...tracking.defaults }, counts: {}, visible: [], open: "" };
+    try {
+      trackView.options.detail = localStorage.getItem(trackKey) === "detail";
+    } catch { /* in memory only */ }
+    const trackingRows = new Map();
+    function changeTracking(options, open = "") {
+      trackView.open = open;
+      if (!Object.keys(options).length) {
+        trackView.visible = orderDesk.displayed().map(order => trackingRows.get(order.id)).filter(Boolean);
+        refreshHomePipeline();
+        return;
+      }
       discardPriorOrderPosition();
-      state.orderStatus = state.orderStatus === "ship" ? "" : "ship";
+      if (options.detail !== undefined) {
+        ui.scroll.scrollLeft = 0;
+        try { localStorage.setItem(trackKey, options.detail ? "detail" : "summary"); } catch { /* tab only */ }
+      }
+      Object.assign(trackView.options, options);
+      state.orderStatus = "";
       renderTable({ resetScroll: true });
-    });
+    }
+    ui.rows.addEventListener("click", event => {
+      const key = event.target.closest("[data-track]")?.dataset.track;
+      if (!key || !isProgressLedger() || !trackingRows.has(key)) return;
+      event.stopPropagation();
+      changeTracking({}, key);
+    }, true);
+
+    function scopedSalesLinks(orders) {
+      return salesTodoFields({ orders, directory: people, contracts: contractDocuments ?? [],
+        quotes: scopedQuotes(salesWorkbench?.reportQuotes ?? []), sentQuotes: scopedQuotes(salesWorkbench?.sentQuoteHistory ?? []),
+        financeIds: new Set(fulfillmentOrders().filter(o => o.finance && !o.cancelled).map(o => o.id)) });
+    }
+    function trackOrders(orders, today) {
+      trackingRows.clear();
+      const addFields = scopedSalesLinks(orders);
+      const mine = new Set(homeTasks.filter(t => t.category === "订单" && t.assignee === homeOwnerId &&
+        !t.previewOnly && !t.handledAt && !["won","lost","approval-passed"].includes(t.activity)).map(t=>t.docCode));
+      const counts = { all: 0 };
+      const result = [];
+      for (const order of orders) {
+        if (trackingRows.has(order.id)) continue;
+        const actor = desk.activeOwner(order, orderStages);
+        const mapped = addFields({ category:"订单", docCode:order.id });
+        const row = tracking.project(order, salesTechnicalProgress(order),
+          actor ? orderPerson(actor, actor === order.owner ? order.ownerName : undefined) : "",
+          orderPerson(order.owner, order.ownerName), homeOwnerId, today, mapped.relatedDocuments, mine.has(order.id));
+        trackingRows.set(order.id, row);
+        if (!tracking.matches(row, trackView.options, true)) continue;
+        counts.all++;
+        counts[row.stage] = (counts[row.stage] || 0) + 1;
+        if (tracking.matches(row, trackView.options)) result.push(order);
+      }
+      trackView.counts = counts;
+      trackView.visible = result.map(o => trackingRows.get(o.id));
+      return result;
+    }
     const orderExcelExport = byId("order-excel-export");
     let orderExportAvailable = false;
     let exportingOrders = false;
@@ -2870,6 +2922,7 @@
       orderDataStatus.textContent = "正在更新订单…";
       try {
         const connected = await (canUseSales ? salesWorkbench.refreshOrders() : loadTechnicalOrders());
+        if (isProgressLedger()) refreshHomePipeline();
         orderDataStatus.textContent = connected ? "" : "暂时无法读取订单，请重试。";
       } finally {
         setOrderDataBusy(false);
@@ -2974,7 +3027,7 @@
       url.hash = "";
       if (id) {
         if (activeView === homeView) {
-          for (const key of ["view", "task", "todo", "productionOrder", "role"]) url.searchParams.delete(key);
+          for (const key of ["view", "task", "todo", "productionOrder", "role", "settleOrder", "settlement"]) url.searchParams.delete(key);
         }
         url.searchParams.set("project", id);
         url.searchParams.delete("orderTask");
@@ -5217,8 +5270,7 @@
       } else if (state.orders && !fixedProgress) {
         list = scoped.filter(order => matchesStatus(order, state.orderStatus));
       }
-      orderProgressShipment.hidden = !fixedProgress;
-      orderProgressShipment.setAttribute("aria-pressed", String(shipmentOnly));
+      if (fixedProgress) list = trackOrders(list, today);
       const viewingClosedOrder = canUseSales && !orderRecord.page.hidden &&
         listRecords().some(order => order.id === state.selected && order.stage === "closed");
       if (state.selected && !keepOrderOpen && !viewingClosedOrder && !list.some(project => project.id === state.selected)) {
@@ -5242,12 +5294,13 @@
       if (widths) widths.hidden = !state.orders;
       ledger.table.classList.toggle("order-ledger", state.orders);
       ledger.table.setAttribute("aria-label", state.orders ? "订单台账" : "项目列表");
-      ui.search.placeholder = state.orders ? "订单、客户，空格分词" : "搜索项目名称或编号";
+      ui.search.placeholder = fixedProgress ? "订单、客户、合同、产品或图号" : state.orders ? "订单、客户，空格分词" : "搜索项目名称或编号";
       ui.search.setAttribute("aria-label", state.orders ? "搜索订单、客户、合同或产品" : ui.search.placeholder);
       let countKnown = true;
       if (state.orders) {
         countKnown = renderOrderLedger(list, statuses, today);
         if (canUseSales && activeView === homeView) {
+          trackView.visible = orderDesk.displayed().map(order => trackingRows.get(order.id)).filter(Boolean);
           dashboardOrders = list.map(order => {
             const actor = desk.activeOwner(order, orderStages);
             const technical = order.stage === "technical" ? salesTechnicalProgress(order)[0] : null;
@@ -6732,16 +6785,19 @@
       let stageRows = homeSalesStages;
       let approvalRows;
       if (canUseSales && salesWorkbench && visible) {
-        const orders = (workbenchData.salesOrders ?? []).filter(isSalesOrder);
+        const orders = (workbenchData.salesOrders ?? []).filter(order => isSalesOrder(order) &&
+          (isSalesSupervisor || order.owner === homeOwnerId || order.work?.assignee === homeOwnerId));
         const orderByCode = new Map(orders.map(order => [order.id, order]));
         for (const order of fulfillmentAssignments) if (!orderByCode.has(order.id)) orderByCode.set(order.id, order);
         const contracts = contractDocuments ?? [];
         const quotes = scopedQuotes(salesWorkbench.reportQuotes);
+        const finance = (scopedOrderRecords() ?? []).filter(order => order.finance && order.work?.ops && !order.cancelled);
         const addFields = salesTodoFields({ orders: [...orderByCode.values()], contracts, quotes,
+          directory: people, financeIds: new Set(finance.map(order => order.id)),
           sentQuotes: scopedQuotes(salesWorkbench.sentQuoteHistory) });
         tasks = homeTasks.map(addFields);
         examples = homeExamples.map(addFields);
-        stageRows = homeSalesStages.map(addFields);
+        stageRows = [...homeSalesStages, ...salesCollectionReminders(finance, workbenchDay.format(new Date()))].map(addFields);
         if (!isSalesSupervisor) {
           approvalRows = salesApprovalResults({ quotes, contracts, orders, currentOwner: homeOwnerId }).map(addFields);
         }
@@ -6822,10 +6878,12 @@
         onContractsChanged() {
           contractRequest = loadContractDocuments();
         },
-        onOrdersChanged() {
-          void refreshShipmentAssignments();
-          void refreshOpportunities();
-          refreshFactoryTasks();
+        onOrdersChanged(background) {
+          if (!background) {
+            void refreshShipmentAssignments();
+            void refreshOpportunities();
+            refreshFactoryTasks();
+          }
           const updated=fulfillmentOrders();
           if (workspaceAccount && canUseSales) {
             workbenchData.orderFinance=updated.filter(o=>o.finance?.total).map(o=>o.finance);
@@ -6906,6 +6964,14 @@
       });
       renderHomePipeline = window.WorkbenchArcScope?.mountHomePipeline?.(byId("home-pipeline"), {
         mountLedger: placeOrderLedger,
+        changeTracking,
+        retryOrders: () => void syncSalesOrders(true),
+        leaveTarget() {
+          const url = new URL(location.href);
+          url.searchParams.delete("settleOrder");
+          history.replaceState(history.state, "", url);
+          refreshHomePipeline();
+        },
         mountTodos: slot => { if (slot && canUseSales) slot.append(byId("home-workbench-todos")); },
         mountTodoHeading(slot) {
           if (todoHeadingHost === slot) return;
@@ -6916,12 +6982,15 @@
           order: id, financeStatus: "all", voucher: "" }, location.pathname) : undefined,
         settlementAction(id, action, note, ref) {
           const order = fulfillmentOrders().find(item => item.id === id);
-          if (!order) return Promise.reject(new Error("订单不可用，请刷新后再试。"));
+          if (salesWorkbench.orderSync.failed || !order?.work?.settlementActions?.includes(action)) {
+            return Promise.reject(new Error("订单状态已变化，请同步后重新办理。"));
+          }
           return window.NodoOrders.save(order, action, { note, ref });
         },
         registerInvoice(id) {
           const order = fulfillmentOrders().find(item => item.id === id);
-          if (order) fulfillment.registerInvoice([order], order.customer);
+          if (order && !salesWorkbench.orderSync.failed && order.work?.ops?.includes("invoice") &&
+              order.work?.invoiceApproval?.state === "approved") fulfillment.registerInvoice([order], order.customer);
         },
         refreshOpportunities,
         createOpportunityQuote(customerName, opportunity) { salesWorkbench.openCreate({ customerName, opportunity }); },
@@ -6943,7 +7012,12 @@
           const leavingTask = Boolean(homeTaskPanel.id && tab !== "todo");
           const url = new URL(leavingTask ? dashboardHref : location.href);
           url.searchParams.delete("opportunity");
-          if (tab !== "production") url.searchParams.delete("productionOrder");
+          if (tab !== "production") {
+            trackView.open = "";
+            url.searchParams.delete("productionOrder");
+          }
+          url.searchParams.delete("settlement");
+          url.searchParams.delete("settleOrder");
           url.searchParams.delete("todo");
           if ([todoAnchor, homeOrdersAnchor].includes(url.hash)) url.hash = "";
           history.replaceState({ ...history.state, homePipelineTab: tab,
@@ -6993,11 +7067,14 @@
       if (canUseSales) {
         window.setInterval(refreshSalesTime, 60_000);
         window.setInterval(refreshQuoteTodos, 5_000);
+        window.setInterval(syncSalesOrders, 10_000);
+        window.addEventListener("online", () => void syncSalesOrders(true));
       }
       document.addEventListener("visibilitychange", () => {
         if (canUseSales && !document.hidden) {
           refreshSalesTime();
           refreshQuoteTodos();
+          void syncSalesOrders();
           void refreshOpportunities();
         } else refreshHomeTodos();
       });
@@ -7146,12 +7223,22 @@
       return canUseSales && route.get("view") === "dashboard" && ["shipment", "invoice"].includes(queue) ? queue : "";
     }
 
+    async function syncSalesOrders(manual = false) {
+      if (!canUseSales || !salesWorkbench || document.hidden || activeView !== homeView || framePreview ||
+          salesWorkbench.orderSync.loading || (!manual && Date.now() < salesWorkbench.orderSync.next)) return;
+      const loading = salesWorkbench.refreshOrders(true);
+      if (manual) refreshHomePipeline();
+      try { await loading; }
+      finally { if (activeView === homeView) refreshHomePipeline(); }
+    }
+
     function selectedHomeTab() {
       if (!canUseSales) return "production";
       const url = new URL(location.href);
       const route = url.searchParams;
       const saved = history.state;
       if (route.has("opportunity") || route.get("newOpportunity") === "1") return "opportunities";
+      if (route.has("settlement")) return "settlement";
       if (route.has("productionOrder") || selectedOrderQueue(route)) return "production";
       if (url.hash === todoAnchor || route.has("todo") || route.get("task") === "current" || saved?.todoPosition) return "todo";
       if (url.hash === homeOrdersAnchor || saved?.orderListPosition) return "production";
@@ -7170,8 +7257,16 @@
         : technicalOrderStatusMessage() ? null : technicalOrderRecords().map(order => ({
           ...order, owner: people[order.owner]?.name ?? order.owner, amount: null
         }));
+      const financeOrders = visible && homePipelineTab === "settlement" && orderSourceState() === "ready"
+        ? fulfillmentOrders().filter(order => order.finance) : null;
+      const financialLinks = financeOrders && scopedSalesLinks(financeOrders);
+      const signed = new Map((contractDocuments ?? []).filter(c=>!c.preorderFinanceOnly).map(c=>[c.id,c]));
       renderHomePipeline({
         selectedTab: homePipelineTab,
+        tracking: canUseSales ? { ...trackView, options:{ ...trackView.options } } : undefined,
+        orderSync: canUseSales ? salesWorkbench?.orderSync : undefined,
+        settlementTarget: parameters.get("settleOrder") || "",
+        settlementSection: parameters.get("settlement") || "",
         complaintQueue: visible && isComplaintQueue(parameters),
         visible,
         dueFrom: state.filters.from,
@@ -7181,10 +7276,12 @@
         prepaymentHref: contractDocuments?.some(({ preorderView: work }) =>
           work?.canConfirmPayments && work.payments.some(item => item.state === "pending"))
           ? workspaceDestination({ view: "order-contracts", contractWork: "prepayments" }, location.pathname) : undefined,
-        settlementOrders: visible && homePipelineTab === "settlement" && orderSourceState() === "ready"
-          ? fulfillmentOrders().filter(order => order.finance).map(order => ({ ...order,
-            href: workspaceDestination({ project: order.id, orderTask: "finance.journal" }, location.pathname) }))
-          : null,
+        settlementOrders: financeOrders?.map(order => {
+          const contract = signed.get(order.contractNumber);
+          return { ...order, links: financialLinks({ category:"订单", docCode:order.id }).relatedDocuments,
+            contractValue: contract && (contract.currency || "CNY") === (order.currency || "CNY") ? contract.amount : undefined,
+            href: workspaceDestination({ project: order.id, orderTask: "finance.journal" }, location.pathname) };
+        }) ?? null,
         orders: workbenchData.productionOrders?.filter(order => orders?.some(sale => sale.id === order.salesOrderId)) ?? null,
         salesOrders: (canUseSales ? dashboardOrders : orders)?.map(order => order.stage === "production" && order.work?.production?.state === "working"
           ? { ...order, currentNode: (order.work.production.stepNames ?? ["下料折弯", "焊接", "喷涂", "装配"])[order.work.production.steps.length] }
@@ -7980,7 +8077,7 @@
           if (homeOrders) {
             state.status = "all";
             state.orderStatus = state.orderStatus === "ship" ? "ship" : "";
-            state.filters = { ...state.filters, actor: "", node: "",
+            state.filters = { ...state.filters, actor: "", node: "", customer: "",
               type: ["内部", "外部"].includes(state.filters.type) ? state.filters.type : "" };
           }
           ui.search.value = saved.query;

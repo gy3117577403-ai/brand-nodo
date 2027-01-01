@@ -130,8 +130,12 @@ export function matches(order: Order, { filters: f, query, fields }: Selection, 
   const values = [order.id, order.parentOrder, order.name, order.customer, order.contractNumber, order.sourceQuote?.code, order.type,
     order.sourceQuote?.version, order.currentNode, order.businessStatus?.label, stages[order.stage]?.label, person(order.owner, order.ownerName),
     person(actor, actor === order.owner ? order.ownerName : undefined),
-    ...(order.lines ?? []).flatMap(line => [line.code, line.name, line.specification])].join("\n").toLowerCase();
-  return query.trim().toLowerCase().split(/\s+/).every(token => values.includes(token));
+    ...(order.lines ?? []).flatMap(line => {
+      const drawings = line as { drawing?: string; drawingNumber?: string };
+      return [line.code,line.name,line.specification,...(fields === "progress" ?
+        [drawings.drawing, drawings.drawingNumber].filter(item=>typeof item==="string") : [])];
+    })].join("\n").normalize("NFKC").toLowerCase();
+  return query.trim().normalize("NFKC").toLowerCase().split(/\s+/).every(token => values.includes(token));
 }
 
 export function statusKnown(order: Order, status: string, finance?: Order["finance"]) {

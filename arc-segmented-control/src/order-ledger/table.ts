@@ -7,6 +7,7 @@ import { activeOwner, arrange, columnWidth, deadline, deliveryInfo, orderProduct
 
 export interface TableContext {
   directDetails?: boolean;
+  progressSummary?: () => Column[] | undefined;
   hideOverviewAmount?: boolean;
   fixedColumns?: boolean;
   stages: Labels;
@@ -24,7 +25,7 @@ export interface TableContext {
 }
 
 export function columnsFor(ctx: TableContext, fields: string) {
-  if (fields === "progress") return progressColumns;
+  if (fields === "progress") return ctx.progressSummary?.() ?? progressColumns;
   if (fields === "overview") {
     const columns = ctx.hideOverviewAmount ? overview.filter(column => column.key !== "amount") : overview;
     return ctx.fixedColumns ? columns.map(column => ["contractNumber", "confirmedOn"].includes(column.key)
@@ -122,7 +123,7 @@ function columnGroups(ctx: TableContext, fields: string, layout: Layout) {
 export function exportRows(ctx: TableContext, orders: Order[], fields: string, layout: Layout) {
   const fieldValue = ctx.exportField;
   if (!fieldValue || !orders.length) return null;
-  const columns = columnGroups(ctx, fields, layout).flatMap(group => group.columns);
+  const columns = fields === "progress" ? progressColumns : columnGroups(ctx, fields, layout).flatMap(group => group.columns);
   if (fields === "progress") {
     return { headers: ["客户", "订单编号", ...columns.map(column => column.label)],
       rows: orders.map(order => [order.customer ?? "", order.id, ...columns.map(column => {
@@ -203,12 +204,12 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
       : key !== "customer" && (!ctx.fixedColumns || !["actor", "id", "stage"].includes(key))
       && (!key.startsWith("line.") || tableMode(label) === "time");
     const arrow = active ? (sort.direction === 1 ? "↑" : "↓") : "↕";
-    const content = key === "customer" ? `<span class="ol-customer-heading">${esc(label)}<span data-ol-customer-filter></span></span>` :
+    const content = key === "customer" && !(progress && ctx.progressSummary) ? `<span class="ol-customer-heading">${esc(label)}<span data-ol-customer-filter></span></span>` :
       sortable ? `<button type="button" data-ol-sort="${esc(key)}" title="按${esc(label)}排序">${esc(label)}<span aria-hidden="true">${arrow}</span></button>` : esc(label);
     const resize = all || !showSettings ? "" : `<span class="ol-resize" role="separator" tabindex="0" aria-orientation="vertical"
       aria-label="调整${esc(label)}列宽" aria-valuemin="${columnWidth.min}" aria-valuemax="${columnWidth.max}"
       aria-valuenow="${width}" data-ol-resize="${esc(key)}"></span>`;
-    const filter = key !== "customer" && tableMode(label) === "filter"
+    const filter = !(progress && ctx.progressSummary && ["id", "name", "specification", "trackNode", "trackLast", "trackProducts", "trackInfo", "trackBill"].includes(key)) && key !== "customer" && tableMode(label) === "filter"
       ? `<span data-ol-field-filter="${esc(key)}"></span>` : "";
     return `<th scope="col" class="${cls}"${sortable ? ' aria-sort="' + direction + '"' : ""}>
       <span class="ol-column-header">${content}${filter}</span>${resize}</th>`;
@@ -220,6 +221,10 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
   function cell(order: Order, column: Column, line: unknown) {
     if (column.value) {
       const value = ledgerValue(ctx, order, column);
+      if (column.key === "trackNode") {
+        return '<button type="button" class="flow-open" data-track="' + esc(order.id) +
+          '" aria-haspopup="dialog" title="查看订单进度 · ' + esc(value) + '">' + esc(value) + ' ›</button>';
+      }
       if (column.stacked && Array.isArray(value) && value.length) {
         return value.map(part => '<span class="ol-main" title="' + esc(part) + '">' + esc(part || "—") + '</span>').join("");
       }
@@ -248,7 +253,7 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
     rows.innerHTML = `<tr><td class="empty-table" colspan="${columns.length + pinned.length + Number(showSettings)}">${empty}</td></tr>`;
     return;
   }
-  rows.innerHTML = orders.flatMap(order => {
+  const markup = orders.flatMap(order => {
     const lines = byLine && order.lines?.length ? order.lines : [undefined];
     const id = esc(order.id);
     const customer = esc(order.customer || "未记录客户");
@@ -268,5 +273,33 @@ export function renderRows(ctx: TableContext, orders: Order[], selection: Select
       ${showSettings ? '<td class="ol-settings-cell" aria-hidden="true"></td>' : ""}
     </tr>`;
     });
-  }).join("");
+  });
+  if (!progress || !ctx.progressSummary) {
+    rows.innerHTML = markup.join("");
+    return;
+  }
+  // Keep the viewport, keyboard focus and unaffected rows when an order advances.
+  const existing = new Map(Array.from(rows.rows, row => [row.dataset.project, row]));
+  const buffer = document.createElement("tbody");
+  let cursor = rows.firstElementChild;
+  markup.forEach((html, i) => {
+    let row = existing.get(orders[i].id);
+    if (!row || renderedRows.get(row) !== html) {
+      buffer.innerHTML = html;
+      const next = buffer.rows[0];
+      if (row) {
+        const active = row.contains(document.activeElement) ? document.activeElement : null;
+        if (cursor === row) cursor = next;
+        row.replaceWith(next);
+        if (active) next.querySelector<HTMLElement>(active.matches("a") ? "a" : active.matches("[data-track]") ? "[data-track]" : ".ol-preview")?.focus({ preventScroll: true });
+      }
+      renderedRows.set(next, html);
+      row = next;
+    }
+    if (cursor !== row) rows.insertBefore(row, cursor);
+    cursor = row.nextElementSibling;
+  });
+  while (rows.rows.length > markup.length) rows.deleteRow(-1);
 }
+
+const renderedRows = new WeakMap<HTMLTableRowElement, string>();

@@ -93,13 +93,14 @@ function FilterForm({ context: ctx, source, selection, change, close, statuses, 
     const filters = { ...draft, owner: salesView ? "" : draft.owner };
     if (progress) {
       filters.actor = "";
+      filters.customer = "";
       filters.node = "";
     }
     change({ ...selection, status: progress ? "all" : stage, filters, orderStatus: progress ? "" : quick });
     close();
   }}>
     <div className="ol-filter-grid">
-      {options("customer", "客户", row => row.customer)}
+      {!progress && options("customer", "客户", row => row.customer)}
       {progress ? <label>订单类型<select id="order-type" value={draft.type}
         onChange={event => setDraft({ ...draft, type: event.target.value })}>
         <option value="">全部订单类型</option>
@@ -114,7 +115,7 @@ function FilterForm({ context: ctx, source, selection, change, close, statuses, 
           const owner = orderTechnicalOwners(row).find(owner => owner.id === id);
           return ctx.person(id, owner?.name);
         }) : options("actor", "当前负责人", actor, row => ctx.person(actor(row), actor(row) === row.owner ? row.ownerName : undefined))}
-      {progress ? <label className="ol-progress-stage">工序进度<select value={draft.progressStage ?? ""}
+      {progress ? <label className="ol-progress-stage">最近完成工序<select value={draft.progressStage ?? ""}
         onChange={event => setDraft({ ...draft, progressStage: event.target.value })}>
         <option value="">全部工序</option>
         {[...progressStages].map(([key, label]) => <option key={key} value={key}>{label}</option>)}

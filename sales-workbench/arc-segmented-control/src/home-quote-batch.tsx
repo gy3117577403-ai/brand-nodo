@@ -231,7 +231,7 @@ export function HomeQuoteBatch({ owner, selected, clear, compact, density, reset
   const title = panel === "bin" ? "报价回收站" : panel === "copy" ? "复制单号" : panel === "report" ? "处理结果" : "批量删除报价";
   return <>
     <Menu.Root modal={false}>
-      <Menu.Trigger className="desk-tool" title="更多操作" aria-label="更多操作"><Ellipsis size={17} /></Menu.Trigger>
+      <Menu.Trigger className="desk-tool" data-icon-only="" title="更多操作" aria-label="更多操作"><Ellipsis size={17} /></Menu.Trigger>
       <Menu.Portal><Menu.Content className="desk-more" align="end" sideOffset={7} collisionPadding={10}>
         <Menu.CheckboxItem checked={compact} onCheckedChange={density}>紧凑行高<Menu.ItemIndicator>✓</Menu.ItemIndicator></Menu.CheckboxItem>
         <Menu.Item onSelect={warnings}>预警规则</Menu.Item>

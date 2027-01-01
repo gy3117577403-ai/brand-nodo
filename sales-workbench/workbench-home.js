@@ -933,7 +933,7 @@ function salesOrderTodos({ orders, orderTasks, complaints, deliveryRisks, compla
         (submitInvoice || reviewInvoice || registerInvoice)) {
       const id = prefix + "invoice";
       const href = "?" + new URLSearchParams(registerInvoice ? { view: "order-finance", order: order.id }
-        : { view: "dashboard", settlement: "invoice" });
+        : { view: "dashboard", settlement: "invoice", settleOrder: order.id });
       const updated = order.updated ?? order.confirmedOn;
       const deliveredAt = (order.delivery?.shipments ?? []).map(item => item.sent || item.at).filter(Boolean).sort().at(legacyInvoice ? -1 : 0)
         ?? (typeof work.delivered === "string" ? work.delivered : undefined);
@@ -1489,7 +1489,30 @@ function shipmentTodoFields(order) {
   };
 }
 
-function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
+function salesPaymentHref(id, section = "reconcile") {
+  return workspaceDestination({ view: "dashboard", settlement: section, settleOrder: id }, location.pathname);
+}
+
+// Follow-ups exist only in the authorized sales view, never in the task or notification store.
+function salesCollectionReminders(orders, today) {
+  return orders.flatMap(order => {
+    if (order.cancelled || !order.finance || !order.work?.ops) return [];
+    const plan = (order.finance.payments ?? []).filter(p => p.unpaid > 0 && p.due && p.due <= today)
+      .sort((a,b) => a.due.localeCompare(b.due))[0];
+    if (!plan) return [];
+    const late = plan.due < today;
+    const label = late ? "回款逾期" : "今日应收";
+    const href = salesPaymentHref(order.id);
+    const updated = plan.due + "T00:00:00+08:00";
+    return [{ id: "collection:" + order.id, docCode: order.id, category: "订单", activity: "collection",
+      title: label, label, deskReminder: true, previewOnly: true, context: order.name, customer: order.customer,
+      updated, updatedAt: Date.parse(updated), waitingSince: updated, date: plan.due, assignee: order.owner,
+      owner: order.ownerName, next: "核对 " + plan.due + " 到期的应收计划", tone: late ? "red" : "amber",
+      alert: { bucket: late ? "overdue" : "near", label, priority: late ? 0 : 1 }, href, stageHref: href }];
+  });
+}
+
+function salesTodoFields({ orders, contracts, quotes, sentQuotes, financeIds = new Set(), directory = {} }) {
   const orderByCode = new Map(orders.map(order => [order.id, order]));
   const contractByCode = new Map(contracts.map(contract => [contract.id, contract]));
   const requestOf = quote => quote.requestId ?? quote.intake?.requestId ?? quote.selection?.id;
@@ -1567,13 +1590,28 @@ function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
       : task.productNames?.length ? task.productNames : task.lineName ? [task.lineName]
       : directOrder?.lines ? directOrder.lines.map(line => line.name) : [quote?.lineName ?? quote?.product];
     const productNames = [...new Set(names.map(name => name?.trim()).filter(Boolean))];
+    const businessOwner = order?.owner || contract?.owner || linkedQuote?.ownerId || linkedQuote?.intake?.ownerId;
+    const relatedDocuments = [];
+    if (linkedQuote?.id && requestOf(linkedQuote) && (linkedQuote.versionId || linkedQuote.intake)) {
+      relatedDocuments.push({ label: "报价 " + linkedQuote.id, href: salesRecordUrl(linkedQuote, undefined, false, !!linkedQuote.versionId).href });
+    }
+    if (contract && !contract.preorderFinanceOnly) relatedDocuments.push({ label: "合同 " + contract.id,
+      href: workspaceDestination({ view: "order-contracts", contract: contract.id }, location.pathname) });
+    for (const id of linkedOrderIds) {
+      if (!orderByCode.has(id)) continue;
+      relatedDocuments.push({ label: "订单 " + id, href: workspaceDestination({ project: id }, location.pathname) });
+      if (financeIds.has(id)) relatedDocuments.push({ label: "开票与回款" + (linkedOrderIds.length > 1 ? " " + id : ""),
+        href: salesPaymentHref(id, "invoice") });
+    }
     return {
-      ...task,
+      ...task, businessOwner, businessOwnerName: order?.ownerName || directory[businessOwner]?.name, relatedDocuments,
       // An empty draft can carry a provisional subject even though it has no product.
       // Only a linked project is authoritative there. Keep the subject searchable.
       project: original?.project ?? original?.name ?? quote?.intake?.project?.name ??
         task.project ?? (task.emptyQuote ? undefined : quote?.subject),
       deskSubject: quote?.subject,
+      deskKeywords: directOrder?.lines?.flatMap(line => [line.code, line.specification, line.drawing, line.drawingNumber]
+        .filter(value => typeof value === "string")),
       amount: original?.amount ?? (isQuote ? quoteAmount : task.amount),
       lineName: task.lineName || productNames.join("、"), productNames,
       drawingName: typeof quote?.drawing?.file === "string" ? quote.drawing.file : undefined,

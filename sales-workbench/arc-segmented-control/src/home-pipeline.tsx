@@ -14,9 +14,15 @@ import { HomeOrderFlow, plannedDateKey, PlannedDeliveryFilter, type PlannedDeliv
 import type { BoardOrder } from "./production-board-data";
 import { SettlementWorkspace, settlementSections,
   type SettlementAction, type SettlementOrder, type SettlementSection } from "./home-settlement";
+import { TrackingControls, SalesSync, type Sync, type Tracking, type Change } from "./sales-tracking";
+import { SearchField } from "./arc/search-field/search-field";
 import "./home-pipeline.css";
 
 interface PipelineInput {
+  tracking?: Tracking;
+  orderSync?: Sync;
+  settlementTarget?: string;
+  settlementSection?: string;
   dueFrom?: string;
   dueThrough?: string;
   opportunities?: OpportunityData;
@@ -35,6 +41,9 @@ interface PipelineInput {
 }
 
 interface PipelineLinks {
+  retryOrders?: () => void;
+  changeTracking?: Change;
+  leaveTarget?: () => void;
   originalHref: (source: PipelineSource, id: string) => string;
   formatAmount: (amount: number | null) => string;
   closeOrder: () => void;
@@ -90,11 +99,18 @@ function ProductionRecord({ order, formatAmount }: { order: ProductionOrder; for
   </>;
 }
 
-function HomePipeline({ orders: production, salesOrders, orderQueue, settlementOrders = null, prepaymentHref, orderId, originalHref, orderHref, invoiceHref, settlementAction, registerInvoice, formatAmount, closeOrder,
+function HomePipeline({ tracking, changeTracking, orderSync, retryOrders, settlementTarget, settlementSection: routeSection, leaveTarget,
+  orders: production, salesOrders, orderQueue, settlementOrders = null, prepaymentHref, orderId, originalHref, orderHref, invoiceHref, settlementAction, registerInvoice, formatAmount, closeOrder,
   technical = false, selectedTab, complaintQueue = false, visible = true, mountLedger, mountTodos, mountTodoHeading, selectTab, dueFrom, dueThrough, selectDue,
   opportunities, opportunityError, opportunityId, opportunityCreateRequest, refreshOpportunities, createOpportunityQuote,
   closeOpportunity, focusOpportunityCreateEntry }: PipelineInput & PipelineLinks) {
   const [settlementSection, setSettlementSection] = useState<SettlementSection>("invoice");
+  const [paymentSearch, searchPayments] = useState("");
+  useEffect(() => {
+    if (!routeSection) return;
+    setSettlementSection(settlementSections.find(([id])=>id === routeSection)?.[0] || "invoice");
+    searchPayments("");
+  }, [routeSection, settlementTarget]);
   const orders = production ?? emptyProductionOrders;
   const order = orders.find(item => item.id === orderId);
   const [technicalRange, setTechnicalRange] = useState<PlannedDeliveryRange>();
@@ -147,16 +163,11 @@ function HomePipeline({ orders: production, salesOrders, orderQueue, settlementO
             <TabsTrigger value="production" onClick={() => { if (orderQueue) selectTab?.("production"); }}>
               <span className="pipeline-tab-caption">{technical ? "技术订单流转" : "订单进度"}</span>
             </TabsTrigger>
-            {!technical && invoiceHref && <TabsTrigger value="settlement">结算</TabsTrigger>}
+            {!technical && invoiceHref && <TabsTrigger value="settlement">开票与回款</TabsTrigger>}
           </TabsList>}
-          {view === "settlement" && <div className="pipeline-settlement-switcher">
-            {settlementSection === "receipts" && prepaymentHref && <a className="button" href={prepaymentHref}>合同预付款</a>}
-            <SegmentedControl variant="workbench" label="结算分类" value={settlementSection}
-              options={settlementSections.map(([value, label]) => ({ value, label }))}
-              onValueChange={value => {
-                const section = settlementSections.find(([id]) => id === value)?.[0];
-                if (section) setSettlementSection(section);
-              }} />
+          {view === "settlement" && <div className="desk-primary flow-payment-search">
+            <SearchField label="搜索开票与回款" autoComplete="off" clearLabel="清空搜索" value={paymentSearch}
+              onValueChange={searchPayments} placeholder="订单、合同、客户、发票或凭证号"/>
           </div>}
           {unified && mountTodoHeading && <div ref={mountTodoHeading} className="pipeline-todo-heading"
             hidden={view !== "todo"} />}
@@ -164,6 +175,8 @@ function HomePipeline({ orders: production, salesOrders, orderQueue, settlementO
             <div id="home-order-tools" hidden={Boolean(orderQueue)} />
             {!orderQueue && <PlannedDeliveryFilter hideLabel range={dueRange} from={dueFrom} through={dueThrough} onChange={changeDueRange} />}
           </div>}
+          {unified && !complaintQueue && (view !== "production" || orderSync?.failed) && orderSync && retryOrders &&
+            <SalesSync sync={orderSync} retry={retryOrders}/>}
         </header>
         {unified && <TabsContent value="todo" forceMount hidden={view !== "todo"} className="pipeline-todos"
           {...(complaintQueue ? { "aria-labelledby": "home-todo-title", role: "region" } : {})}>
@@ -175,12 +188,24 @@ function HomePipeline({ orders: production, salesOrders, orderQueue, settlementO
             productionLink={id => originalLinkProps(id, "production")} formatAmount={formatAmount} technical />
         </TabsContent> : <TabsContent value="production" forceMount hidden={view !== "production"}
           className="pipeline-ledger" data-order-view={orderQueue ? undefined : "table"}>
+          {tracking && !orderQueue && changeTracking &&
+            <TrackingControls data={visible && view === "production" ? tracking : {...tracking,open:""}} change={changeTracking}/>}
           <div id="home-order-slot" ref={mountLedger} hidden={Boolean(orderQueue)} />
           {orderQueue && <div className="pipeline-todos" ref={mountTodos} />}
         </TabsContent>}
         {!technical && invoiceHref && settlementAction && registerInvoice &&
           <TabsContent value="settlement" className="pipeline-settlement">
-            <SettlementWorkspace orders={settlementOrders} section={settlementSection} {...{ invoiceHref, settlementAction, registerInvoice }} />
+          {view === "settlement" && <div className="pipeline-settlement-switcher">
+            {settlementSection === "receipts" && prepaymentHref && <a className="button" href={prepaymentHref}>合同预付款</a>}
+            <SegmentedControl variant="workbench" label="开票与回款分类" value={settlementSection}
+              options={settlementSections.map(([value, label]) => ({ value, label }))}
+              onValueChange={value => {
+                const section = settlementSections.find(([id]) => id === value)?.[0];
+                if (section) setSettlementSection(section);
+              }} />
+          </div>}
+            <SettlementWorkspace orders={settlementOrders} target={settlementTarget} leaveTarget={leaveTarget}
+              stale={orderSync?.failed} search={paymentSearch} section={settlementSection} {...{ invoiceHref, settlementAction, registerInvoice }} />
           </TabsContent>}
         {!technical && <section aria-label="商机线索" hidden={view !== "pipeline"}
           className="pipeline-content pipeline-content-opportunity">

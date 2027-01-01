@@ -138,11 +138,11 @@ async function request<T>(path: string, body?: object, signal?: AbortSignal): Pr
     throw new Error("暂时无法连接报价服务，请恢复连接后重试。");
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Error(data?.error ?? "暂时无法读取报价服务。");
+  if (!response.ok || !data) throw Object.assign(new Error(data?.error ?? "暂时无法读取报价服务。"), { status: response.status });
   return data;
 }
 
-export const listSalesOrders = () => request<{ orders: WorkbenchOrder[] | null }>("/orders");
+export const listSalesOrders = (signal?: AbortSignal) => request<{ orders: WorkbenchOrder[] | null }>("/orders", undefined, signal);
 export const importSalesOrders = (manifest: object) => request<{ count: number }>("/orders", manifest);
 export const listQuoteVersions = () => request<QuoteVersionSummary[]>("/versions");
 export const readQuoteVersion = (id: string, signal?: AbortSignal) =>

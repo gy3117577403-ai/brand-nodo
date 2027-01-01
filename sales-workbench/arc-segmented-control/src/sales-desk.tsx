@@ -31,8 +31,12 @@ const presets: { label: string; sort: SortState }[] = [
   { label: "优先处理", sort: { key: "deskRank", direction: "asc" } },
   { label: "等待最久", sort: { key: "waitingSince", direction: "desc" } }
 ];
-type Preferences = { compact: boolean; width: number; mine: boolean; warnings: boolean; sort: SortState };
-const defaults: Preferences = { compact: false, width: 440, mine: false, warnings: false, sort: recent };
+type Scope = "all" | "mine" | "waiting" | "owned";
+type Period = "all" | "today" | "7" | "30" | "custom";
+type Preferences = { compact: boolean; width: number; scope: Scope; warnings: boolean; sort: SortState;
+  period: Period; from: string; through: string; hours: number };
+export const noLimits = { period: "all" as const, from: "", through: "", hours: 0 };
+const defaults: Preferences = { compact: false, width: 440, scope: "all", warnings: false, sort: recent, ...noLimits };
 const clampWidth = (value: number) => Math.min(560, Math.max(380, value));
 export function useDeskPreferences(owner: string, enabled: boolean) {
   const key = "nodo:sales-desk:v1:" + owner;
@@ -41,7 +45,10 @@ export function useDeskPreferences(owner: string, enabled: boolean) {
     try {
       const input = JSON.parse(localStorage.getItem(key) || "null");
       if (!input) return defaults;
-      return { compact: input.compact === true, mine: input.mine === true, warnings: input.warnings === true,
+      return { compact: input.compact === true, scope: ["mine", "waiting", "owned"].includes(input.scope) ? input.scope : "all",
+        period: ["today", "7", "30", "custom"].includes(input.period) ? input.period : "all",
+        from: typeof input.from === "string" ? input.from : "", through: typeof input.through === "string" ? input.through : "",
+        hours: [24, 72].includes(input.hours) ? input.hours : 0, warnings: input.warnings === true,
         width: Number.isFinite(input.width) ? clampWidth(input.width) : defaults.width,
         sort: typeof input.sort?.key === "string" && /^(asc|desc)$/.test(input.sort.direction) ?
           { key: input.sort.key === "deskWait" ? "waitingSince" : input.sort.key, direction: input.sort.direction } : recent };
@@ -99,15 +106,27 @@ export function stageTone(task: Task, status: string) {
 }
 
 const normalise = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, "");
-export function matchesDesk(task: Task, owner: string, state: Preferences, query: string) {
-  if (state.mine && task.assignee !== owner) return false;
+export function matchesDesk(task: Task, owner: string, state: Preferences, query: string,
+  actionable: boolean, waiting: boolean, today: number, duration?: number | null) {
+  if (state.scope === "mine" && !actionable || state.scope === "waiting" && !waiting ||
+    state.scope === "owned" && task.businessOwner !== owner) return false;
+  if (state.hours && !(Number(duration) >= state.hours * 3600000)) return false;
+  if (state.period !== "all") {
+    const value = parseTodoInstant(task.updatedAt || task.updated || task.waitingSince);
+    if (!Number.isFinite(value)) return false;
+    const day = officeDay(value);
+    if (state.period === "custom") {
+      const date = new Date(day * 86400000).toISOString().slice(0, 10);
+      if ((state.from && date < state.from) || (state.through && date > state.through)) return false;
+    } else if (day > today || today - day >= (state.period === "today" ? 1 : Number(state.period))) return false;
+  }
   if (state.warnings && !task.alert?.bucket) return false;
   if (!query.trim()) return true;
   const related = task.relatedFields;
   const data = [task.docCode || task.id, contractCode(task.docCode || task.id), task.version, task.customer,
     task.project, task.deskSubject, task.lineName, task.drawingName, ...(task.productNames || []), related?.quoteNumber,
     related?.contractNumber, related?.customerContractNumber, related?.orderNumber,
-    ...(task.deskLines?.flatMap(item => [item.name, item.series, item.model, ...item.drawings]) || [])];
+    ...(task.deskLines?.flatMap(item => [item.name, item.series, item.model, ...item.drawings]) || []), ...(task.deskKeywords || [])];
   const text = data.filter(Boolean).map(value => normalise(String(value))).join("\n");
   return query.trim().split(/\s+/).every(token => text.includes(normalise(token)));
 }
@@ -171,15 +190,37 @@ export function CopyValue({ text, label, children }: { text: string; label: stri
   </span>;
 }
 
-export function BusinessSummary({ task, preview, expanded }: { task: Task; preview: () => void; expanded: boolean }) {
+export function SearchHit({ value, query }: { value:string; query:string }) {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return <>{value}</>;
+  const input = value.toLowerCase();
+  const ranges: [number,number][] = [];
+  for (const token of tokens) {
+    const i = input.indexOf(token);
+    if (i >= 0) ranges.push([i,i+token.length]);
+  }
+  const parts: ReactNode[] = [];
+  let offset = 0;
+  for (const [start,end] of ranges.sort((a,b)=>a[0]-b[0])) {
+    if (start < offset) continue;
+    parts.push(value.slice(offset,start),<mark key={start}>{value.slice(start,end)}</mark>);
+    offset = end;
+  }
+  return <>{parts}{value.slice(offset)}</>;
+}
+
+export function BusinessSummary({ task, preview, expanded, query }: { task: Task; preview: () => void; expanded: boolean; query:string }) {
   const items = deskProducts(task);
   const first = task.emptyQuote ? "" : items[0]?.name || items[0]?.drawings[0] || task.drawingName?.trim();
   const title = typeof task.project === "string" ? task.project.trim() : "";
   const project = title === task.customer?.trim() ? "" : title;
   const name = project || first || (task.emptyQuote ? "" : task.relatedFields?.orderNumber || task.relatedFields?.contractNumber);
-  const detail = project && first && first !== project ? first : "";
+  const words = query.trim().split(/\s+/).filter(Boolean).map(normalise);
+  const hit = words.length ? [...items.flatMap(item=>[item.name,...item.drawings,item.model,item.series]),task.drawingName]
+    .find(value=>value && value!==name && words.some(word=>normalise(value).includes(word))) : undefined;
+  const detail = hit || (project && first && first !== project ? first : "");
   return <div className="desk-main">
-    {name ? <CopyValue text={String(name)} label={project ? "项目" : "产品"} /> : <span className="desk-muted">—</span>}
+    {name ? <CopyValue text={String(name)} label={project ? "项目" : "产品"}><SearchHit value={String(name)} query={query}/></CopyValue> : <span className="desk-muted">—</span>}
     {items.length > 1 && <Tooltip.Root delayDuration={250}>
       <Tooltip.Trigger type="button" aria-label={"预览全部 " + items.length + " 项产品"}
         aria-haspopup="dialog" aria-expanded={expanded} onClick={preview}>
@@ -190,7 +231,7 @@ export function BusinessSummary({ task, preview, expanded }: { task: Task; previ
         {items.length > 8 && <small>另有 {items.length - 8} 项，点击查看全部</small>}
       </Tooltip.Content></Tooltip.Portal>
     </Tooltip.Root>}
-    {detail && <div className="desk-sub"><CopyValue text={detail} label="产品" /></div>}
+    {detail && <div className="desk-sub"><CopyValue text={detail} label="产品"><SearchHit value={detail} query={query}/></CopyValue></div>}
   </div>;
 }
 
@@ -210,10 +251,44 @@ export function WaitLabel({ task, label, title, stage, owner }: {
 export function DeskSearch({ desk, value, onChange }: {
   desk?: SalesDesk; value: string; onChange: (value: string) => void;
 }) {
-  return <div className="desk-primary">
-    <SearchField label="搜索业务" clearLabel="清空搜索" autoComplete="off" placeholder="单号、客户、产品或图号"
-      title="搜索单号、客户、产品、图号、项目、合同或订单" value={value} onValueChange={onChange} />
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    function focusSearch(event:KeyboardEvent) {
+      if (event.key !== "/" || event.isComposing || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey ||
+        (event.target as HTMLElement)?.closest("input,textarea,select,[contenteditable=true],[role=dialog]") ||
+        document.querySelector('[aria-modal="true"],[role="dialog"][data-state="open"]') ||
+        !host.current?.getClientRects().length) return;
+      event.preventDefault();
+      host.current.querySelector("input")?.focus();
+    }
+    window.addEventListener("keydown",focusSearch);
+    return ()=>window.removeEventListener("keydown",focusSearch);
+  },[]);
+  return <div className="desk-primary" ref={host} onKeyDown={event=>{
+    if (!event.nativeEvent.isComposing && event.key==="Escape" && value) {
+      event.stopPropagation(); event.preventDefault(); onChange("");
+    }
+  }}>
+    <SearchField label="搜索业务" clearLabel="清空搜索" autoComplete="off" placeholder="单号、客户、产品、图号或项目"
+      title="按 / 搜索单号、客户、产品、图号、项目、合同或订单" value={value} onValueChange={onChange} />
     {desk?.createHref && <a className="desk-create" href={desk.createHref}><Plus size={16} />新建报价</a>}
+  </div>;
+}
+
+export function DeskConditions({ state, update, fields, clear, count }: {
+  state: Preferences; update:(value: Partial<Preferences>)=>void;
+  fields:{name:string;value:string;remove:()=>void}[]; clear:()=>void; count:number;
+}) {
+  const period = state.period==="custom" ? [state.from || "不限",state.through || "不限"].join(" 至 ") :
+    state.period==="today" ? "今天" : "近 " + state.period + " 天";
+  const active = fields.filter(field=>!!field.value);
+  if (state.period!=="all") active.push({name:"更新",value:period,remove:()=>update({period:"all",from:"",through:""})});
+  if (state.hours) active.push({name:"等待",value:"≥ "+state.hours+" 小时",remove:()=>update({hours:0})});
+  if (!active.length) return null;
+  return <div className="desk-conditions">
+    {active.map(item=><button type="button" key={item.name} aria-label={"移除"+item.name+" "+item.value} onClick={item.remove}>
+      {item.name} · {item.value}<X size={12}/></button>)}
+    <span aria-live="polite">{count} 项</span><button type="button" onClick={clear}>清除筛选</button>
   </div>;
 }
 
@@ -223,8 +298,13 @@ export function DeskFilters({ state, update, count, active, warnings, clear, fie
 }) {
   const selected = presets.find(({ sort }) => sort.key === state.sort.key && sort.direction === state.sort.direction);
   return <>
-    <button className="desk-tool" type="button" aria-pressed={state.mine}
-      onClick={() => update({ mine: !state.mine })}><UserRound size={15} />仅看我的</button>
+    <div className="desk-scope" role="group" aria-label="处理范围">
+      {([["mine", "待我处理"], ["waiting", "等待协作"], ["owned", "我负责的"]] as const).map(([scope, label]) =>
+        <button key={scope} className="desk-tool" type="button" aria-pressed={state.scope === scope}
+          title={scope === "owned" ? "我是业务负责人" : scope === "mine" ? "当前可由我办理" : "当前由其他人处理或等待接收"}
+          onClick={() => update({ scope: state.scope === scope ? "all" : scope })}>
+          {scope === "mine" && <UserRound size={15}/>}{label}</button>)}
+    </div>
     <button className="desk-tool" type="button" aria-pressed={state.warnings} title="只看临期和逾期"
       onClick={() => update({ warnings: !state.warnings })}><BellRing size={15} />预警
       {warnings > 0 && <b data-urgent>{warnings}</b>}
@@ -246,6 +326,18 @@ export function DeskFilters({ state, update, count, active, warnings, clear, fie
         <Popover.Content align="end" sideOffset={8} collisionPadding={10} aria-label="组合筛选" className="arc-workbench-theme desk-filter-panel">
           <header>业务筛选<Popover.Close aria-label="关闭筛选"><X size={16} /></Popover.Close></header>
           {fields.map(field => <DeskChoice key={field.name} {...field} />)}
+          <Select label="更新时间" className="desk-choice" popupClassName="desk-options"
+            value={state.period} onValueChange={value => update({ period: value as Period })}
+            options={[["all","全部"],["today","今天"],["7","近 7 天"],["30","近 30 天"],["custom","自定义"]].map(([value,label]) => ({ value,label }))}/>
+          {state.period === "custom" && <div className="desk-dates">
+            <input type="date" aria-label="更新开始日期" value={state.from} max={state.through || undefined}
+              onChange={e => { const from = e.target.value; update({ from, through: state.through && from > state.through ? from : state.through }); }}/>
+            至<input type="date" aria-label="更新结束日期" value={state.through} min={state.from || undefined}
+              onChange={e => { const through = e.target.value; update({ through, from: through && through < state.from ? through : state.from }); }}/>
+          </div>}
+          <Select label="等待时长" className="desk-choice" popupClassName="desk-options"
+            value={String(state.hours)} onValueChange={value => update({ hours: Number(value) })}
+            options={[{value:"0",label:"全部"},{value:"24",label:"至少 24 小时"},{value:"72",label:"至少 3 天"}]}/>
           <footer><button type="button" disabled={!active} onClick={clear}>清除筛选</button><Popover.Close>查看 {count} 项</Popover.Close></footer>
         </Popover.Content>
       </Popover.Portal>
@@ -306,7 +398,7 @@ export function DeskFeedback({ desk, hasRows, filtered, clear }: {
   return <div className="desk-message" role="status">
     {failed && <><AlertCircle size={14} />{hasRows ? "部分数据未更新" : "业务读取未完成"}
       <button type="button" onClick={retry}><RefreshCw size={13} />重新读取</button></>}
-    {filtered && <button type="button" onClick={clear}>清除筛选</button>}
+    {filtered && <button type="button" onClick={clear}>重置查找条件</button>}
   </div>;
 }
 
@@ -520,6 +612,10 @@ function PreviewBody({ props, dismiss }: { props: PreviewProps; dismiss: () => v
         {assignee !== "—" && <span>处理人　{assignee}</span>}<span>{stamp(task.updated) && "更新 " + stamp(task.updated)}</span>
         <ChevronDown size={13}/>
       </button>
+      {task.businessOwnerName && <div className="desk-meta">销售负责人　{task.businessOwnerName}</div>}
+      {!!task.relatedDocuments?.length && <nav className="desk-links" aria-label="关联单据">
+        {task.relatedDocuments.map(link => <a key={link.href} href={link.href}>{link.label}<ArrowRight size={12}/></a>)}
+      </nav>}
       {metadata && <div className="desk-meta">
         {stamp(task.deskCreated) && <span>创建　{stamp(task.deskCreated)}</span>}
         {stamp(task.waitingSince) && <span>开始等待　{stamp(task.waitingSince)}</span>}

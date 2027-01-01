@@ -1456,25 +1456,47 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
   let orderSignature;
   let orderSourceState = canUseSales ? "loading" : "restricted";
 
-  async function refreshOrders() {
-    if (!canUseSales) return false;
+  let orderRead, lastOrderRead = 0, failures = 0, nextOrderRead = 0;
+  async function refreshOrders(background = false) {
+    if (!canUseSales || (background === true && orderRead)) return false;
     const run = ++orderRun;
+    orderRead?.abort();
+    const controller = orderRead = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let changed = false;
     try {
-      const { orders } = await window.WorkbenchArcScope.listSalesOrders();
+      const { orders } = await window.WorkbenchArcScope.listSalesOrders(controller.signal);
       if (run !== orderRun) return false;
       const nextState = orders === null ? "unconnected" : "ready";
       const signature = JSON.stringify(orders);
-      if (orderSourceState === nextState && orderSignature === signature) return true;
-      workbenchData.salesOrders = orders?.map(salesInvoiceOrder) ?? null;
+      changed = orderSourceState !== nextState || orderSignature !== signature;
+      if (changed) workbenchData.salesOrders = orders?.map(salesInvoiceOrder) ?? null;
       orderSignature = signature;
       orderSourceState = nextState;
-    } catch {
+      lastOrderRead = Date.now();
+      failures = 0;
+    } catch (error) {
       if (run !== orderRun) return false;
-      if (orderSourceState === "unavailable") return false;
+      failures++;
+      // Never reuse a revoked account's order records or leave live actions on a stale view.
+      if (error?.status === 401 || error?.status === 403) {
+        workbenchData.salesOrders = null;
+        orderSignature = "";
+        lastOrderRead = 0;
+      } else if (background === true && orderSourceState === "ready") return false;
+      changed = orderSourceState !== "unavailable" || !lastOrderRead;
       orderSourceState = "unavailable";
+    } finally {
+      clearTimeout(timeout);
+      if (run === orderRun) {
+        orderRead = null;
+        nextOrderRead = Date.now() + Math.min(120000, 30000 * Math.pow(2, Math.min(failures, 2)));
+      }
     }
-    if (outputQuote) renderOutputAvailability();
-    intakeOptions.onOrdersChanged?.();
+    if (changed) {
+      if (outputQuote) renderOutputAvailability();
+      intakeOptions.onOrdersChanged?.(background === true);
+    }
     return orderSourceState !== "unavailable";
   }
 
@@ -3431,6 +3453,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     orderQuoteSheet, openCreate, openNewOrder, openNewContract, openRecord, closeRecord, syncDetails: id => quoteDetails?.sync(id),
     refresh: restoreDrafts, refreshOrders, refreshTeamReviews, refreshOwnQuoteReviews,
     get orderSourceState() { return orderSourceState; },
+    get orderSync() { return { loading: !!orderRead, last:lastOrderRead, next:nextOrderRead,
+      failed: failures > 0, stale: failures > 0 && !!lastOrderRead && orderSourceState === "ready" }; },
     get recordsLoaded() { return recordsLoaded; },
     get deskReadFailed() { return restoreFailed || quoteServiceUnavailable; },
     retryDesk: () => restoreDrafts({ deskReadOnly: true }),

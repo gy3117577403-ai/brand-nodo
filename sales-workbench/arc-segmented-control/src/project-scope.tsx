@@ -1,3 +1,4 @@
+export * as salesTracking from "./sales-tracking";
 export { contractCode } from "./contract-code";
 export { mountStaffEditor, mountStaffSearch } from "./staff-editor";
 import { flushSync } from "react-dom";
