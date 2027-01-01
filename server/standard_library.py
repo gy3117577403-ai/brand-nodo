@@ -808,12 +808,59 @@ def _sheet_scope(safe):
     return titles, issue
 
 
-def _installation_report(db, company, cabinet, sheet, safe, roots):
+def _cost_destinations(db, company, sheet, picks):
+    """Describe ledger destinations only. No rates, totals or writes in an inspection."""
+    import material_face_prices
+    import sales_inner_cost
+    import sales_material_parts
+    import sales_supplies
+
+    catalog = sales_supplies.current_catalog(db, company)
+    routes = {}
+    bindings = None
+
+    def classify(key, item, extra):
+        nonlocal bindings
+        group = routes.setdefault(key, [])
+        if not item:
+            group.append("待核对")
+        elif item["kind"] == "auxiliary":
+            group.append("附件成本" if extra else "辅材成本")
+        elif item["kind"] == "accessory":
+            group.append("材料成本")
+            if extra:
+                return
+            # A direct post price is wholly in made parts. A formula can
+            # split material and consumables without charging the full part twice.
+            if ae_kits.kit_of(item.get("code")) == POSTS:
+                if bindings is None:
+                    try:
+                        _, bindings = material_face_prices.library(db, company)
+                    except (ValueError, TypeError, AttributeError):
+                        bindings = {}
+                if sales_material_parts.fixed_post(item, item.get("price"), bindings.get(item["id"])):
+                    return
+            group.append("辅材成本")
+
+    # Reuse the partition used by both ledgers, including child-billed assemblies.
+    for path, row, extra in sales_supplies._installed_rows(sheet, picks, catalog):
+        classify(path.split("/", 1)[0], catalog.get(row["id"]), extra)
+    for kit in sales_inner_cost.installed(sheet):
+        members = sales_supplies._match(kit, catalog)
+        slot = "rods" if kit["kind"] in ("upper", "lower") else kit["kind"]
+        classify("inner:" + slot, members[0] if len(members) == 1 else None, False)
+    return {key: list(dict.fromkeys(labels)) for key, labels in routes.items()}
+
+
+def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
     import ae_model_index
     import material_assembly
     import material_structure
     import sales_assembly
     from ae_bom_integrity import has_assembly_owner
+    from sales_supplies import MOUNT_CODES
+    unit = sales_assembly.unit_scope(sheet)
+    costs = _cost_destinations(db, company, sheet, picks)
     evidence = ae_model_index.project(db, company, cabinet.book, roots)
     scope = cabinet.scope
     records = []
@@ -832,7 +879,6 @@ def _installation_report(db, company, cabinet, sheet, safe, roots):
     for record in records:
         del record["cabinetGroup"]
     config = sheet.get("configuration") or {}
-    spec = safe["spec"]
     titles, issue = _sheet_scope(safe)
     core = safe.get("structurePlan") or {}
     panels = core.get("panels") or {}
@@ -859,13 +905,12 @@ def _installation_report(db, company, cabinet, sheet, safe, roots):
                 route.append("随结构件")
             elif source.get("fitting") or (source.get("mountEdition") or {}).get("placement"):
                 route.append("附件定位")
-        parent = config.get("parentItemIds", {}).get(key)
-        companions = row.get("companions") or []
         actual.append(dict(id=key, name=ae_kits.business_name(code, row["name"]), code=code,
                            qty=row["perUnit"], unit=row["unit"], standard=bool(row["standard"]),
                            mode=(row.get("rule") or {}).get("mode", ""),
                            spec=(source or row).get("specification", ""),
-                           parents=list(dict.fromkeys(([parent] if parent else []) + [p["id"] for p in companions])),
+                           parents=unit["roots"][key]["parents"],
+                           costs=["材料成本"] if code in MOUNT_CODES else costs.get(key, []),
                            version=row.get("modelVersion"), route=route))
     foam = (safe.get("linkage") or {}).get("foam") or {}
     processes = []
@@ -874,17 +919,17 @@ def _installation_report(db, company, cabinet, sheet, safe, roots):
         ready = bool(entry.get("perUnit")) and (bool((safe.get("fixingPlan") or {}).get("innerDoor"))
                 if inner else not foam.get("issue") and bool(foam.get("perUnit") or foam.get("loops") or "left" in foam))
         processes.append(dict(id=entry["id"], name=entry["name"], code=entry["code"], inner=inner,
-                              parent=entry.get("parentItemId"), qty=1 if inner else spec["doors"], ready=ready))
+                              parent=entry.get("parentItemId"), qty=1 if inner else unit["doors"], ready=ready))
     # A matching structural plate belongs to the cabinet. Never inject it as a sales option or a bill row.
-    plate = bool(core.get("width") and core.get("height") and core.get("studs") and
-                 (core.get("mountPlateRule") or core.get("studRule")))
+    plate = unit["plate"]
     inner = sales_assembly.inner_snapshot(db, company, sheet).get("innerEquipment") or {}
-    positions = [{k: r[k] for k in ("name", "code", "perUnit", "unit", "kind")} for r in inner.get("rows", ())]
+    positions = [dict({k: r[k] for k in ("name", "code", "perUnit", "unit", "kind")},
+                      costs=costs.get("inner:" + r["kind"], [])) for r in inner.get("rows", ())]
     inner_id = inner.get("parentItemId")
     issues = list(sheet.get("warnings") or ())
     if not config:
         issues.append("尚未解析有效装配规则，请核对配置和模型版本。")
-    return dict(scope=scope, actual=actual, records=records, processes=processes, issues=issues,
+    return dict(scope=scope, doors=unit["doors"], actual=actual, records=records, processes=processes, issues=issues,
                 drawings=titles, drawingIssues=list(dict.fromkeys(drawing_issues)), plate=plate,
                 configured=bool(config), source=config.get("target"), revision=config.get("revision"),
                 parents=config.get("parentItemIds", {}), innerId=inner_id, positions=positions)
@@ -909,4 +954,4 @@ def inspect_assembly(db, company, data, roots, scene_packet):
     if mode == "model":
         need(not sheet["warnings"], "请先处理装配清单中的异常。", 409)
         return scene_packet(safe, {}, roots)
-    return dict(_installation_report(db, company, cabinet, sheet, safe, roots), stamp=stamp)
+    return dict(_installation_report(db, company, cabinet, sheet, safe, roots, picks), stamp=stamp)

@@ -6,7 +6,7 @@ import {Dialog,DialogContent} from "./arc/dialog/dialog";
 import {AssemblyStage} from "./assembly-stage";
 import {Boundaries} from "./assembly-rule-tools";
 import {loadBook,previewBook,type ConfigBook,type ConfigSpec,type ConfigResult} from "./standard-api";
-import {caption,condition,doors,exportRows,failed,family,forDoor,hands,inspect,modelOf,modes,nodeKeys,problems,
+import {caption,condition,costBasis,doors,exportRows,failed,family,forDoor,hands,inspect,modelOf,modes,nodeKeys,problems,
   rowsFor,withoutPick,type Choice,type Hand,type Input,type Report,type Role,type UnitRow} from "./assembly-readout";
 
 type Props={book:ConfigBook;spec:ConfigSpec;setSpec:(s:ConfigSpec)=>void;reveal:(id:string)=>void;checking:boolean;
@@ -31,6 +31,7 @@ function Why({row,book,report,review,trial,edit}:{row:UnitRow;book:ConfigBook;re
       {rule&&<p>{rule.groups.map(g=>g.map(c=>condition(c,book.liveNodes)).join(" 且 ")).join(" 或 ")}</p>}
       {!rule&&row.parts[0]?.usage&&<p>{row.parts[0].usage}</p>}
     </section>
+    <section className="ab-cost-note"><strong>成本归属 · {row.cost}</strong><p>{costBasis(row)}</p></section>
     <section><strong>装配依据</strong>{details.map(msg=><p key={msg}>{msg}</p>)}
       {row.parts.map(m=><div className="std-head" key={m.id}>
         <a href={libraryLink(m.id)} title="打开物料详情" target="_blank" rel="noopener">
@@ -78,7 +79,7 @@ function Compare({spec,book}:{spec:ConfigSpec;book:ConfigBook}){
   const keys=[...lines.values()].sort((a,b)=>a.rank-b.rank);
   const cell=(h:Hand,r:UnitRow)=>{
     const column=columns[h],part=column?.rows.find(v=>v.id===r.id);
-    return !column?"…":part?part.qty+" · "+(part.errors.length?"待核对":part.mount):column.error?"待核对":"—";
+    return !column?"…":part?part.qty+" · "+part.cost+" · "+(part.errors.length?"待核对":part.mount):column.error?"待核对":"—";
   };
   return <div className="ab-scroll ab-matrix">
     <div className="std-head"><strong>同尺寸标配对比</strong>
@@ -140,7 +141,7 @@ function InspectPanel({book,spec,findings,report,review,reveal,trial}:{book:Conf
 const blank:string[]=[];
 export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reload}:Props){
   const [view,layout]=useState<View>("list"),[draft,params]=useState<ConfigSpec>();
-  const [search,find]=useState(""),[scope,filter]=useState<Role|"all"|"issues">("all");
+  const [search,find]=useState(""),[scope,filter]=useState<Role|"all"|"issues"|"base">("all");
   const [picks,select]=useState<string[]>([]),[active,focus]=useState(""),[detail,show]=useState("");
   const [fold,collapse]=useState<Set<string>>(new Set());
   const [open,expand]=useState(false),[refresh,bump]=useState(0);
@@ -172,14 +173,13 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
   const rows=useMemo(()=>report?rowsFor(book,report,picks,choices):[],[book,report,picks,choices]);
   const issues=useMemo(()=>report?findings(book,report,rows,trial):[],[book,report,rows,trial]);
   const installed=rows.filter(r=>r.installed),base=installed.filter(r=>!r.extra);
-  const salesCount=base.filter(r=>r.id!=="@mount"&&!r.parents.length).length;
   const selected=rows.find(r=>r.id===active),info=rows.find(r=>r.id===detail);
   const extra=rows.filter(r=>!r.installed&&r.role==="optional");
   const grouped=new Map<string,UnitRow[]>();
   const list:UnitRow[]=[];
   for(const row of rows){
-    if(scope==="issues"?!row.errors.length:scope!=="all"&&row.role!==scope)continue;
-    if(search&&![row.name,row.spec,row.section,...row.parts.flatMap(p=>[p.code,p.model])]
+    if(scope==="base"?(!row.installed||row.extra):scope==="issues"?!row.errors.length:scope!=="all"&&row.role!==scope)continue;
+    if(search&&![row.name,row.spec,row.section,row.cost,...row.parts.flatMap(p=>[p.code,p.model])]
         .join(" ").toLowerCase().includes(search.trim().toLowerCase()))continue;
     const key=row.installed||row.role!=="optional"?row.section:"可选附件";
     if(!grouped.has(key))grouped.set(key,[]);
@@ -207,8 +207,8 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
     const about=[door(spec),caption(spec),version,picks.length?"临时试装":"生效标配"];
     const columns=["门型","柜体参数","规则版本","来源"];
     if(checking)exportRows(prefix+"-装配检查",[...columns,"项目","待核对内容"],issues.map(f=>[...about,f.name,f.issue]));
-    else exportRows(prefix+"-装配清单",[...columns,"部位","物料","规格","每台用量","带入方式","销售选型","三维装配","图纸范围","物料代码","图号及版次","异常"],
-      installed.map(r=>[...about,r.section,r.name,r.spec,r.qty,modes[r.role],r.sales,r.mount,r.route.join("、"),
+    else exportRows(prefix+"-装配清单",[...columns,"部位","物料","规格","每台用量","带入方式","成本归属","销售选型","三维装配","图纸范围","物料代码","图号及版次","异常"],
+      installed.map(r=>[...about,r.section,r.name,r.spec,r.qty,modes[r.role],r.cost,r.sales,r.mount,r.route.join("、"),
         r.parts.map(m=>m.code).join("、"),r.parts.map(m=>[m.model,m.version?"V"+m.version:""].join(" ")).join("、"),
         [...r.errors,...report?.drawingIssues??[],...report?.issues??[]].join("、")]));
   }
@@ -234,13 +234,15 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
       <div className="ab-loading">生效版本有变更，请重新读取。<Button size="sm" onClick={reload}>重新读取</Button></div>:
       report&&<>
       {!isMatrix&&<div className="ab-metrics">
-        <strong title={"含柜体结构及跟随件，销售标配按主项归并显示 "+salesCount+" 项"}>
-          {base.length}<span> 项标配</span></strong>
+        <button className="ab-standard-count" aria-pressed={scope==="base"} disabled={checking}
+          title="只看每台标配，包含跟随件、工艺和柜体板件" onClick={()=>{
+            filter(scope==="base"?"all":"base");find("");collapse(new Set());
+          }}>标配 <strong key={base.length} aria-live="polite">{base.length} 项</strong></button>
         {picks.length>0&&<button onClick={()=>change()} className="ab-action"><RotateCcw/>清除试装 {picks.length}</button>}
         {!checking&&tabs.map(([k,name,count])=><button key={k} aria-pressed={scope===k} onClick={()=>{
           filter(scope===k?"all":k as Role|"all");find("");collapse(new Set());if(k==="optional")expand(true);
         }}>{name}<b>{count}</b></button>)}
-        {!checking&&<label className="ab-search"><Search/><input placeholder="物料、图号" aria-label="查找装配项" value={search} onChange={e=>find(e.target.value)}/>
+        {!checking&&<label className="ab-search"><Search/><input placeholder="物料、图号、成本归属" aria-label="查找装配项" value={search} onChange={e=>find(e.target.value)}/>
           {search&&<button aria-label="清除查找" onClick={()=>find("")}><X/></button>}</label>}
       </div>}
       {!isMatrix&&!checking&&!!picks.length&&<div className="ab-chips" aria-label="已试装">
@@ -254,7 +256,7 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
         {view==="stage"&&<AssemblyStage input={stageInput} highlight={selected?.modelKeys??blank} pick={pick}/>}
         <div className="ab-scroll ab-list">
           <div className="ab-grid ab-heading"><span>物料 / 套件</span><span>每台用量</span><span>配置方式</span>
-            <span>销售选型</span><span>三维装配</span><span>技术出图</span><span/></div>
+            <span>销售选型</span><span>三维装配</span><span>技术出图</span><span>成本归属</span><span/></div>
           {groups.map(section=>{
             const option=section==="可选附件",items=grouped.get(section)!;
             const closed=!search&&(option?!open:fold.has(section));
@@ -266,9 +268,10 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
               {!closed&&items.map(row=><div key={row.id} className="ab-line"
                 ref={el=>{if(el)refs.current.set(row.id,el);else refs.current.delete(row.id);}}
                 data-active={active===row.id} data-role={row.role} data-warn={!!row.errors.length}>
-                <button className="ab-grid" aria-label={row.name+" "+row.qty+" "+row.mount} onClick={()=>selectRow(row,false)}>
+                <button className="ab-grid" aria-label={row.name+" "+row.qty+" "+row.mount+" · 成本归属 "+row.cost} onClick={()=>selectRow(row,false)}>
                   <strong>{row.name}</strong><b>{row.qty}</b><span className="ab-role">{modes[row.role]}</span>
                   <span>{row.sales}</span><span className="ab-match"><i/>{row.mount}</span><span>{row.drawing}</span>
+                  <span className="ab-cost" data-cost={row.cost} title={costBasis(row)}>{row.cost}</span>
                   <span/>
                 </button>
                 <div className="ab-end">

@@ -274,6 +274,7 @@ export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
   conflicts?: string[];
 };
 export type AssemblyPreview = {
+  unitScope?: import("./ae-unit-list").UnitScope | null;
   ready: boolean;
   matchVersion?: string;
   message: string;

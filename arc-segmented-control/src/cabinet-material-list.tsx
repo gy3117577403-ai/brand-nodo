@@ -1,3 +1,4 @@
+import {UnitSummary} from "./ae-unit-summary";
 import type {ReactNode} from "react";
 import {groupStops,stopPosition,stayHead,type Comparison} from "./assembly-edit-model";
 import type {RowAction,RowFacts} from "./assembly-edit-tools";
@@ -41,13 +42,13 @@ export function CabinetMaterialList(p:Props){
     ];
     return {actions,info,change:changes.get(row.id),hover:id=>p.hover?.(id?row.entry?.id??row.meshId:undefined)};
   }
-  return <MaterialTreeView<MaterialLine> {...tree} rows={display} selection={p} facts={facts} compare={p.compare} bottom={p.bottom}/>;
+  return <MaterialTreeView<MaterialLine> {...tree} summary={<UnitSummary sheet={p.sheet}/>} rows={display} selection={p} facts={facts} compare={p.compare} bottom={p.bottom}/>;
 }
 
 export function CabinetMaterialSummary({message,selectedPart,onSelect,...snapshot}:MaterialSnapshot&{
   message?:ReactNode;selectedPart?:string|null;onSelect?:(id:string)=>void;
 }){
-  return <MaterialTreeView<MaterialLine> {...tree} rows={groupStops(summaryRows(snapshot),snapshot.sheet?.spec.model==="AE-202")} message={message}
+  return <MaterialTreeView<MaterialLine> {...tree} summary={<UnitSummary sheet={snapshot.sheet}/>} rows={groupStops(summaryRows(snapshot),snapshot.sheet?.spec.model==="AE-202")} message={message}
     facts={item=>({actions:[],info:[["型号",item.code||""],["规格",item.specification||""],["每台用量",item.qty],
       ["来源",item.standard?"标配":"选配"],["核对",item.risk||""]]})}
     selection={onSelect?{active:selectedPart??"",select:onSelect}:undefined}/>;

@@ -1,3 +1,4 @@
+import {UnitSummary} from "./ae-unit-summary";
 import { WorkbenchTable } from "./workbench-table";
 import { BomSnapshot } from "./bom-snapshot";
 import { ArrowUpRight, ChevronRight, CircleCheck, FileText } from "lucide-react";
@@ -142,6 +143,7 @@ export function EngineeringTaskDetail({
           {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
       </section>}
+      <UnitSummary sheet={task.materialBom}/>
       {task.materialBom&&<div className="bound-bom-summary"><BomSnapshot sheet={task.materialBom}/></div>}
       {hasMoreSpecs && <details className="eng-detail-section eng-review-disclosure">
         <summary><ChevronRight size={14} aria-hidden="true" />工艺与选配

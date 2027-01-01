@@ -1,3 +1,5 @@
+import "./ae-unit-summary.css";
+import {ChevronRight} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Box, Check, ClipboardCheck, FileText, GitPullRequest, MessageSquare, Scan, X } from "lucide-react";
 import { Button } from "./arc/button/button";
@@ -56,6 +58,13 @@ const partsLabel: Record<string,string> = {standard:"标配", optional:"选配",
 
 function OrderFacts({order}: {order: EngineeringOrder}) {
   const c = order.config;
+  const standards = order.parts?.filter(item=>item.included) ?? [];
+  const rest = order.parts?.filter(item=>!item.included) ?? [];
+  const renderPart = (item:EngineeringOrder["parts"][number],i:number) => <div key={i}>
+    <small>{item.location || partsLabel[item.kind] || ""}</small>
+    <span>{item.name}{item.parent && <small> · {item.parent}</small>}</span>
+    <span>{item.quantity} {item.unit}</span>
+  </div>;
   const facts: Array<[string, string | number | undefined]> = [
     ["客户",order.customer], ["销售",order.salesperson], ["型号",c.model || c.series], ["数量",order.quantity],
     ["宽 × 高 × 深",c.width && c.height && c.depth ? [c.width,c.height,c.depth].join(" × ")+" mm" : ""],
@@ -70,13 +79,13 @@ function OrderFacts({order}: {order: EngineeringOrder}) {
       {facts.map(([key,value]) => value != null && value !== "" && <div key={key}><dt>{key}</dt><dd>{describe(value)}</dd></div>)}
     </dl>
     {c.requirements && <p className="eng-order-notes">{c.requirements}</p>}
-    {!!order.parts?.length && <section className="eng-order-parts" aria-label="销售确认附件">
-      <h4>销售确认附件<span>每台</span></h4>
-      {order.parts.map((item,i) => <div key={i}>
-        <small>{item.location || partsLabel[item.kind] || ""}</small>
-        <span>{item.name}{item.parent && <small> · {item.parent}</small>}</span>
-        <span>{item.quantity} {item.unit}</span>
-      </div>)}
+    {!!standards.length && <details className="ae-unit-summary" key={order.projectId}>
+      <summary><ChevronRight size={14} aria-hidden/>标配 <b>{standards.length} 项</b><span>每台</span></summary>
+      <div className="ae-unit-body"><div className="eng-order-parts">{standards.map(renderPart)}</div></div>
+    </details>}
+    {!!rest.length && <section className="eng-order-parts" aria-label="销售确认附件">
+      <h4>{standards.length ? "选配及随件" : "销售确认附件"}<span>每台</span></h4>
+      {rest.map(renderPart)}
     </section>}
   </>;
 }

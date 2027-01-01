@@ -295,7 +295,7 @@ export interface EngineeringOrder {
   drawingVersion?: string;
   quantity?: string | number;
   config: Record<string, string | number>;
-  parts: Array<{name:string; kind:string; quantity?:string | number | null; unit?:string; location?:string; parent?:string}>;
+  parts: Array<{name:string; kind:string; included?:boolean; quantity?:string | number | null; unit?:string; location?:string; parent?:string}>;
   products: OrderModelProduct[];
   editable: boolean;
   canEdit: boolean;

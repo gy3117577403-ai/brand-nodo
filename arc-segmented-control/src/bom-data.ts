@@ -48,7 +48,7 @@ export type Sheet = Omit<Draft, "steps"> & {
   configuration?:{
     target:string;revision:number;replaceable:boolean;
     options:Record<string,number>;optionIds:string[];parentItemIds:Record<string,string>;
-    processes:{id:string;inner:boolean;perUnit:number|null;quantity:number|null;unit:string;name:string}[];
+    processes:{id:string;code?:string;parentItemId?:string;inner:boolean;perUnit:number|null;quantity:number|null;unit:string;name:string}[];
   };
   trialIssues?:string[];
   mountPolicy?:Record<string,number>;

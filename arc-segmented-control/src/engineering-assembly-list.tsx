@@ -1,3 +1,4 @@
+import {UnitSummary} from "./ae-unit-summary";
 import {createPortal} from "react-dom";
 import {CabinetMaterialList} from "./cabinet-material-list";
 import {materialRows,type MaterialLine} from "./cabinet-materials";
@@ -500,6 +501,7 @@ export function AssemblyList(p:Props){
     {fit.top}
     {!p.detailsOnly&&<div className="asm-columns" onClick={()=>select("")}><span>名称</span><span>来源</span><span>数量</span><span>操作</span></div>}
     <div className="asm-scroll" ref={table} inert={disabled} onClick={e=>{if(e.target===e.currentTarget)select("");}}>
+      {!p.detailsOnly&&!query&&<UnitSummary sheet={sheet}/>}
       <MountUpdates sheet={sheet} editor={editor} records={records}/>
       {summary&&<div className="asm-summary" role="status">
         <div><b>规格已更新</b>{editor.undo&&<button type="button" onClick={editor.undo}>撤销</button>}

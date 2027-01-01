@@ -1494,6 +1494,7 @@ HANDOFF_FIELDS = ("series", "model", "width", "height", "depth", "material", "ca
 def handoff_parts(fields):
     """Use only the approved per-unit installation. Never query today's assortment or return pricing."""
     from ae_kits import KITS, POSTS, RODS, part_name
+    from ae_linkage import PROFILE
     from ae_inner_door import CODES as INNER
     from material_standards import AE_LARGE_LOCK, GROUPS
     from decimal import InvalidOperation
@@ -1503,6 +1504,21 @@ def handoff_parts(fields):
     inner = assembly.get("innerEquipment") or {}
     standard = assembly.get("standard", [])
     selected = [p for group in (fields.get("catalogParts") or {}).values() for p in group]
+    # The order inspector sees the signed selection. Do not resolve a historical
+    # order against current stock or change its quantities in storage.
+    scope = (assembly.get("scope") or "").partition(":")[0]
+    ae = scope in ("AE-101", "AE-202")
+    picked = {p["id"] for p in selected if p.get("id")}
+    owners = {p["id"]: p.get("parentItemId") for p in standard if p.get("id")}
+    def follows_selection(key):
+        seen = set()
+        while key and key not in seen:
+            if key in picked:
+                return True
+            seen.add(key)
+            key = owners.get(key) or parents.get(key)
+        return False
+
     rows = [(p, "linked" if p.get("linked") else "standard") for p in standard]
     rows += [(p, "optional") for p in selected]
     if not rows:
@@ -1544,6 +1560,9 @@ def handoff_parts(fields):
                 parent = by_code.get(AE_LARGE_LOCK, "")
         record = dict(name=name, kind=kind, unit=unit if isinstance(unit, str) else "",
                       quantity=count if type(count) in (int, float, str) else None)
+        if ae:
+            record["included"] = not (inside or kind == "optional" or follows_selection(parent_id)
+                                      or kit == POSTS or p.get("inner") or p.get("depth"))
         for key, value in (("parent", parent), ("location", location)):
             if value and isinstance(value, str):
                 record[key] = value
@@ -1564,8 +1583,14 @@ def handoff_parts(fields):
     for part, kind in rows:
         append(part, kind)
     for part in assembly.get("processes", ()):
-        append(dict(part, location="内门" if part.get("inner") else "外门"),
-               "linked" if part.get("inner") else "standard")
+        entry = dict(part, location="内门" if part.get("inner") else "外门")
+        if ae and part.get("code") == PROFILE["foamRule"]["code"] and part.get("perUnit") is not None:
+            entry.update(unit="圈", perUnit=2 if scope == "AE-202" and not part.get("inner") else 1)
+        append(entry, "linked" if part.get("inner") else "standard")
+    mount = PROFILE["mountPlateRule"]
+    if (ae and (fields.get("mountMaterial") or (fields.get("sheetStock") or {}).get("mount"))
+            and not {mount["code"], PROFILE["structure"]["studRule"]["host"]}.intersection(by_code)):
+        result.append(dict(name=mount["name"], kind="standard", unit="块", quantity=1, location="柜体", included=True))
     # New snapshots carry presentation rows. The legacy hardware array mirrors the same leaf.
     for part in inner.get("rows", assembly.get("innerHardware", [])):
         append(part, "linked", inside=True)

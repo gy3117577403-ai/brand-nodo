@@ -191,7 +191,7 @@ export function CabinetParts({ structure,lifter, stay, joint, foam, brace, strip
       </section>;
     })}
     {!!standard.length && <details className="eng-assembly-standard">
-      <summary>{standardLabel} <span>{standard.length} 项</span></summary>
+      <summary>{isAE(model)?"原始分件":standardLabel} <span>{standard.length} {isAE(model)?"行":"项"}</span></summary>
       <ul className="eng-config-rows">{standard.map((item, index) =>
         <li key={(item.code || item.name) + index}>{row(item, { standard: item })}</li>)}</ul>
     </details>}

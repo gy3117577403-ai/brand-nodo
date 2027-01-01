@@ -121,6 +121,25 @@ def _current_groups(db, company, raw, saved):
     return result
 
 
+def unit_scope(sheet):
+    """Read-only display evidence. Never persist it in a sale or add to a BOM."""
+    spec = sheet.get("spec") or {}
+    if spec.get("model") not in ("AE-101", "AE-202"):
+        return None
+    core = sheet.get("structurePlan") or {}
+    plate = bool(core.get("width") and core.get("height") and core.get("studs") and
+                 (core.get("mountPlateRule") or core.get("studRule")))
+    parents = (sheet.get("configuration") or {}).get("parentItemIds") or {}
+    roots = {}
+    for row in sheet["rows"]:
+        if row["depth"]:
+            continue
+        parent = parents.get(row["id"])
+        owners = ([parent] if parent else []) + [p["id"] for p in row.get("companions") or ()]
+        roots[row["id"]] = dict(standard=bool(row["standard"]), parents=list(dict.fromkeys(owners)))
+    return dict(plate=plate, doors=2 if spec["model"] == "AE-202" else 1, roots=roots)
+
+
 def rows_for_display(sheet, selected):
     result = []
     parents = sheet.get("configuration", {}).get("parentItemIds", {})
@@ -976,4 +995,5 @@ def preview(db, company, fields, raw, prior, *, independent=(), option_cache=Non
               previous.get("configuration") == snapshot.get("configuration") else {})
     return dict(ready=True, message="" if options else "当前配置暂无已适配的选配件",
                 doorLock=assembly.lock_preview(sheet, valid, frozen, options=matched["locks"]), **snapshot,
+                unitScope=unit_scope(sheet),
                 standard=rows_for_display(sheet, {p["id"] for p in valid}), options=options, invalid=invalid)

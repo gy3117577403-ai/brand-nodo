@@ -1,3 +1,4 @@
+import {sheetUnits} from "./ae-unit-list";
 import { useEffect, useState } from "react";
 import { ArrowRight, FileCheck2, Settings2 } from "lucide-react";
 import Button from "./arc/button/button";
@@ -71,6 +72,7 @@ export function QuoteBom({quote,line,fields:f,edit,disabled,locked,unsaved,confi
     finally{setPending(false);}
   }
   const roots=sheet?.rows.filter(r=>!r.depth)??[];
+  const standards=sheet&&sheetUnits(sheet);
   const optional=roots.filter(r=>!r.standard).map(r=>({id:r.id,code:r.code,version:r.modelVersion??null,name:r.name,perUnit:r.perUnit}));
   const adjusted=Object.keys(sheet?.edits??{}).length;
   const review=line.engineering;
@@ -90,11 +92,11 @@ export function QuoteBom({quote,line,fields:f,edit,disabled,locked,unsaved,confi
   return <section className="bound-bom-card" aria-label="物料 BOM">
     <div className="bound-bom-line">
       <strong>物料 BOM{version}</strong>
-      {sheet&&<span>{roots.length} 项 · {sheet.units} 台</span>}
+      {sheet&&<span>{sheet.units} 台</span>}
     </div>
     {sheet&&<div className="bound-bom-pills">
-      <span>标配 {roots.filter(r=>r.standard).length}</span>
-      <span>选配 {roots.filter(r=>!r.standard).length}</span>
+      <span>标配 {standards?.count??roots.filter(r=>r.standard).length} 项</span>
+      <span>选配 {optional.length} 项</span>
       {adjusted>0&&<span>调整 {adjusted}</span>}
     </div>}
     {!active&&<small>沿用原选型。可带入原有选配，核对后切换。</small>}

@@ -1,0 +1,28 @@
+.ae-unit-summary {
+  min-width:0; flex:none; margin:6px 8px;
+  background:linear-gradient(112deg,rgba(241,249,250,.96),rgba(255,255,255,.86));
+  border:1px solid #d8e9ee; border-radius:9px; box-shadow:inset 0 1px 0 #fff;
+  color:#163e4b; font:500 13px/1.55 "Noto Serif SC","Noto Serif CJK SC",SimSun,serif;
+}
+.ae-unit-summary > summary {
+  display:flex; align-items:center; gap:6px; cursor:pointer; list-style:none;
+  padding:6px 10px; color:#0b616a; border-radius:inherit; font-weight:650;
+}
+.ae-unit-summary > summary::-webkit-details-marker {display:none}
+.ae-unit-summary > summary:hover {background:#dceff2a1}
+.ae-unit-summary > summary:focus-visible {outline:2px solid #117683;outline-offset:1px}
+.ae-unit-summary > summary > span {margin-left:auto;color:#4c6875;font-size:12px;font-weight:450}
+.ae-unit-summary b {font:600 12px/1.55 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ae-unit-summary > summary b {background:#d9edef;padding:0 6px;border-radius:6px}
+.ae-unit-summary[open] > summary svg {transform:rotate(90deg)}
+.ae-unit-body {padding:0 10px 6px;max-height:min(36dvh,340px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.ae-unit-group > div {display:flex;gap:8px;align-items:baseline;justify-content:space-between;padding:5px 3px;overflow-wrap:anywhere}
+.ae-unit-group > div:first-child {font-size:12px;color:#476676;border-top:1px solid #e1eef3}
+.ae-unit-group > div[data-follow] {padding-left:18px;position:relative;color:#476675}
+.ae-unit-group > div[data-follow]::before {content:"";position:absolute;left:6px;top:4px;width:7px;height:10px;border:solid #96bac4;border-width:0 0 1px 1px;border-radius:0 0 0 3px}
+@media (prefers-reduced-motion:no-preference){
+  .ae-unit-summary > summary {transition:background-color .14s}
+  .ae-unit-summary > summary svg {transition:transform .17s ease-out}
+  .ae-unit-summary[open] > .ae-unit-body {animation:ae-unit-appear .16s ease-out}
+  @keyframes ae-unit-appear {from {opacity:.5;transform:translateY(-2px)}}
+}

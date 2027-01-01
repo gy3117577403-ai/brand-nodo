@@ -20,9 +20,9 @@ type Line={
 // The standalone viewer and the archived order use different mesh indexes.
 // Only the caller can resolve a scene hit back to the corresponding physical item.
 export function MaterialTreeView<MaterialLine extends Line>({
-  rows,selection,message,groupedMaterials,matchesMaterial,selectedMaterial,facts,compare,bottom,
+  rows,selection,message,groupedMaterials,matchesMaterial,selectedMaterial,facts,compare,bottom,summary,
 }:{
-  rows:MaterialLine[];selection?:Selection;message?:ReactNode;facts?:(item:MaterialLine)=>RowFacts;compare?:Comparison;bottom?:ReactNode;
+  rows:MaterialLine[];selection?:Selection;message?:ReactNode;facts?:(item:MaterialLine)=>RowFacts;compare?:Comparison;bottom?:ReactNode;summary?:ReactNode;
   groupedMaterials:(rows:MaterialLine[])=>Group<MaterialLine>[];
   matchesMaterial:(row:MaterialLine,query:string)=>boolean;
   selectedMaterial:(rows:MaterialLine[],active?:string,preferred?:string)=>MaterialLine|undefined;
@@ -145,6 +145,7 @@ export function MaterialTreeView<MaterialLine extends Line>({
     </header>
     {compare&&<CompareAssembly compare={compare}/>}
     <div className="cabinet-material-scroll" ref={scroll}>
+      {!query&&!message&&summary}
       {message&&<p role="status">{message}</p>}
       {sections.map(node=>render(node))}
       {bottom}

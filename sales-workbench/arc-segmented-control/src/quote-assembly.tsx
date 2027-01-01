@@ -16,6 +16,7 @@ import { explain, previewQuoteAssembly, type AssemblyItem, type AssemblyProcess,
 import { useAssembly, useAssemblyDirectory, type PartDirectory } from "./quote-assembly-cache";
 import linkage from "./ae-linkage.json" with { type: "json" };
 import { aeKitPartName, kitEntries, kitFor } from "./quote-kits";
+import { unitList, type UnitLine, type UnitScope } from "./ae-unit-list";
 import { QuoteDoorLock } from "./quote-door-lock";
 import { AccessoryOption, AccessoryPreview, type ModelPreview } from "./quote-accessory-preview";
 import { confirmedLocks } from "./door-lock-policy";
@@ -63,7 +64,7 @@ function Amounts({ part, total }: { part: Pick<AssemblyProcess, "perUnit" | "uni
   </span>;
 }
 
-// Counts belong to the sales view only. Keep the process length and original
+// For manual and legacy rows keep the process length and original
 // identifiers intact for adjustments, technical handoff and saved snapshots.
 function selectionAmount(node: AssemblyNode, fields: Specs) {
   if (node.id.startsWith("process:") && node.code === linkage.foamRule.code && node.unit === "米") {
@@ -486,8 +487,21 @@ export function QuoteAssembly(props: Props) {
   const inner = snapshot?.innerEquipment ?? data?.innerEquipment;
   const configuration = snapshot?.configuration ?? data?.configuration;
   const origin = configuration && `装配库 · ${configuration.target} · ${configuration.revision ? "V" + configuration.revision : "默认"}`;
+  const processes = snapshot?.processes ?? data?.processes ?? [];
   const { standards, optional, lockRow, index, canonical } = assemblyList(installed, selected, invalid,
-    snapshot?.processes ?? data?.processes ?? [], Boolean(configuration), snapshot?.optionParents ?? data?.optionParents, inner);
+    processes, Boolean(configuration), snapshot?.optionParents ?? data?.optionParents, inner);
+  // Never supplement an archived line from the live catalogue. Old snapshots
+  // may only have a mounting board record and an installation scope.
+  const frozen = snapshot && /^AE-(101|202)(:|$)/.test(snapshot.scope);
+  const scope: UnitScope | undefined = snapshot ? frozen ? {
+    plate: Boolean(fields.sheetStock?.mount || fields.mountMaterial),
+    doors: snapshot.scope.startsWith("AE-202") ? 2 : 1,
+    roots: Object.fromEntries(installed.map(row => [row.id, {
+      standard: true, parents: row.parentItemId ? [row.parentItemId] : [],
+    }])),
+  } : undefined : data?.ready ? data.unitScope ?? undefined : undefined;
+  const view = scope && unitList(installed, processes, scope, selected.filter(p => !invalid.has(p.id)).map(p => p.id));
+  const count = view?.count ?? standards.length;
   const showTotals = multipleUnits(fields.quantity);
   const amountLabels = showTotals && <div className="assembly-row-labels">每台 / 整单</div>;
   const lockTrigger = useRef<HTMLButtonElement>(null);
@@ -656,18 +670,35 @@ export function QuoteAssembly(props: Props) {
     : snapshot?.doorLock && !standards.length && <small>门锁 · {snapshot.doorLock.current}</small>);
 
   function renderNode(node: AssemblyNode): ReactNode {
+    return renderLine(node, node.children.map(renderNode));
+  }
+
+  function renderStandard(line: UnitLine): ReactNode {
+    const original = index.get(canonical(line.id));
+    // The board is structural. No picker, amount editor or order item exists for it.
+    const node: AssemblyNode = original ?? { ...line, code: "", total: null, title: "", children: [] };
+    const links = view?.children.get(line.id) ?? [];
+    const children = [
+      ...links.map(child => renderStandard(child)),
+      ...node.children.filter(child => child.selected).map(renderNode),
+    ];
+    return renderLine(node, children, line);
+  }
+
+  function renderLine(node: AssemblyNode, children: ReactNode[], line?: UnitLine): ReactNode {
     const part = node.selected;
     const live = part && onChange && data?.ready ? data.options.find(item => item.id === part.id) : undefined;
     const reason = part && (invalid.get(part.id) || (included.has(part.id) ? "当前柜体已含此标配，请核对并移除。" : ""));
     const parent = node.parentItemId && index.get(canonical(node.parentItemId));
     const panel = inner?.parentItemId === node.id && inner.options.length ? inner : undefined;
-    const canAdd = onChange && !reason && (Boolean(panel) || options.some(item => childOf(item, node.id) &&
+    const canAdd = line?.kind !== "plate" && onChange && !reason && (Boolean(panel) || options.some(item => childOf(item, node.id) &&
       !selected.some(chosen => chosen.id === item.id)));
-    const amount = selectionAmount(node, fields);
+    const amount = line ? { unit: line.unit, perUnit: line.perUnit,
+      total: line.perUnit == null ? null : usage(line.perUnit, fields.quantity) } : selectionAmount(node, fields);
     const quantities = <Amounts part={amount} total={showTotals ? amount.total : undefined} />;
-    const label = (node === lockRow && inner ? "外门 · " : "") + node.name;
+    const label = (node === lockRow && inner && !line ? "外门 · " : "") + (line?.name ?? node.name);
     const name = <span className="assembly-name" title={[label, node.title].filter(Boolean).join(" · ")}>{label}</span>;
-    return <AssemblyLine key={node === lockRow ? "door-lock" : node.id}
+    return <AssemblyLine key={node === lockRow ? "door-lock" : line?.id ?? node.id}
       invalid={Boolean(reason)} actions={Boolean(canAdd || (part && onChange))}>
       {node === lockRow && lockControl ? <span className="assembly-door-lock">{name}{lockControl}</span> : name}
       {part && canPick && !reason && live ? <button className="assembly-adjust" type="button" title="调整附件或数量" aria-label={"调整" + part.name}
@@ -685,13 +716,13 @@ export function QuoteAssembly(props: Props) {
           aria-label={"移除" + part.name} onClick={() => change(part)}><Trash2 size={14} aria-hidden /></button>}
       </span>}
       {reason && <small role="alert">待处理 · {reason}</small>}
-      {node.children.length > 0 && <ul className="assembly-children" aria-label={node.name + "配件"}>
-        <AnimatePresence initial={false}>{node.children.map(renderNode)}</AnimatePresence>
+      {children.length > 0 && <ul className="assembly-children" aria-label={node.name + "配件"}>
+        <AnimatePresence initial={false}>{children}</AnimatePresence>
       </ul>}
     </AssemblyLine>;
   }
 
-  if (!onChange && snapshot && !standards.length && !selected.length && !lockStatus) return null;
+  if (!onChange && snapshot && !count && !selected.length && !lockStatus) return null;
   return <section aria-label="附件" className="quote-assembly" aria-busy={loading || undefined}>
     <div className="price-material-heading">
       <h3 title={origin}>附件</h3>
@@ -707,14 +738,19 @@ export function QuoteAssembly(props: Props) {
       <p role="alert">{error}</p><Button type="button" size="sm" variant="ghost" onClick={retry}>重试匹配</Button>
     </div>}
     {lockStatus}
-    {standards.length > 0 && <div className="assembly-standard"><Accordion defaultOpen={-1} items={[{
+    {count > 0 && <div className="assembly-standard"><Accordion key={props.context.line} defaultOpen={-1} items={[{
       title: <span className="assembly-summary" title={origin}>标配
-        <span key={standards.length} aria-live="polite">{standards.length} 项</span>
+        <span key={count} aria-live="polite">{count} 项</span>
         {snapshot && <small>确认时的标配</small>}
       </span>,
       content: <>
         {amountLabels}
-        <ul aria-label="标配清单"><AnimatePresence initial={false}>{standards.map(renderNode)}</AnimatePresence></ul>
+        {view ? view.groups.map(group => <div className="assembly-unit-group" key={group.name}>
+          <div>{group.name}<span>{group.items.length} 项</span></div>
+          <ul aria-label={group.name + "标配"}><AnimatePresence initial={false}>
+            {group.items.filter(line => !line.parent).map(renderStandard)}
+          </AnimatePresence></ul>
+        </div>) : <ul aria-label="标配清单"><AnimatePresence initial={false}>{standards.map(renderNode)}</AnimatePresence></ul>}
       </>,
     }]} /></div>}
     <div className="assembly-selected">

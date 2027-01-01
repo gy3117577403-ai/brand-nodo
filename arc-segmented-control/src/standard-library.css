@@ -125,8 +125,10 @@
 .ab-head .ab-spec{color:var(--ab-ink);font:500 13px/1.45 var(--ab-num);padding:6px 9px;white-space:normal;border:1px solid var(--ab-line);text-align:start}
 .ab-spec svg{color:var(--ab-accent)}
 .ab-metrics{padding-block:9px;gap:4px}
-.ab-metrics>strong{display:flex;align-items:baseline;gap:5px;padding-inline:3px 14px;margin-right:6px;border-right:1px solid var(--ab-line);font:650 21px/1.25 var(--ab-num);color:#075e64}
-.ab-metrics>strong span{font:650 14px var(--ab-type)}
+.ab-metrics button.ab-standard-count{gap:7px;min-height:32px;color:#075e64;background:linear-gradient(110deg,#e2f3f5c9,#f5fafbe8);border:1px solid #cfe6e9;font:650 14px var(--ab-type)}
+.ab-metrics button.ab-standard-count[aria-pressed=true]{color:white;background:#086975;border-color:#086975}
+.ab-standard-count strong{font:650 14px/1.3 var(--ab-num);font-variant-numeric:tabular-nums}
+.ab-metrics .ab-standard-count:disabled{opacity:1;cursor:default}
 .ab-metrics button{padding-inline:9px}
 .ab-metrics b,.ab-group-name small{font:600 12px var(--ab-num);color:inherit}
 .ab-metrics .ab-action{color:var(--ab-accent)}
@@ -144,7 +146,7 @@
 .ab-scroll,.ab-edit-body>*{overflow:auto;min-height:0;min-width:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#bdcfd6 transparent}
 .ab-scroll{flex:1}
 .ab-loading{margin:auto;color:var(--ab-dim);display:grid;place-items:center;gap:12px;padding:16px;text-align:center}
-.ab-grid{display:grid;align-items:center;grid-template-columns:minmax(170px,1.6fr) minmax(74px,.62fr) minmax(87px,.8fr) minmax(85px,1fr) minmax(95px,1fr) minmax(105px,1.1fr) 90px;gap:6px}
+.ab-grid{display:grid;align-items:center;grid-template-columns:minmax(170px,1.6fr) minmax(74px,.62fr) minmax(87px,.8fr) minmax(85px,1fr) minmax(95px,1fr) minmax(105px,1.1fr) minmax(96px,1fr) 90px;gap:6px}
 .ab-main .ab-heading,.ab-main .ab-line>.ab-grid{padding:7px 12px 7px 24px;width:100%;text-align:left;box-sizing:border-box}
 .ab-heading{position:sticky;top:0;z-index:2;background:#ecf5f7;min-height:37px;color:#486371;font-size:12px;border-bottom:1px solid var(--ab-line)}
 .ab-group{min-width:785px}
@@ -161,6 +163,11 @@
 .ab-line strong{font-weight:620;font-size:14px;overflow-wrap:anywhere}
 .ab-line b{font:550 13px var(--ab-num)}
 .ab-line span{font-size:12px;color:#425f6c}
+.ab-line .ab-cost{font-weight:580;line-height:1.45;color:#2b5969;text-wrap:balance}
+.ab-line .ab-cost[data-cost="材料成本"]{color:#315f90}
+.ab-line .ab-cost[data-cost="辅材成本"]{color:#11645f}
+.ab-line .ab-cost[data-cost="待核对"]{color:#905110}
+.ab-info .ab-cost-note{padding:10px 12px;border-radius:9px;background:linear-gradient(106deg,#e5f3f5bd,#f8fbfda8);border:1px solid #dcebef}
 .ab-line .ab-role,.ab-line .ab-match{color:var(--state)}
 .ab-line .ab-match i{width:6px;height:6px;display:inline-block;background:currentColor;border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 10%,transparent)}
 .ab-line[data-role=linked] .ab-match i{border-radius:1px;transform:rotate(45deg)}
@@ -212,7 +219,7 @@
 .ab-boundary select{background:white;color:var(--ab-ink);padding:6px;border:1px solid var(--ab-line);border-radius:6px;font:inherit;max-width:100%}
 
 .ab-list{container:ab-list/inline-size}
-@container ab-list (max-width:810px){
+@container ab-list (max-width:940px){
   .ab-list .ab-heading,.ab-group{min-width:0}
   .ab-list .ab-heading{grid-template-columns:1fr;display:none}
   .ab-line button.ab-grid{grid-template-columns:minmax(100px,1.45fr) minmax(78px,1fr) minmax(80px,1fr);row-gap:4px;padding:9px 93px 9px 16px}
@@ -220,6 +227,8 @@
   .ab-line .ab-grid>span:nth-child(4)::before{content:"销售 · "}
   .ab-line .ab-grid>span:nth-child(6)::before{content:"图 · "}
   .ab-line .ab-grid>span:nth-child(6){overflow-wrap:anywhere}
+  .ab-line .ab-cost{grid-column:1/-1;justify-self:start}
+  .ab-line .ab-cost::before{content:"成本归属 · ";font-weight:400;color:var(--ab-dim)}
 }
 @container ab-list (max-width:424px){
   .ab-line button.ab-grid{grid-template-columns:minmax(100px,1fr) minmax(78px,1fr);padding-right:67px}
@@ -249,6 +258,8 @@
   .std-manage{flex-wrap:wrap}
 }
 @media(prefers-reduced-motion:no-preference){
+  .ab-standard-count strong{animation:ab-count-in .16s ease-out}
+  @keyframes ab-count-in{from{opacity:.5;transform:translateY(2px)}}
   .std-node,.std-targets button,.ab-line,.ab-tabs button,.ab-switch button,.ab-metrics button,.ab-end button{
     transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
   .ab-group-name svg{transition:transform .16s ease}

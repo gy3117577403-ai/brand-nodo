@@ -52,6 +52,15 @@
   font: 500 12px/19px var(--selection-numbers); font-variant-numeric: tabular-nums;
   background: #edf4f6; color: #465f6a;
 }
+.assembly-unit-group { padding:3px 0 5px; }
+.assembly-unit-group > div {
+  display:flex; align-items:center; justify-content:space-between; padding:5px 8px;
+  color:#165661; background:linear-gradient(105deg,#e4f3f5c9,#f4f9fb9e);
+  box-shadow:inset 0 1px 0 #ffffffb0; border-radius:7px;
+  font:600 12px/1.5 var(--selection-face);
+}
+.assembly-unit-group > div span {color:#476472;font:500 12px/1.5 var(--selection-numbers);}
+.assembly-unit-group > ul {padding-inline:5px;}
 .assembly-selected .assembly-summary > span {background:#e2f2f3;color:#06636c;}
 @media (prefers-reduced-motion:no-preference) {
   .assembly-summary > span {animation: selection-count .2s cubic-bezier(.2,.8,.3,1);}
