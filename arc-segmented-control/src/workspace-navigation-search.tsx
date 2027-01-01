@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { CornerDownLeft, Search, X } from "lucide-react";
+import { CornerDownLeft, Pin, Search, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export interface NavigationSearchResult {
@@ -26,11 +26,12 @@ function normalize(text: string) {
   return text.normalize("NFKC").toLocaleLowerCase();
 }
 
-export function WorkspaceNavigationSearch({ id, entries, recent, pinned, onClose, onNavigate }: {
+export function WorkspaceNavigationSearch({ id, entries, recent, pinned, onPin, onClose, onNavigate }: {
   id: string;
   entries: NavigationSearchResult[];
   recent: string[];
   pinned: string[];
+  onPin: (key: string) => void;
   onClose: () => void;
   onNavigate: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
@@ -57,7 +58,10 @@ export function WorkspaceNavigationSearch({ id, entries, recent, pinned, onClose
     if (event.nativeEvent.isComposing || matches.length === 0) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      results.current?.querySelectorAll("a")[activeIndex]?.click();
+      const current = matches[activeIndex];
+      if (event.ctrlKey || event.metaKey) {
+        if (!current.action) onPin(current.key);
+      } else results.current?.querySelectorAll("a")[activeIndex]?.click();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -94,10 +98,11 @@ export function WorkspaceNavigationSearch({ id, entries, recent, pinned, onClose
       </div>
       {matches.length === 0 && <p role="status" className="workspace-nav-search-empty">没有找到匹配的功能</p>}
       <ul id={listId} ref={results} role="listbox" aria-label="导航搜索结果" className="workspace-nav-search-results">
-        {matches.map(({ key, href, label, group, icon: Icon }, resultIndex) => (
+        {matches.map(({ key, href, label, group, action, icon: Icon }, resultIndex) => (
           <li key={key} role="presentation">
             {(!resultIndex || heading(matches[resultIndex-1].key) !== heading(key)) &&
               <div className="workspace-rail-caption" aria-hidden="true">{heading(key)}</div>}
+            <div className="workspace-search-row">
             <a
               id={listId + "-" + resultIndex}
               href={href}
@@ -114,10 +119,15 @@ export function WorkspaceNavigationSearch({ id, entries, recent, pinned, onClose
               <span className="workspace-nav-search-group">{group}</span>
               <CornerDownLeft size={13} strokeWidth={1.75} aria-hidden="true" className="workspace-nav-search-enter" />
             </a>
+            {!action && <button type="button" className="workspace-search-pin" aria-pressed={pinned.includes(key)}
+              title={pinned.includes(key) ? "从常用移除" : "固定到常用"}
+              aria-label={(pinned.includes(key) ? "从常用移除" : "固定到常用") + label}
+              onClick={() => onPin(key)}><Pin size={14} aria-hidden/></button>}
+            </div>
           </li>
         ))}
       </ul>
-      <div className="workspace-search-keys" aria-hidden="true"><span>↑ ↓ 选择</span><span>Enter 进入</span><span>Esc 关闭</span></div>
+      <div className="workspace-search-keys" aria-hidden="true"><span>↑ ↓ 选择</span><span>Enter 进入</span><span>Ctrl Enter 固定 / 移除</span><span>Esc 关闭</span></div>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ApprovalNotice } from "./approval-notice";
 import { MessageCenter } from "./message-center";
 import { FlowTrial, trialHome, useTrialNavigation } from "./flow-trial";
-import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound, FlaskConical, LogOut, Pin } from "lucide-react";
+import { Bell, MessagesSquare, CalendarDays, Repeat2, UserRound, KeyRound, FlaskConical, LogOut, Pin, Settings2 } from "lucide-react";
 import { FloatingButtonGroup } from "./arc/floating-button-group/floating-button-group";
 import { NotificationCenter, type NotificationItem } from "./arc/notification-center/notification-center";
 import { UserMenu, type ThemePreference } from "./arc/user-menu/user-menu";
@@ -29,7 +29,7 @@ export interface WorkspaceToolsOptions {
 type ToolSurface = "messages" | "account" | "account-switch" | "profile" | "security" | "notifications" | "meetings";
 
 export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeople = [name], notifications, directNotifications, appearance,
-  onProfile, onNavigate, collapsed, compact, managePins }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean; managePins: () => void }) {
+  onProfile, onNavigate, collapsed, compact, managePins, openPrefs }: WorkspaceToolsOptions & { collapsed: boolean; compact: boolean; managePins: () => void; openPrefs: () => void }) {
   const [surface, setSurface] = useState<ToolSurface | null>(null);
   const account = workspaceLogin();
   const trialNav = useTrialNavigation();
@@ -147,10 +147,10 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
         variant="muted"
         size="sm"
         orientation={collapsed ? "vertical" : "horizontal"}
-        iconOnly={collapsed}
+        iconOnly
         items={[
           ...(account?.messages ? [{
-            id: "messages", label: "消息", pressed: surface === "messages",
+            id: "messages", label: messageCount ? "消息，" + messageCount + " 条未读" : "消息", pressed: surface === "messages",
             icon: <span className="workspace-rail-tool-icon" ref={attachMessage}>
               <MessagesSquare />
               {messageCount > 0 && <span className="workspace-rail-unread">{messageCount > 9 ? "9+" : messageCount}</span>}
@@ -163,7 +163,7 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
             onSelect: () => changeSurface("meetings", true),
           },
           {
-            id: "notifications", label: "通知", pressed: surface === "notifications",
+            id: "notifications", label: unreadCount ? "通知，" + unreadCount + " 条未读" : "通知", pressed: surface === "notifications",
             icon: <span className="workspace-rail-tool-icon" ref={attachNotification}>
               <Bell />
               {unreadCount > 0 && <span className="workspace-rail-unread">{unreadCount > 9 ? "9+" : unreadCount}</span>}
@@ -215,6 +215,8 @@ export function WorkspaceTools({ ownerId, name, previewRole = false, meetingPeop
               label: "全流程测试模式", icon: <FlaskConical size={16} strokeWidth={1.75}/>,
               onSelect: () => trialNav.navigate(trialHome("sales")),
             }] : []),
+            { label: "侧栏偏好", icon: <Settings2 size={16} strokeWidth={1.75} />,
+              onSelect: () => requestAnimationFrame(openPrefs) },
             { label: "管理常用入口", icon: <Pin size={16} strokeWidth={1.75} />,
               onSelect: () => requestAnimationFrame(managePins) },
             { label: "个人资料", icon: <UserRound size={16} strokeWidth={1.75} />,

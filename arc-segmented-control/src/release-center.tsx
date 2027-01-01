@@ -136,7 +136,7 @@ function Center({actor}:{actor:string}) {
   }}/>
   <Dialog open={open} onOpenChange={v=>{setOpen(v);if(v) void sync();}}>
     <DialogTrigger asChild>
-      <button className="rc-trigger" type="button" title="更新中心"
+      <button className="rc-trigger" type="button" title={count ? "更新中心，" + count + " 条未读" : "更新中心"}
         aria-label={count?"更新中心，"+count+" 条未读":"更新中心"}>
         <History size={16} strokeWidth={1.7}/><span>更新中心</span>
         {count>0&&<b>{count>99?"99+":count}</b>}

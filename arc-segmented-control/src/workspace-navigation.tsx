@@ -5,10 +5,10 @@ import * as Dialog from "@radix-ui/react-dialog";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import * as Popover from "@radix-ui/react-popover";
 import {
-  Boxes, ChevronRight, Pin, Settings2, SlidersHorizontal, BookOpen, BookUser, BriefcaseBusiness, ChartColumn, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
-  FilePlus2, FolderKanban, Headset, House, Hourglass, Inbox, Layers3, Package, PanelLeft, Plus, ReceiptText, Search, Truck, UserPlus, UserRound, Wrench
+  ArrowLeftRight, Boxes, ChevronRight, Pin, Settings2, SlidersHorizontal, BookOpen, BookUser, BriefcaseBusiness, ChartColumn, Check, ChevronDown, CircleAlert, CircleCheck, ClipboardList, DraftingCompass, FileText,
+  FilePlus2, FolderKanban, Headset, House, Hourglass, Inbox, Layers3, Package, PanelLeftClose, PanelLeftOpen, Plus, ReceiptText, Search, Truck, UserPlus, UserRound, Wrench
 } from "lucide-react";
-import { cabinetHint, locationKey, remember, savedList, station, stationHref, useRailSize } from "./workspace-rail-state";
+import { cabinetHint, locationKey, railBusy, recall, remember, savedList, station, stationHref, useRailSize } from "./workspace-rail-state";
 import { RailShortcuts, onMenuKeys, useShortcuts } from "./workspace-shortcuts";
 import { WorkspaceNavigationSearch, type NavigationSearchResult as Entry } from "./workspace-navigation-search";
 import { WorkspaceTools, type WorkspaceToolsOptions } from "./workspace-header";
@@ -128,6 +128,9 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const admin = account?.role === "admin";
   const side = station();
   const desk = workspaces.find(w => w.key === side)!;
+  const other = workspaces.find(w => w.key !== side)!;
+  const quickSwitch = admin && !account.flowTrial && !document.documentElement.dataset.preview;
+  const stationLink = useRef<HTMLAnchorElement>(null);
   const route = locationKey();
   const cabinet = useSyncExternalStore(observeCabinet, cabinetHint);
   const entries = railEntries(items, views, account?.role || "", cabinet);
@@ -135,18 +138,24 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const here = currentKey(entries, current, explicitChild, route);
   const create = entries.filter(item => item.action);
   const shortcuts = useShortcuts(entries, here);
-  const {compact, collapsed, floating, hover, changeHover, resize, dismiss} = useRailSize(host,
-    ["knowledge","prices","models"].includes(current) || !!document.querySelector("#sales-record:not([hidden])"));
-  const [expanded, setExpanded] = useState(() => savedList("groups", explicitChild ? [current] : []));
+  const {compact, collapsed, floating, hover, changeHover, resize, dismiss, custom, space} = useRailSize(host, route || here);
+  const [kept, keep] = useState(() => {
+    const saved = recall("keptGroup");
+    return typeof saved === "string" && items.some(i => i.value === saved && views[saved]?.length) ? saved : "";
+  });
+  const [expanded, setExpanded] = useState(() => {
+    const prior = savedList("groups").filter(k => k !== kept && items.some(i => i.value === k && views[k]?.length));
+    return [...new Set([kept, explicitChild ? current : prior.at(-1)].filter((k): k is string => !!k))];
+  });
   const [popup, open] = useState("");
   const [context, setContext] = useState<{key:string; x:number; y:number}>();
   const [search, setSearch] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const previousLink = useRef<HTMLElement | null>(null);
   const compactSheet = compact && !collapsed;
-  const pinnedActive = !!tools && !collapsed && shortcuts.visible.includes(here) &&
-    !(current === here && items.some(i => i.value === current)) &&
-    !(expanded.includes(current) && explicitChild && entries.some(e => e.href === explicitChild && e.key === here));
+  const pinnedActive = !!tools && !shortcuts.hidden && (collapsed ? shortcuts.pins.slice(0, 3) : shortcuts.visible).includes(here);
+  const toggleLabel = floating ? "固定展开侧栏" : collapsed ? "展开侧栏" : "收起侧栏";
+  const ToggleIcon = floating ? Pin : collapsed ? PanelLeftOpen : PanelLeftClose;
 
   useLayoutEffect(() => {
     const link = host.querySelector<HTMLElement>('.workspace-rail-child[aria-current="page"]');
@@ -159,10 +168,27 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     if (!document.documentElement.dataset.preview && route) remember("last", route);
   }, [route]);
   useEffect(() => { remember("groups", expanded); }, [expanded]);
-  useEffect(() => { open(""); setContext(undefined); }, [collapsed, current, route]);
+  useEffect(() => { open(""); setContext(undefined); }, [collapsed, current, route, space]);
+  useEffect(() => {
+    if (explicitChild && current !== kept && !shortcuts.pins.includes(here)) {
+      setExpanded(kept ? [kept, current] : [current]);
+    }
+  }, [current, explicitChild]);
 
+  function pinGroup(value: string) {
+    const next = value === kept ? "" : value;
+    keep(next);
+    remember("keptGroup", next);
+    setExpanded(old => {
+      const otherGroup = old.filter(k => k !== value && k !== kept).slice(-1);
+      if (!next) return otherGroup.length ? otherGroup : [value];
+      return [next, ...otherGroup];
+    });
+  }
   function toggleGroup(value: string, next?: boolean) {
-    setExpanded(old => (next ?? !old.includes(value)) ? [...new Set([...old, value])] : old.filter(v => v !== value));
+    const opening = next ?? !expanded.includes(value);
+    if (!opening && kept === value) { keep(""); remember("keptGroup", ""); }
+    setExpanded(old => opening ? (kept && kept !== value ? [kept, value] : [value]) : old.filter(v => v !== value));
   }
   function closeMenus() {
     open(""); setContext(undefined); shortcuts.manage(false); setSearch(false);
@@ -181,18 +207,25 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
 
   useEffect(() => {
     function onShortcut(event: globalThis.KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.repeat || event.shiftKey || event.altKey) return;
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
       const target = event.target;
-      if (search || popup || shortcuts.managing || context || document.querySelector(
-        'dialog[open], [aria-modal=true], [role=dialog][data-state=open], [role=menu][data-state=open], .ol-panel, .ol-drawer')) return;
+      const switchDesk = event.altKey && event.shiftKey && event.code === "KeyW" && !event.ctrlKey && !event.metaKey;
+      if (!switchDesk && (event.altKey || event.shiftKey || !["Escape", "[", "k", "K"].includes(event.key))) return;
+      if (search || popup || shortcuts.managing || context || railBusy() ||
+          host.querySelector('[aria-haspopup][aria-expanded="true"]')) return;
       if (event.key === "Escape" && (compactSheet || floating) &&
-          (target === document.body || (target instanceof Node && host.contains(target)))) {
-        event.preventDefault(); dismiss(); toggle.current?.focus({preventScroll:true});
+          !(target instanceof HTMLElement && !host.contains(target) && target.closest("input,textarea,select,[contenteditable=true],canvas"))) {
+        event.preventDefault();
+        dismiss();
+        if (compactSheet || host.contains(document.activeElement)) toggle.current?.focus({preventScroll:true});
         return;
       }
       if (target instanceof HTMLElement && (target.isContentEditable ||
           target.closest("input,textarea,select,[role=combobox],[role=menu],[role=dialog],dialog,canvas,[role=textbox]"))) return;
-      if (tools && event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey)) {
+      if (switchDesk && stationLink.current) {
+        event.preventDefault();
+        stationLink.current.click();
+      } else if (tools && event.key.toLowerCase() === "k" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault(); setSearch(true);
       } else if (event.key === "[" && !event.ctrlKey && !event.metaKey) {
         event.preventDefault(); fold();
@@ -292,6 +325,10 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
         {collapsed ? <Tooltip.Root><Tooltip.Trigger asChild><div>{control}</div></Tooltip.Trigger>
           <Tooltip.Portal container={host}><Tooltip.Content side="right" sideOffset={10} className="workspace-rail-hint">{item.label}</Tooltip.Content></Tooltip.Portal>
         </Tooltip.Root> : control}
+        {hasChildren && !collapsed && <button type="button" className="workspace-group-pin" aria-pressed={kept === item.value}
+          aria-label={(kept === item.value ? "取消固定分组" : "保持分组展开") + item.label}
+          title={kept === item.value ? "取消固定分组" : "保持分组展开"}
+          onClick={() => pinGroup(item.value)}><Pin size={12} aria-hidden/></button>}
       </div>
       {hasChildren && !collapsed && <div className="workspace-rail-subtree" id={groupId} data-open={shown ? "" : undefined} inert={!shown}>
         <ul className="workspace-rail-subitems" aria-label={item.label + "入口"}>
@@ -304,20 +341,23 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
   const badge = <><desk.Icon size={16} strokeWidth={1.65} aria-hidden/><span className="workspace-nav-label">{desk.label}</span></>;
   return <Tooltip.Provider delayDuration={250} skipDelayDuration={300}>
     <span className="workspace-rail-tail" aria-hidden/>
+    <button className="workspace-rail-handle" type="button" aria-label={toggleLabel} title={toggleLabel + "  ["}
+      aria-controls="workspace-navigation" aria-expanded={!collapsed} onClick={fold}>
+      <span>{floating ? <Pin size={12}/> : <ChevronRight size={14}/>}</span>
+    </button>
     {compactSheet && <div className="workspace-rail-scrim" aria-hidden="true" onClick={() => { dismiss(); toggle.current?.focus(); }}/>}
     <div className="workspace-rail-heading">
       <div className="workspace-rail-brand-row">
+        <button ref={toggle} type="button" className="workspace-rail-toggle" aria-label={toggleLabel}
+          title={toggleLabel + "  ["} aria-keyshortcuts="[" aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={fold}>
+          <ToggleIcon size={18} strokeWidth={1.7} aria-hidden/>
+        </button>
         <a className="workspace-brand" href={dashboardHref} aria-label="NODO，返回工作台" onClick={navigate}>
           <span className="workspace-brand-name">NODO</span>
         </a>
         <TaskCenter/>
-        <button ref={toggle} type="button" className="workspace-rail-toggle"
-          aria-label={floating ? "固定展开侧栏" : collapsed ? "展开侧栏" : "收起侧栏"}
-          title={(floating ? "固定展开侧栏" : collapsed ? "展开侧栏" : "收起侧栏") + "  ["}
-          aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={fold}>
-          <PanelLeft size={16} strokeWidth={1.65} aria-hidden/>
-        </button>
       </div>
+      <div className="workspace-station-row">
       {admin ? flyout("station","切换工作台",
         <button className="workspace-station" type="button" aria-label={"切换工作台，当前" + desk.label} title={desk.label}>
           {badge}<ChevronDown className="workspace-rail-chevron" size={13} aria-hidden/>
@@ -332,23 +372,27 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
             <Icon size={16} strokeWidth={1.65} aria-hidden/>{label}{side === key && <Check size={14}/>}
           </a>), true)
         : <div className="workspace-station" title={desk.label}>{badge}</div>}
+        {quickSwitch && <a ref={stationLink} className="workspace-station-switch" data-workspace-switch={other.key}
+          aria-keyshortcuts="Alt+Shift+W" aria-label={"切换到" + other.label} title={"切换到" + other.label + "  Alt Shift W"}
+          href={stationHref(other.key, other.href)}><ArrowLeftRight size={15} aria-hidden/></a>}
+      </div>
       <div className="workspace-rail-quick">
         {tools && <Dialog.Root open={search} onOpenChange={setSearch}>
           <Dialog.Trigger className="workspace-rail-search-trigger" aria-label="搜索功能" title="搜索功能  Ctrl K">
-            <Search size={15} strokeWidth={1.65} aria-hidden/><span className="workspace-rail-label">搜索功能</span>
+            <Search size={15} strokeWidth={1.65} aria-hidden/><span className="workspace-rail-label">搜索功能</span><kbd>Ctrl K</kbd>
           </Dialog.Trigger>
           <Dialog.Portal container={host}>
             <Dialog.Overlay className="workspace-search-scrim"/>
             <Dialog.Content className="workspace-rail-search-panel" aria-describedby={undefined} onOpenAutoFocus={e => e.preventDefault()}>
               <Dialog.Title className="workspace-rail-status">搜索功能</Dialog.Title>
-              <WorkspaceNavigationSearch id={id} entries={entries} recent={shortcuts.recent} pinned={shortcuts.pins}
+              <WorkspaceNavigationSearch id={id} entries={entries} recent={shortcuts.recent} pinned={shortcuts.pins} onPin={shortcuts.toggle}
                 onClose={() => setSearch(false)} onNavigate={navigate}/>
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>}
         {create.length > 0 && flyout("create","新建",
           <button type="button" data-workspace-view="create" className="workspace-rail-create" aria-label="新建" title="新建">
-            <Plus size={16} strokeWidth={1.8}/><span className="workspace-rail-label">新建</span>
+            <Plus size={17} strokeWidth={1.8}/>
           </button>,
           create.map(({icon: Icon, label, href}) =>
             <a key={href} href={href} className="workspace-popup-item" onClick={navigate}><Icon size={15}/>{label}</a>), true)}
@@ -356,9 +400,9 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
     </div>
 
     <nav id="workspace-navigation" className="workspace-nav" aria-label="工作台模块" onKeyDown={onNavigationKeys}>
-      <ul className="workspace-rail-list">{items.filter(item => item.value !== "create" || !create.length).map(renderModule)}</ul>
       {tools && <RailShortcuts host={host} shortcuts={shortcuts} active={pinnedActive ? here : ""}
-        collapsed={collapsed} hover={hover} setHover={changeHover} navigate={navigate}/>}
+        collapsed={collapsed} navigate={navigate}/>}
+      <ul className="workspace-rail-list">{items.filter(item => item.value !== "create" || !create.length).map(renderModule)}</ul>
     </nav>
 
     {context && <Popover.Root open onOpenChange={v => { if (!v) setContext(undefined); }}>
@@ -373,6 +417,24 @@ export function WorkspaceNavigation({ host, items, current, currentChildHref, da
         </button>
       </Popover.Content>
     </Popover.Root>}
-    {tools && <WorkspaceTools {...tools} collapsed={collapsed} compact={compact} managePins={() => shortcuts.manage(true)}/>}
+    {tools && <WorkspaceTools {...tools} collapsed={collapsed} compact={compact}
+      managePins={() => shortcuts.manage(true)} openPrefs={() => open("preferences")}/>}
+    {popup === "preferences" && <Popover.Root open onOpenChange={next => { if (!next) open(""); }}>
+      <Popover.Anchor virtualRef={{current:{getBoundingClientRect:()=>(host.querySelector(".workspace-account") ?? host).getBoundingClientRect()}}}/>
+      <Popover.Portal container={host}>
+        <Popover.Content className="workspace-rail-popup workspace-preferences" aria-label="侧栏偏好"
+          side="right" align="end" sideOffset={12} collisionPadding={10} onKeyDown={onMenuKeys}
+          onCloseAutoFocus={e => {e.preventDefault(); host.querySelector<HTMLElement>(".workspace-account-trigger")?.focus({preventScroll:true});}}>
+          <div className="workspace-rail-caption">侧栏偏好</div>
+          <button type="button" role="switch" aria-checked={hover} className="workspace-peek-setting" onClick={() => changeHover(!hover)}>
+            左侧边缘悬停展开<span aria-hidden/>
+          </button>
+          <button type="button" role="switch" aria-checked={!shortcuts.hidden} className="workspace-peek-setting"
+            onClick={() => shortcuts.hide(!shortcuts.hidden)}>显示常用入口<span aria-hidden/></button>
+          {!compact && <button className="workspace-popup-item" type="button" disabled={!custom}
+            onClick={() => {open(""); resize();}}>恢复本页默认宽度</button>}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>}
   </Tooltip.Provider>;
 }
