@@ -410,7 +410,8 @@ function MaterialLibrary({ toolbarHost, target }: { toolbarHost: HTMLDivElement 
 const libraryTabs=priceKinds.filter(t=>t==="packaging" || t==="freight");
 
 type ExitGuard = (leave: () => void) => void;
-function PriceLibrary({ kind, select:navigate, target, canViewFacePrices, navigation }: {
+function PriceLibrary({ kind, select:navigate, target, canViewFacePrices, navigation, canReviewAssembly }: {
+  canReviewAssembly:boolean;
   navigation: { current: ExitGuard | null };
   kind: LibrarySection; select: (kind: LibrarySection) => void; target?: PriceTarget; canViewFacePrices: boolean;
 }) {
@@ -450,7 +451,7 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices, naviga
           <TabsList aria-label="价格资料分类">
             <TabsTrigger value="accessory">物料总库</TabsTrigger>
             <TabsTrigger value="series">选型基础库</TabsTrigger>
-            <TabsTrigger value="standards">标准配置库</TabsTrigger>
+            <TabsTrigger value="standards">装配库</TabsTrigger>
             {libraryTabs.map(type=><TabsTrigger key={type} value={type}>{priceLabels[type]}</TabsTrigger>)}
             {canViewFacePrices && <TabsTrigger value="quotes">柜体面价</TabsTrigger>}
           </TabsList>
@@ -465,7 +466,7 @@ function PriceLibrary({ kind, select:navigate, target, canViewFacePrices, naviga
         <LibraryTab kind={type} toolbarHost={toolbarHost} target={type === kind ? target : undefined} />
       </TabsContent>)}
       {kind === "quotes" && canViewFacePrices && <TabsContent value="quotes"><CabinetFaceLibrary /></TabsContent>}
-      {kind === "standards" && <TabsContent value="standards"><StandardLibrary guard={guard} start={requested.current} /></TabsContent>}
+      {kind === "standards" && <TabsContent value="standards"><StandardLibrary review={canReviewAssembly} guard={guard} start={requested.current} /></TabsContent>}
     </Tabs>
   </div></MaterialZoneProvider>;
 }
@@ -490,9 +491,14 @@ export function mountPriceLibrary(host: HTMLElement, select: (kind: LibrarySecti
       ? { id, version: route.get("modelVersion") } : undefined;
     if(!review){
       previous=kind;
-      page=<PriceLibrary navigation={navigation} kind={kind} select={switchTab} target={target} canViewFacePrices={canViewFacePrices}/>;
+      page=<PriceLibrary canReviewAssembly={canReviewAssembly} navigation={navigation} kind={kind} select={switchTab} target={target} canViewFacePrices={canViewFacePrices}/>;
     }
-    root.render(<>{page}<MountReviewLibrary open={review} close={()=>select(previous==="accessory"?"materials":previous)}/></>);
+    const match=review&&route.get("mountItem");
+    const scope=route.get("mountScope");
+    const start=match&&scope&&["AE-101:left","AE-101:right","AE-202"].includes(scope)
+      ?{id:match,scope,locate:true}:undefined;
+    root.render(<>{page}<MountReviewLibrary key={start?start.scope+"/"+start.id:"library"}
+      start={start} open={review} close={()=>select(previous==="accessory"?"materials":previous)}/></>);
   };
   return Object.assign(render, {beforeNavigation(leave: () => void) {
     if (navigation.current) navigation.current(leave);

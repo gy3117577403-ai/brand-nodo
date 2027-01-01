@@ -94,7 +94,7 @@ function railEntries(items: NavigationItem[], views: WorkspaceNavigationViews, r
       // All shared destinations below have corresponding tabs in PriceLibrary.
       const common: [string, string, typeof House][] = [
         ["materials","物料总库",Boxes],["series","选型基础库",Layers3],
-        ["standards","标准配置库",ClipboardList],["packaging","包装价格",Package],["freight","运费单价",Truck]
+        ["standards","装配库",ClipboardList],["packaging","包装价格",Package],["freight","运费单价",Truck]
       ];
       if (role === "admin" || role === "engineering") common.push(["mount-rules","装配规则库",SlidersHorizontal]);
       if (role === "admin" || role === "sales") common.push(["quotes","柜体面价",ReceiptText]);

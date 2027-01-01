@@ -68,11 +68,11 @@ export function Rule({row,manager:m,manage,matched,guard,explain}:RowProps&{matc
   const evidence=!!explain&&isAE(m.filter)&&(!!guard&&!tree||p.selectable===false||config==="仅参考");
   const active=manage&&!m.batch&&(evidence||p.selectable!==false&&(!row.group?.paired||tree));
   const summary=evidence?guard||"":p.selectable===false?"仅作模型参考，不参与选料":config==="待设置"?
-    (p.standard?.trees?"未加入标准配置库":"未设置专用规则，按选配处理"):"";
+    (p.standard?.trees?"未加入装配库":"未设置专用规则，按选配处理"):"";
   return <Tooltip side="left" content={<span className="pc-tip">
     <strong>{row.name} · {config}</strong>{summary}
     {details.map((text,i)=><span key={i}>{text}</span>)}
-    {active&&<span>{evidence?"查看装配依据":tree?"查看标准配置库":"点击编辑配置规则"}</span>}
+    {active&&<span>{evidence?"查看装配依据":tree?"查看装配库":"点击编辑配置规则"}</span>}
   </span>}>
     <button type="button" className="pc-tag" aria-label={"配置规则 "+(row.group?.name??titleOf(p))+" "+config} aria-disabled={!active}
       onClick={()=>{if(active){if(evidence)explain?.();else m.edit("standards",p);}}}>

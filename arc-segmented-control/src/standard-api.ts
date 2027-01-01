@@ -23,7 +23,7 @@ export type ConfigBook = {
   targets: { code: string; name: string; parent: string; displayCode?: string; selectionPaused?: boolean }[];
   target: string; items: ConfigItem[]; editable: boolean; nodes: ConfigNode[];
   revision: number; published: number; sample: boolean;
-  source?: string; live?: number;
+  source?: string; live?: number; liveNodes: ConfigNode[]; inherited: string[]; review: boolean; previewModels: boolean;
   history: { revision: number; actor: string; created: string; published: boolean }[];
 };
 export type ConfigResult = {
@@ -39,8 +39,8 @@ export function loadBook(target?: string, signal?: AbortSignal, revision?: numbe
   return materialRequest<ConfigBook>("configuration?" + query, undefined, signal);
 }
 
-export function previewBook(target: string, nodes: ConfigNode[], spec: ConfigSpec) {
-  return materialRequest<ConfigResult>("configuration-preview", { target, nodes, spec });
+export function previewBook(target: string, nodes: ConfigNode[], spec: ConfigSpec, signal?: AbortSignal) {
+  return materialRequest<ConfigResult>("configuration-preview", { target, nodes, spec }, signal);
 }
 
 export function saveBook(target: string, revision: number, nodes: ConfigNode[], spec: ConfigSpec, publish: boolean) {

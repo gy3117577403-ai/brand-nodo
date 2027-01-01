@@ -537,7 +537,7 @@ def ordered_additions(commands, sheet):
     while pending:
         ids = {c["id"] for c in pending}
         ready = [c for c in pending if parents.get(c["id"]) not in ids]
-        need(ready, "选配件存在循环关联，请核对标准配置库。")
+        need(ready, "选配件存在循环关联，请核对装配库。")
         ordered.extend(ready)
         pending = [c for c in pending if parents.get(c["id"]) in ids]
     return ordered

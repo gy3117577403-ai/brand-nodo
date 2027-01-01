@@ -232,7 +232,11 @@ def read(db, company, query, editable):
         nodes = _definition(db, company, source, live)
     else:
         nodes = _example(items, target)
-    for node in nodes:
+    live_nodes = (_definition(db, company, source, live) if live else _example(items, target))
+    inherited = [entry["code"] for entry in targets if entry.get("parent") == target and
+                 not db.execute("SELECT 1 FROM cabinet_configurations WHERE company=? AND target=? AND published=1",
+                                (company, entry["code"])).fetchone()]
+    for node in [*nodes, *live_nodes]:
         keys = _keys(node)
         if len(keys) == 1:
             item = items.get(next(iter(keys)))
@@ -244,7 +248,7 @@ def read(db, company, query, editable):
     material_structure.describe(db, company, choices)
     choices.sort(key=lambda item: (item["sectionRank"], item["sectionGroup"]))
     return dict(targets=targets, target=target, items=choices,
-                editable=editable, nodes=nodes, source=source, live=live,
+                editable=editable, nodes=nodes, source=source, live=live, liveNodes=live_nodes, inherited=inherited,
                 revision=current, published=next((r["revision"] for r in history if r["published"]), 0),
                 history=history, sample=bool(nodes and not current))
 
@@ -286,7 +290,7 @@ def _definition(db, company, target, revision):
     found = db.execute("SELECT definition FROM cabinet_configurations "
                        "WHERE company=? AND target=? AND revision=? AND published=1",
                        (company, target, revision)).fetchone()
-    need(found, "原配置版本不可用，请核对标准配置库。", 409)
+    need(found, "原配置版本不可用，请核对装配库。", 409)
     return json.loads(found[0])
 
 
@@ -386,7 +390,7 @@ def catalog_rules(db, company, info, inventory, relations):
                             if model not in link["models"]:
                                 link["models"].append(model)
                 rule = dict(target=model, mode=mode, groups=[], variant="", group=label,
-                            exclusive=bool(label), qty=node["qty"], tree="标准配置库 · " + caption)
+                            exclusive=bool(label), qty=node["qty"], tree="装配库 · " + caption)
                 if any(key in members.get(k, ()) for k in _keys(node)):
                     rule["kitBranch"] = node["id"]
                 projected.setdefault(key, []).append(rule)
@@ -749,3 +753,160 @@ def save(db, company, data, actor, created):
     db.execute("INSERT INTO cabinet_configurations(company,target,revision,actor,created,published,definition) "
                "VALUES(?,?,?,?,?,?,?)", (company, target, latest + 1, actor, created, publish, encoded(data["nodes"])))
     return read(db, company, {"target": [target]}, True)
+
+
+def _installation(db, company, target, spec, selected):
+    """One cabinet, current publications only. Never accept a bill, a price, a mesh or a pin from a client."""
+    import sales_assembly
+    import sales_mount
+    need(isinstance(target, str) and target in standards.AE["doors"] and isinstance(spec, dict),
+         "请选择 AE 单门或双门。")
+    double = target == "AE-202"
+    hinge = spec.get("hinge")
+    need(hinge in (("both",) if double else ("left", "right")), "门型与开向不符。")
+    materials = {"steel": ("cold_rolled", "SPCC"), "stainless": ("stainless", "SUS304"),
+                 "galvanized": ("galvanized", "SGCC")}
+    family = spec.get("material")
+    need(isinstance(family, str) and family in materials, "请核对柜体材质。")
+    dims = {k: spec.get(k) for k in ("width", "height", "depth", "thickness")}
+    need(all(type(n) in (int, float) and .01 <= n <= 5000 for n in dims.values()), "请核对柜体尺寸和板厚。")
+    need(isinstance(selected, list) and len(selected) <= 100 and all(isinstance(k, str) for k in selected)
+         and len(set(selected)) == len(selected), "请勿重复选择同一附件。")
+    category, grade = materials[family]
+    fields = dict(kind="cabinet", series="AE", model="AE_DOUBLE" if double else "AE_SINGLE",
+                  frontDoor="DOUBLE" if double else hinge.upper() + "_SINGLE", quantity=1, unit="台",
+                  material=grade, cabinetMaterial=category, **dims)
+    sales_mount.apply(fields)
+    cabinet = sales_assembly.Assembly(db, company, fields)
+    need(cabinet.book, "该门型尚未接入技术装配。", 409)
+    picks = []
+    for key in selected:
+        item = cabinet.options.get(key)
+        need(item, "该选配已失效或不适用当前门型，请清除试装。", 409)
+        pick = dict(item, perUnit=item.get("assemblyCount"))
+        cabinet.require_sale(pick)
+        picks.append(pick)
+    sheet = cabinet.check(picks) if picks else cabinet.base
+    return cabinet, picks, sheet
+
+
+def _sheet_scope(safe):
+    """Project the technical book route, never submit a drawing job or claim an archived drawing."""
+    import ae_sheet_bridge as bridge
+    import ae_lockcuts
+    spec = safe["spec"]
+    dual = spec["model"] == "AE-202"
+    structure = safe.get("structurePlan") or {}
+    panels = structure.get("panels") or {}
+    params = {k: spec[k] for k in ("width", "height", "depth")}
+    params.update(configuration=dict(version=2, kind="double" if dual else "single",
+                                     templateId="AE-DOUBLE-02" if dual else "AE-SINGLE-02"),
+                  structureMachining=dict(braceDisabled=not bool(panels.get("brace"))))
+    request = dict(drawingProject=True, parameters=params, materialBom=safe)
+    titles = {part: bridge.sheet_title(part, request)[0] for part in bridge.print_parts(request)}
+    issue = ae_lockcuts.geometry_issue({k: v for k, v in safe.items() if v is not None})
+    return titles, issue
+
+
+def _installation_report(db, company, cabinet, sheet, safe, roots):
+    import ae_model_index
+    import material_assembly
+    import material_structure
+    import sales_assembly
+    from ae_bom_integrity import has_assembly_owner
+    evidence = ae_model_index.project(db, company, cabinet.book, roots)
+    scope = cabinet.scope
+    records = []
+    for key, info in evidence["modelIndex"].items():
+        if info.get("removed") or info.get("host"):
+            continue
+        match = evidence["materialAssembly"].get(key, {}).get("doors", {}).get(scope)
+        if not match:
+            continue
+        record = {k: info.get(k) for k in ("name", "code", "model", "version", "present", "issue", "structural")}
+        record.update(id=key, cabinetGroup=info["group"], plate=info["code"] == material_assembly.PLATE,
+                      **{k: match.get(k) for k in ("kind", "label", "why", "technical", "configured", "sales",
+                                                   "nameIssue", "usage", "guard")})
+        records.append(record)
+    material_structure.describe(db, company, records)
+    for record in records:
+        del record["cabinetGroup"]
+    config = sheet.get("configuration") or {}
+    spec = safe["spec"]
+    titles, issue = _sheet_scope(safe)
+    core = safe.get("structurePlan") or {}
+    panels = core.get("panels") or {}
+    strips = (panels.get("strips") or {}).get("points")
+    tech = {row["id"]: row for row in safe["rows"] if not row["depth"]}
+    drawing_issues = [issue] if issue else []
+    actual = []
+    for row in sheet["rows"]:
+        if row["depth"]:
+            continue
+        key, code = row["id"], row["code"]
+        source = tech.get(key)
+        route = []
+        if source:
+            route.append(titles["assembly"])
+            if code in standards.DOOR_LOCKS and safe.get("lockPlan"):
+                if any(lock.get("holes") or lock.get("reused") for lock in safe["lockPlan"]):
+                    route.append("门板锁孔")
+                if any(lock.get("check") and not lock.get("confirmed") for lock in safe["lockPlan"]):
+                    drawing_issues.append("门锁位置待技术复核")
+            elif standards.GROUPS.get(code) == "铰链" and safe.get("hingePlan"):
+                route.append("铰链定位")
+            elif has_assembly_owner(safe, source, strips):
+                route.append("随结构件")
+            elif source.get("fitting") or (source.get("mountEdition") or {}).get("placement"):
+                route.append("附件定位")
+        parent = config.get("parentItemIds", {}).get(key)
+        companions = row.get("companions") or []
+        actual.append(dict(id=key, name=ae_kits.business_name(code, row["name"]), code=code,
+                           qty=row["perUnit"], unit=row["unit"], standard=bool(row["standard"]),
+                           mode=(row.get("rule") or {}).get("mode", ""),
+                           spec=(source or row).get("specification", ""),
+                           parents=list(dict.fromkeys(([parent] if parent else []) + [p["id"] for p in companions])),
+                           version=row.get("modelVersion"), route=route))
+    foam = (safe.get("linkage") or {}).get("foam") or {}
+    processes = []
+    for entry in config.get("processes", []):
+        inner = entry.get("inner")
+        ready = bool(entry.get("perUnit")) and (bool((safe.get("fixingPlan") or {}).get("innerDoor"))
+                if inner else not foam.get("issue") and bool(foam.get("perUnit") or foam.get("loops") or "left" in foam))
+        processes.append(dict(id=entry["id"], name=entry["name"], code=entry["code"], inner=inner,
+                              parent=entry.get("parentItemId"), qty=1 if inner else spec["doors"], ready=ready))
+    # A matching structural plate belongs to the cabinet. Never inject it as a sales option or a bill row.
+    plate = bool(core.get("width") and core.get("height") and core.get("studs") and
+                 (core.get("mountPlateRule") or core.get("studRule")))
+    inner = sales_assembly.inner_snapshot(db, company, sheet).get("innerEquipment") or {}
+    positions = [{k: r[k] for k in ("name", "code", "perUnit", "unit", "kind")} for r in inner.get("rows", ())]
+    inner_id = inner.get("parentItemId")
+    issues = list(sheet.get("warnings") or ())
+    if not config:
+        issues.append("尚未解析有效装配规则，请核对配置和模型版本。")
+    return dict(scope=scope, actual=actual, records=records, processes=processes, issues=issues,
+                drawings=titles, drawingIssues=list(dict.fromkeys(drawing_issues)), plate=plate,
+                configured=bool(config), source=config.get("target"), revision=config.get("revision"),
+                parents=config.get("parentItemIds", {}), innerId=inner_id, positions=positions)
+
+
+def inspect_assembly(db, company, data, roots, scene_packet):
+    """Read-only, scoped like configuration-preview. No quote, job, saved selection or price is touched."""
+    import quote_bom
+    mode = data.get("inspection")
+    need(mode in ("report", "model", "choices"), "装配视图无效。")
+    cabinet, picks, sheet = _installation(db, company, data.get("target"), data.get("spec"), data.get("picks", []))
+    binding = sheet.get("configuration") or {}
+    from sales_estimate_cache import digest
+    stamp = digest([cabinet.book.get("revision"), cabinet.scope, cabinet.spec,
+                    binding.get("target"), binding.get("revision"),
+                    [(r["id"], r.get("modelVersion"), r["perUnit"]) for r in sheet["rows"]]])
+    if mode != "report":
+        need(data.get("stamp") == stamp, "装配规则或物料版本已更新，请重新读取。", 409)
+    if mode == "choices":
+        return dict(choices=list(cabinet.choices(picks, sheet=sheet)) if not sheet["warnings"] else [])
+    safe = quote_bom.for_technical(sheet)
+    if mode == "model":
+        need(not sheet["warnings"], "请先处理装配清单中的异常。", 409)
+        return scene_packet(safe, {}, roots)
+    return dict(_installation_report(db, company, cabinet, sheet, safe, roots), stamp=stamp)

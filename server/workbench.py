@@ -2900,6 +2900,11 @@ def preview_sales_scene(db, qid, lid, data, *, root):
     cabinet = sales_material.cabinet_context(db, COMPANY, qid, line, fields, include_mesh=True)
     need(cabinet.sheet, "装配清单与技术版本不一致，请核对后再预览。", 409)
     safe = quote_bom.for_technical(cabinet.sheet)
+    return assembly_scene_packet(safe, cabinet.source, root, qid, lid, data.get("known"))
+
+
+def assembly_scene_packet(safe, source, root, qid="", lid="", known=None):
+    """Both the read-only library and the quote viewer use the installed engineering assets."""
     sheet = {k: safe[k] for k in ("spec", "rows", "linkage", "structurePlan", "hingePlan",
                                  "lockPlan", "fixingPlan", "liftRule", "railRule", "lampStrip",
                                  "lockBraceRule", "holeFindings") if k in safe}
@@ -2918,12 +2923,10 @@ def preview_sales_scene(db, qid, lid, data, *, root):
             stat = path.stat()
             files[key] = path
             stamps[key] = [stat.st_size, stat.st_mtime_ns]
-    source = cabinet.source
     revision = source.get("revision")
     # A hit is honoured only after checking access, dimensions, the effective revision and asset versions.
     signature = sales_estimate_cache.digest([COMPANY, sheet, keys, stamps, source.get("task"), revision,
                                              source.get("placement"), (qid, lid) if revision else None])
-    known = data.get("known")
     if isinstance(known, list) and signature in known[:12]:
         return {"signature": signature}
     meshes = {}
@@ -4985,7 +4988,7 @@ class Handler(BaseHTTPRequestHandler):
                                                   maintain=office and self.principal.maintain_prices)
         edit_tree = manager or (self.role == "sales" and bool(allowed))
         if action in ("configuration", "configuration-preview"):
-            need(price_library.can_open_library(self.role, office=office), "当前岗位无权查看标准配置库。", 403)
+            need(price_library.can_open_library(self.role, office=office), "当前岗位无权查看装配库。", 403)
             if action == "configuration" and self.command == "POST":
                 need(edit_tree, "当前岗位无权维护标准配置。", 403)
         elif action == "rates":
@@ -4998,6 +5001,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and action == "configuration":
                 db.execute("BEGIN")
                 result = standard_library.read(db, COMPANY, query, edit_tree)
+                result["review"] = manager
+                result["previewModels"] = price_library.can_preview_models(self.role, office=office)
             elif self.command == "GET" and action == "bom":
                 result = material_bom.read(db, COMPANY, self.owner, query, self.role != "engineering")
             elif self.command == "GET" and action == "rates":
@@ -5069,8 +5074,17 @@ class Handler(BaseHTTPRequestHandler):
                         result = material_structure.retire(db, COMPANY, data, actor, now())
                     elif action == "configuration":
                         result = standard_library.save(db, COMPANY, data, actor, now())
+                        result["review"] = manager
+                        result["previewModels"] = price_library.can_preview_models(self.role, office=office)
                     elif action == "configuration-preview":
-                        result = standard_library.preview(db, COMPANY, data)
+                        if data.get("inspection"):
+                            if data["inspection"] == "model":
+                                need(price_library.can_preview_models(self.role, office=office),
+                                     "当前岗位无权预览三维。", 403)
+                            result = standard_library.inspect_assembly(
+                                db, COMPANY, data, self.catalog_assets, assembly_scene_packet)
+                        else:
+                            result = standard_library.preview(db, COMPANY, data)
                     elif action == "mount-directory":
                         result = mount_directory.update(db, COMPANY, data, actor, now())
                     elif action == "mount-features":

@@ -485,7 +485,7 @@ export function QuoteAssembly(props: Props) {
   const invalid = new Map(data?.invalid.map(item => [item.id, item.reason]));
   const inner = snapshot?.innerEquipment ?? data?.innerEquipment;
   const configuration = snapshot?.configuration ?? data?.configuration;
-  const origin = configuration && `标准配置库 · ${configuration.target} · ${configuration.revision ? "V" + configuration.revision : "默认"}`;
+  const origin = configuration && `装配库 · ${configuration.target} · ${configuration.revision ? "V" + configuration.revision : "默认"}`;
   const { standards, optional, lockRow, index, canonical } = assemblyList(installed, selected, invalid,
     snapshot?.processes ?? data?.processes ?? [], Boolean(configuration), snapshot?.optionParents ?? data?.optionParents, inner);
   const showTotals = multipleUnits(fields.quantity);

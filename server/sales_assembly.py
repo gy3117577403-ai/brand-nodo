@@ -432,7 +432,7 @@ class Assembly:
             if self.configuration:
                 expected = sheet["configuration"]["options"].get(pick["id"])
                 need(expected is not None and row and row["perUnit"] == expected,
-                     "选配条件或用量不符合标准配置库，请核对上级配件和规格。", 409)
+                     "选配条件或用量不符合装配库，请核对上级配件和规格。", 409)
             need(row and not row["standard"] and row.get("modelVersion") == pick["version"]
                  and (pick["perUnit"] is None or row["perUnit"] == pick["perUnit"]),
                  "附件装配数量或版本不匹配，请重新核对。")

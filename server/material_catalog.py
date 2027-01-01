@@ -323,7 +323,7 @@ def removal_impact(db, company, info, changes):
             item = inventory[key]
             rules = standards.rules_for(item, model, info)
             need(not any(r["mode"] == "standard" for r in rules),
-                 f"「{item['name']}」是必需标配，请先在标准配置库更换。")
+                 f"「{item['name']}」是必需标配，请先在装配库更换。")
             for peer, link in relations.get(key, {}).items():
                 if model not in link["models"] or peer in ids:
                     continue
