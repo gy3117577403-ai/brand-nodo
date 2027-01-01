@@ -1,106 +1,71 @@
-import {useEffect,useMemo,useRef,useState} from "react";
-import {ArrowUpRight, Box, Check, ChevronDown, ChevronRight, Columns3, Download, ListTree,
-  RotateCcw, SlidersHorizontal, X, Plus, Search, CircleAlert, ShieldCheck, ScanEye} from "lucide-react";
+import {useEffect,useMemo,useState} from "react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import {ArrowUpRight,Box,ChevronDown,ChevronRight,Download,Ellipsis,Network,Package,RotateCcw,
+  SlidersHorizontal,X,Search,CircleAlert,ShieldCheck,CornerDownRight} from "lucide-react";
 import Button from "./arc/button/button";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
-import {AssemblyStage} from "./assembly-stage";
+import {AssemblyViewer} from "./assembly-viewer";
+import {DoorMatrix} from "./assembly-comparison";
 import {Boundaries} from "./assembly-rule-tools";
-import {loadBook,previewBook,type ConfigBook,type ConfigSpec,type ConfigResult} from "./standard-api";
-import {caption,condition,costBasis,doors,exportRows,failed,family,forDoor,hands,inspect,modelOf,modes,nodeKeys,problems,
-  rowsFor,withoutPick,type Choice,type Hand,type Input,type Report,type Role,type UnitRow} from "./assembly-readout";
+import {previewBook,type ConfigBook,type ConfigSpec,type ConfigResult} from "./standard-api";
+import {caption,condition,costBasis,doors,exportRows,failed,family,forDoor,hands,inspect,modes,nodeKeys,problems,
+  rowsFor,withoutPick,type Choice,type Hand,type Input,type Report,type UnitRow} from "./assembly-readout";
+import {actualLines,canMove,directory,detailKey,kindTitle,order,quantity,readiness,scopeOf,typeName,unique,type Line} from "./assembly-directory";
+import {useMove} from "./assembly-move";
 
-type Props={book:ConfigBook;spec:ConfigSpec;setSpec:(s:ConfigSpec)=>void;reveal:(id:string)=>void;checking:boolean;
-  review:boolean;reload:()=>void};
-type View="list"|"stage"|"compare";
-const tools=[["list","结构清单",ListTree],["stage","图模联动",Box],["compare","门型对比",Columns3]] as const;
+export type AssemblyPage="summary"|"rules"|"checks"|"stage"|"compare";
+type Props={book:ConfigBook;spec:ConfigSpec;setSpec:(s:ConfigSpec)=>void;reveal:(id:string)=>void;
+  page:AssemblyPage;go:(v:AssemblyPage)=>void;manage:boolean;review:boolean;reload:()=>void;
+  entry?:{hand:Hand;key:string};locate:(h:Hand,key:string)=>void};
 const libraryLink=(item?:string)=>"?view=prices&library="+(item?"materials&cabinet=AE&priceItem="+encodeURIComponent(item):"mount-rules");
 const ruleLink=(id:string,scope:string)=>libraryLink()+"&mountItem="+encodeURIComponent(id)+"&mountScope="+encodeURIComponent(scope);
-const door=(s:ConfigSpec)=>doors[s.hinge as Hand];
 const valid=(s:ConfigSpec)=>[s.width,s.height,s.depth].every(v=>v>=50&&v<=5000)&&s.thickness>0&&s.thickness<=100;
-const selectReason=(r:UnitRow,trial?:ConfigResult)=>trial?.rows.find(n=>n.id===r.node);
-function Why({row,book,report,review,trial,edit}:{row:UnitRow;book:ConfigBook;report:Report;review:boolean;
+function Why({row,book,hand,review,trial,edit}:{row:Line;book:ConfigBook;hand:Hand;review:boolean;
   trial?:ConfigResult;edit:(id:string)=>void}){
-  const node=book.liveNodes.find(n=>n.id===row.node),match=selectReason(row,trial);
-  const rule=match?.ruleIndex==null?undefined:node?.rules[match.ruleIndex];
-  const details=[...new Set(row.parts.map(m=>m.why).filter(Boolean))];
-  const parents=row.parents.flatMap(k=>report.records.find(m=>m.id===k)?.name??[]);
+  const match=trial?.rows.find(n=>n.id===row.node);
+  const scope=scopeOf(hand);
+  const labels=new Map(book.targets.map(t=>[t.code,t.name]));
+  const indexed=new Map([...book.items,...book.structure??[]].map(i=>[i.id,i]));
+  const links=unique(row.stock.flatMap(r=>r.targets.map(t=>t==="*"?"通用":labels.get(t)||t)));
+  const references=hands.filter(h=>row.stock.some(r=>r.scopes[scopeOf(h)]?.configured));
   return <div className="ab-info">
     <div className="ab-summary"><b>{modes[row.role]}　{row.qty}</b><span>{row.spec}</span></div>
-    <section><strong>销售选型</strong><p>{row.why}{parents.length?" · "+parents.join("、"):""}</p>
-      {match&&<p>{match.reason}</p>}
-      {rule&&<p>{rule.groups.map(g=>g.map(c=>condition(c,book.liveNodes)).join(" 且 ")).join(" 或 ")}</p>}
-      {!rule&&row.parts[0]?.usage&&<p>{row.parts[0].usage}</p>}
+    <section><strong>装配条件</strong><p>{row.why}</p>{match&&<p>{match.reason}</p>}
+      {row.paths.map(n=><div key={n.id} className="ad-rule">
+        {n.rules.map((r,i)=>{
+          const item=indexed.get(r.itemId||n.itemId);
+          return <div key={i} data-hit={match?.id===n.id&&match.ruleIndex===i}>
+            <span>{r.groups.map(g=>g.map(c=>condition(c,book.liveNodes)).join(" 且 ")).join(" 或 ")||"无附加条件"}</span>
+            <b>{item?.name||n.name} · {quantity(r.qty,hand==="both"?2:1,item?.unit||"件")}</b></div>;
+        })}
+        {!n.rules.length&&<p>{row.mount==="工艺轨迹"?"按门板轨迹计算":quantity(n.qty,hand==="both"?2:1,indexed.get(n.itemId)?.unit||"件")}</p>}
+        {book.nodes.some(v=>v.id===n.id)&&<Button size="sm" variant="secondary" onClick={()=>edit(n.id)}>查看{row.paths.length>1?n.name:""}装配规则</Button>}
+      </div>)}
     </section>
     <section className="ab-cost-note"><strong>成本归属 · {row.cost}</strong><p>{costBasis(row)}</p></section>
-    <section><strong>装配依据</strong>{details.map(msg=><p key={msg}>{msg}</p>)}
-      {row.parts.map(m=><div className="std-head" key={m.id}>
-        <a href={libraryLink(m.id)} title="打开物料详情" target="_blank" rel="noopener">
-          <span>{m.code} · {m.model||"无图号"}{m.version?" V"+m.version:""} · {m.label}</span><ArrowUpRight size={14}/></a>
-        {review&&<a href={ruleLink(m.id,report.scope)} target="_blank" rel="noopener">定位装配 <ArrowUpRight size={14}/></a>}
-      </div>)}
-      {row.errors.map(e=><p key={e} className="std-warn">{e}</p>)}
-      {!row.parts.length&&<p>{row.mount}</p>}
-    </section>
-    <section><strong>技术出图</strong><p>{row.route.join(" · ")||"未进入当前技术清单"}</p>
-      {report.drawingIssues.map(msg=><p key={msg} className="std-warn">{msg}</p>)}
-      <small>按当前装配预判图纸范围，正式出图以技术修订为准。</small>
-    </section>
-    <div className="std-actions">
-      {node&&book.nodes.some(n=>n.id===node.id)&&<Button size="sm" onClick={()=>edit(node.id)}>定位配置规则</Button>}
-      {review&&<a href={libraryLink()} target="_blank" rel="noopener">装配规则库 <ArrowUpRight size={14}/></a>}
-    </div>
+    {!!row.stock.length&&<section><strong>物料引用</strong>
+      <p>适用柜型　{links.join("、")||"未关联"}</p>
+      <p>AE 装配规则　{references.map(h=>doors[h]).join("、")||"暂无"}</p>
+      {row.stock.map(s=>{
+        const item=indexed.get(s.id)??row.items[0]?.parts?.find(p=>p.id===s.id);
+        const label=indexed.get(s.id)?.specification||item?.name;
+        return <div key={s.id} className="ad-ref">
+          <a href={libraryLink(s.id)} title="物料总库" target="_blank" rel="noopener">
+            {label||item?.name||row.name} · {kindTitle(s.kind)} · {item?.code||s.model}<ArrowUpRight size={14}/></a>
+          <small>{[s.model,s.version?"V"+s.version:"",s.scopes[scope]?.why,readiness(s)].filter(Boolean).join(" · ")}</small>
+          {review&&<a href={ruleLink(s.id,scope)} target="_blank" rel="noopener">定位三维规则 <ArrowUpRight size={14}/></a>}
+        </div>;
+      })}
+    </section>}
+    {row.errors.map(e=><p key={e} className="std-warn">{e}</p>)}
   </div>;
 }
-
-type Column={rows:UnitRow[];error?:string};
-function Compare({spec,book}:{spec:ConfigSpec;book:ConfigBook}){
-  const [columns,set]=useState<Partial<Record<Hand,Column>>>({});
-  const [diff,filter]=useState(false);
-  useEffect(()=>{
-    const stop=new AbortController();
-    set({});
-    const other=modelOf(spec.hinge==="both"?"left":"both");
-    const alternate=loadBook(other,stop.signal);
-    for(const hand of hands){
-      const target=modelOf(hand);
-      const request=async()=>{
-        const data=target===book.target?book:await alternate;
-        const report=await inspect<Report>("report",{target,spec:forDoor(spec,hand),picks:[]},stop.signal);
-        const rows=rowsFor(data,report,[]);
-        return {rows,error:[...report.issues,...report.drawingIssues].join(" · ")};
-      };
-      const save=(v:Column)=>{if(!stop.signal.aborted)set(prev=>({...prev,[hand]:v}));};
-      request().then(save,e=>save({rows:[],error:failed(e)}));
-    }
-    return ()=>stop.abort();
-  },[book,spec]);
-  const lines=new Map<string,UnitRow>();
-  for(const h of hands)for(const r of columns[h]?.rows??[])lines.set(r.id,r);
-  const keys=[...lines.values()].sort((a,b)=>a.rank-b.rank);
-  const cell=(h:Hand,r:UnitRow)=>{
-    const column=columns[h],part=column?.rows.find(v=>v.id===r.id);
-    return !column?"…":part?part.qty+" · "+part.cost+(part.costStatus?"（"+part.costStatus+"）":"")+" · "+(part.errors.length?"待核对":part.mount):column.error?"待核对":"—";
-  };
-  return <div className="ab-scroll ab-matrix">
-    <div className="std-head"><strong>同尺寸标配对比</strong>
-      <button className="ab-action" aria-pressed={diff} onClick={()=>filter(!diff)}>{diff&&<Check/>}只看差异</button></div>
-    {hands.map(h=>columns[h]?.error&&<p role="alert" className="std-warn" key={h}>{doors[h]} · {columns[h]?.error}</p>)}
-    <table><thead><tr><th>物料 / 规格</th>{hands.map(h=><th key={h}>{doors[h]}</th>)}</tr></thead>
-      <tbody>{keys.map(r=>{
-        const values=hands.map(h=>cell(h,r)),different=new Set(values).size>1;
-        return diff&&!different?null:<tr key={r.id} data-diff={different}>
-          <th>{r.name}<small>{r.spec}</small></th>{values.map((s,i)=><td key={i}>{s}</td>)}</tr>;
-      })}</tbody></table>
-    {diff&&hands.every(h=>columns[h]&&!columns[h]?.error)&&!keys.some(r=>new Set(hands.map(h=>cell(h,r))).size>1)&&<p>当前标配用量和装配状态一致</p>}
-  </div>;
-}
-
 type Finding={id:string; name:string; issue:string;node?:string;part?:string};
 function findings(book:ConfigBook,report:Report,rows:UnitRow[],trial?:ConfigResult){
   const all:Finding[]=[];
   const put=(name:string,issue:string,node?:string,part?:string)=>{
     const id=name+" / "+issue;
-    if(!all.some(v=>v.id===id))all.push({name,issue,id,node,part});
+    if(!all.some(v=>v.id===id||!!part&&v.part===part&&v.issue===issue))all.push({name,issue,id,node,part});
   };
   for(const issue of [...report.issues,...report.drawingIssues,...trial?.errors??[]])put("装配检查",issue);
   const covered=new Set(rows.flatMap(r=>r.parts.map(p=>p.id)));
@@ -109,12 +74,6 @@ function findings(book:ConfigBook,report:Report,rows:UnitRow[],trial?:ConfigResu
     if(covered.has(m.id)||m.plate||(!m.configured&&m.kind!=="issue"&&!m.nameIssue))continue;
     const node=book.liveNodes.find(n=>nodeKeys(n).includes(m.id));
     for(const issue of problems(m))put(m.name+" · "+m.code,issue,node?.id,m.id);
-  }
-  for(const n of book.liveNodes) {
-    if(!n.enabled||n.mode==="group")continue;
-    for(const k of new Set(nodeKeys(n))){
-      if(!book.items.some(item=>item.id===k))put(n.name,"当前物料总库没有对应物料",n.id);
-    }
   }
   return all;
 }
@@ -131,34 +90,49 @@ function InspectPanel({book,spec,findings,report,review,reveal,trial}:{book:Conf
       {f.part&&review&&<a href={ruleLink(f.part,report.scope)} target="_blank" rel="noopener">定位装配 <ArrowUpRight size={14}/></a>}
       {f.node&&book.nodes.some(n=>n.id===f.node)&&<button onClick={()=>reveal(f.node!)}>查看规则</button>}
     </div>)}
-    <h3>技术图纸范围</h3>
-    <div className="ab-sheets">{Object.entries(report.drawings).map(([part,label])=><span key={part}>{label}</span>)}</div>
-    <small>按当前门型的技术模板预判。开孔复核和正式图纸仍由技术工作台处理。</small>
     <Boundaries target={book.target} nodes={book.liveNodes} spec={spec}/>
   </div>;
 }
 
-const blank:string[]=[];
-export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reload}:Props){
-  const [view,layout]=useState<View>("list"),[draft,params]=useState<ConfigSpec>();
-  const [search,find]=useState(""),[scope,filter]=useState<Role|"all"|"issues"|"base">("all");
-  const [picks,select]=useState<string[]>([]),[active,focus]=useState(""),[detail,show]=useState("");
-  const [fold,collapse]=useState<Set<string>>(new Set());
-  const [open,expand]=useState(false),[refresh,bump]=useState(0);
+type Fitting={picks:string[];undo?:string[];active:string};
+const empty:Fitting={picks:[],active:""};
+export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,manage,review,reload}:Props){
+  const [draft,params]=useState<ConfigSpec>(),[measured,measure]=useState(false);
+  const [search,find]=useState(""),[detail,show]=useState("");
+  const [fold,collapse]=useState<Set<string>>(new Set(["可选附件"]));
+  const [refresh,bump]=useState(0);
+  const [saved,store]=useState<Partial<Record<Hand,Fitting>>>({});
+  const [checked,check]=useState<string[]>([]);
+  const [request,setRequest]=useState<{name:string;keys:string[]}>();
   const [current,receive]=useState<{input:Input;data:Report}>(),[error,fail]=useState("");
   const [choices,available]=useState<Choice[]>(),[optionError,reject]=useState("");
   const [trial,record]=useState<ConfigResult>();
-  const refs=useRef(new Map<string,HTMLDivElement>());
+  const hand=spec.hinge as Hand;
+  const {picks,active,undo}=saved[hand]||empty;
+  function fit(values:Partial<Fitting>){
+    store(prev=>({...prev,[hand]:{...prev[hand]||empty,...values}}));
+  }
+  const focus=(id:string)=>fit({active:id});
+  const checking=page==="checks",list=page==="summary",stage=page==="stage",matrix=page==="compare";
+  const needed=measured||stage||checking;
   const input=useMemo(()=>({spec,target:book.target,picks}),[spec,book,picks,refresh]);
   const report=input===current?.input?current.data:undefined;
+  // Once an actual preview is requested, retain it across views of this exact
+  // cabinet. Never start measured work for the default rule directory.
+  const [requested,requestInput]=useState<Input>();
+  const enabled=needed&&!matrix&&page!=="rules";
+  useEffect(()=>{if(enabled)requestInput(input);},[enabled,input]);
   const stageInput=useMemo(()=>({...input,stamp:report?.stamp}),[input,report]);
+  useEffect(()=>{check([]);show("");setRequest(undefined);},[book,hand,measured]);
+  useEffect(()=>{if(entry&&entry.hand===hand)focus(entry.key);},[entry]);
+  const move=useMove(manage,()=>check([]),book);
   useEffect(()=>{
+    if(requested!==input)return;
     const c=new AbortController();
     fail("");available(undefined);reject("");record(undefined);
     inspect<Report>("report",input,c.signal).then(data=>{
       if(c.signal.aborted)return;
       receive({input,data});
-      // Heavy placement checks are independent of the installed list.
       if(!data.issues.length)inspect<{choices:Choice[]}>("choices",{...input,stamp:data.stamp},c.signal)
         .then(r=>{if(!c.signal.aborted)available(r.choices);})
         .catch(e=>{if(!c.signal.aborted)reject(failed(e));});
@@ -169,134 +143,156 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
         .catch(e=>{if(!c.signal.aborted)record({rows:[],warnings:[],errors:[failed(e)]});});
     }).catch(e=>{if(!c.signal.aborted)fail(failed(e));});
     return ()=>c.abort();
-  },[input,book]);
-  const rows=useMemo(()=>report?rowsFor(book,report,picks,choices):[],[book,report,picks,choices]);
-  const issues=useMemo(()=>report?findings(book,report,rows,trial):[],[book,report,rows,trial]);
-  const installed=rows.filter(r=>r.installed),base=installed.filter(r=>!r.extra);
-  const selected=rows.find(r=>r.id===active),info=rows.find(r=>r.id===detail);
-  const extra=rows.filter(r=>!r.installed&&r.role==="optional");
-  const grouped=new Map<string,UnitRow[]>();
-  const list:UnitRow[]=[];
-  for(const row of rows){
-    if(scope==="base"?(!row.installed||row.extra):scope==="issues"?!row.errors.length:scope!=="all"&&row.role!==scope)continue;
-    if(search&&![row.name,row.spec,row.section,row.cost,row.costStatus,...row.parts.flatMap(p=>[p.code,p.model])]
-        .join(" ").toLowerCase().includes(search.trim().toLowerCase()))continue;
-    const key=row.installed||row.role!=="optional"?row.section:"可选附件";
-    if(!grouped.has(key))grouped.set(key,[]);
-    grouped.get(key)!.push(row);list.push(row);
-  }
-  const groups=[...grouped.keys()].sort((a,b)=>Number(a==="可选附件")-Number(b==="可选附件"));
-  const selectRow=(r:UnitRow,inspect:boolean)=>{
-    focus(r.id);
-    if(inspect||view!=="stage"||!r.installed)show(r.id);
-  };
-  const pick=(key:string)=>{
-    const row=rows.find(r=>r.modelKeys.includes(key)&&r.installed);
-    if(!row)return;
-    find("");filter("all");focus(row.id);const next=new Set(fold);next.delete(row.section);collapse(next);
-    requestAnimationFrame(()=>refs.current.get(row.id)?.scrollIntoView({block:"nearest"}));
-  };
-  const change=(key?:string)=>{
+  },[input,book,requested]);
+  const rules=useMemo(()=>directory(book,hand),[book,hand]);
+  const actual=useMemo(()=>report?actualLines(book,rowsFor(book,report,picks,choices)):[],[book,report,picks,choices]);
+  const rows=measured?actual:rules;
+  const issues=useMemo(()=>{
+    if(!report)return [];
+    const all=findings(book,report,actual,trial);
+    if(optionError)all.push({id:"choices",name:"试装范围",issue:optionError});
+    for(const row of rules)for(const issue of row.errors){
+      const id=row.name+" / "+issue;
+      if(!all.some(v=>v.id===id||v.issue===issue&&((v.node===row.node&&!!v.node)||row.stock.some(s=>s.id===v.part))))
+        all.push({id,name:row.name,issue,part:row.stock[0]?.id,node:row.node});
+    }
+    return all;
+  },[book,report,actual,trial,rules,optionError]);
+  const info=rows.find(r=>r.id===detail);
+  function change(key?:string){
     if(!report)return;
     const next=key?picks.includes(key)?withoutPick(report,picks,key):[...picks,key]:[];
-    select(next);focus(key&&next.includes(key)?key:"");show("");filter("all");find("");
-  };
-  function download(){
-    const prefix="AE箱-"+door(spec)+"-"+spec.width+"x"+spec.height+"x"+spec.depth;
-    const version=book.source+" "+(book.live?"V"+book.live:"默认");
-    const about=[door(spec),caption(spec),version,picks.length?"临时试装":"生效标配"];
-    const columns=["门型","柜体参数","规则版本","来源"];
-    if(checking)exportRows(prefix+"-装配检查",[...columns,"项目","待核对内容"],issues.map(f=>[...about,f.name,f.issue]));
-    else exportRows(prefix+"-装配清单",[...columns,"部位","物料","规格","每台用量","带入方式","成本归属","附件核算","销售选型","三维装配","图纸范围","物料代码","图号及版次","异常"],
-      installed.map(r=>[...about,r.section,r.name,r.spec,r.qty,modes[r.role],r.cost,r.costStatus||"",r.sales,r.mount,r.route.join("、"),
-        r.parts.map(m=>m.code).join("、"),r.parts.map(m=>[m.model,m.version?"V"+m.version:""].join(" ")).join("、"),
-        [...r.errors,...report?.drawingIssues??[],...report?.issues??[]].join("、")]));
+    fit({picks:next,undo:picks,active:key&&next.includes(key)?key:""});show("");check([]);
   }
-  const tabs=[["all","当前装配",installed.length],...Object.entries(modes).map(([k,name])=>[k,name,
-    k==="optional"&&!choices?"…":rows.filter(r=>r.role===k).length] as const)] as const;
+  function revert(){fit({picks:undo??[],active:"",undo:undefined});}
   const retry=()=>bump(n=>n+1);
-  const isMatrix=!checking&&view==="compare";
-  const failedTrial=!!error&&picks.length>0;
-  return <section className="ab-main" aria-label="AE 箱装配总览">
+  const sections=[
+    {name:"标配物料",entries:order(rows.filter(r=>!r.extra&&(r.rule||r.installed)))},
+    ...(measured&&picks.length?[{name:"临时试装",entries:order(rows.filter(r=>r.installed&&r.extra))}]:[]),
+    {name:"可选附件",entries:order(rows.filter(r=>r.rule?r.extra:!r.installed&&r.role==="optional"))}
+  ];
+  const term=search.trim().toLowerCase();
+  const matches=(r:Line)=>!term||[r.name,r.spec,r.section,r.cost,r.costStatus,typeName(r),...r.items.flatMap(i=>[i.name,i.code,i.specification]),
+    ...r.stock.map(s=>s.model)].join(" ").toLowerCase().includes(term);
+  const selected=rows.filter(r=>checked.includes(r.id)&&canMove(r));
+  function download(){
+    const target="AE箱-"+doors[hand];
+    const basis=(r:Line)=>r.paths.flatMap(n=>n.rules.map(rule=>{
+      const tests=rule.groups.map(g=>g.map(c=>condition(c,book.liveNodes)).join(" 且 ")).join(" 或 ");
+      const i=book.items.find(i=>i.id===(rule.itemId||n.itemId));
+      return tests+" → "+(i?.name||n.name)+" "+quantity(rule.qty,spec.doors,i?.unit||"件");
+    })).join(" / ")||r.why;
+    const suffix=measured||checking?caption(spec):"生效规则";
+    if(checking)exportRows(target+"-装配检查",["门型","参数","项目","待核对内容"],issues.map(f=>[doors[hand],suffix,f.name,f.issue]));
+    else exportRows(target+(measured?"-试算清单":"-装配清单"),["门型","依据","分组","物料","类型","每台用量","装配方式","成本归属","装配依据","异常"],
+      sections.flatMap(g=>g.entries.filter(matches).map(r=>[doors[hand],suffix,g.name,r.name,typeName(r),r.qty,modes[r.role],r.cost,basis(r),r.errors.join("、")])));
+  }
+  const hasReport=!!report&&(!report.configured||report.revision===book.live&&report.source===book.source);
+  if(page==="rules")return null;
+  return <section className="ab-main" aria-label="AE 箱装配">
     <div className="ab-head">
-      <button className="ab-spec" onClick={()=>params(spec)}><SlidersHorizontal/><span>{caption(spec)}</span><ChevronDown/></button>
-      {!checking&&<div className="ab-switch" aria-label="清单视图">{tools.filter(([key])=>key!=="stage"||book.previewModels).map(([key,name,Icon])=>
-        <button key={key} aria-pressed={view===key} onClick={()=>layout(key)}><Icon/>{name}</button>)}</div>}
-      {!isMatrix&&<button className="ab-action" onClick={download} disabled={!report||!!error||checking&&!trial}><Download/>{checking?"导出检查":"导出清单"}</button>}
+      {list&&<label className="ab-search"><Search/><input placeholder="查找物料、型号或图号" aria-label="查找装配项" value={search}
+        onChange={e=>{find(e.target.value);check([]);}}/>
+        {search&&<button aria-label="清除查找" onClick={()=>find("")}><X/></button>}</label>}
+      {list&&!!selected.length&&<><Menu.Root modal={false}><Menu.Trigger className="ab-action" disabled={!manage}>
+        批量调整 {selected.length} <ChevronDown/></Menu.Trigger><Menu.Portal><Menu.Content className="ad-menu" sideOffset={4}>
+        {move.options(selected)}</Menu.Content></Menu.Portal></Menu.Root><button className="ab-action" onClick={()=>check([])}>取消</button></>}
+      {move.banner}
+      <div className="ad-tools">
+        <button className="ab-spec" onClick={()=>params(spec)}><SlidersHorizontal/>
+          <span>{needed?(stage?"预览参数　":"试算　")+caption(spec):"参数试算"}</span><ChevronDown/></button>
+        {measured&&!checking&&!stage&&<button className="ab-action" onClick={()=>measure(false)}>退出试算</button>}
+        {(list||checking)&&<button className="ab-action" onClick={download} disabled={needed&&(!hasReport||!!error||checking&&!trial||list&&(!choices||!!optionError))}>
+          <Download/>{checking?"导出检查":"导出清单"}</button>}
+      </div>
     </div>
-    {!report&&<div className="ab-loading" role="status">{error||"正在匹配装配规则…"}
+    {!matrix&&needed&&!report&&<div className="ab-loading" role="status">{error||"正在读取装配…"}
       {error&&<div className="std-actions">
-        {failedTrial&&<Button size="sm" variant="secondary" onClick={()=>select(picks.slice(0,-1))}>撤回试装</Button>}
+        {!!picks.length&&<Button size="sm" variant="secondary" onClick={()=>fit({picks:[],undo:picks,active:""})}>清除试装</Button>}
         <Button size="sm" onClick={retry}>重试</Button>
       </div>}
     </div>}
-    {report&&report.configured&&(book.live!==report.revision||book.source!==report.source)?
-      <div className="ab-loading">生效版本有变更，请重新读取。<Button size="sm" onClick={reload}>重新读取</Button></div>:
-      report&&<>
-      {!isMatrix&&<div className="ab-metrics">
-        <button className="ab-standard-count" aria-pressed={scope==="base"} disabled={checking}
-          title="只看每台标配，包含跟随件、工艺和柜体板件" onClick={()=>{
-            filter(scope==="base"?"all":"base");find("");collapse(new Set());
-          }}>标配 <strong key={base.length} aria-live="polite">{base.length} 项</strong></button>
-        {picks.length>0&&<button onClick={()=>change()} className="ab-action"><RotateCcw/>清除试装 {picks.length}</button>}
-        {!checking&&tabs.map(([k,name,count])=><button key={k} aria-pressed={scope===k} onClick={()=>{
-          filter(scope===k?"all":k as Role|"all");find("");collapse(new Set());if(k==="optional")expand(true);
-        }}>{name}<b>{count}</b></button>)}
-        {!checking&&<label className="ab-search"><Search/><input placeholder="物料、图号、成本归属" aria-label="查找装配项" value={search} onChange={e=>find(e.target.value)}/>
-          {search&&<button aria-label="清除查找" onClick={()=>find("")}><X/></button>}</label>}
-      </div>}
-      {!isMatrix&&!checking&&!!picks.length&&<div className="ab-chips" aria-label="已试装">
-        {picks.map(id=><button key={id} onClick={()=>change(id)}>试装 · {rows.find(r=>r.temporary===id)?.name||"附件"} <X/></button>)}</div>}
-      {!isMatrix&&!checking&&!!issues.length&&<button className="ab-notice" onClick={()=>show("@issues")}>
-        <CircleAlert/>{issues.length} 项待核对 · {issues[0].issue}<ChevronRight/></button>}
-      {!checking&&!isMatrix&&optionError&&<button className="ab-notice" onClick={retry}>选配 · {optionError}　重新读取</button>}
-      {checking?<InspectPanel {...{book,spec,report,reveal,review,trial}} findings={issues}/>:
-      isMatrix?<Compare {...{spec,book}}/>:
-      <div className="ab-content" data-model={view==="stage"}>
-        {view==="stage"&&<AssemblyStage input={stageInput} highlight={selected?.modelKeys??blank} pick={pick}/>}
+    {matrix?<DoorMatrix {...{spec,book,measured,locate}}/>:
+      needed&&report&&!hasReport?<div className="ab-loading">生效版本已变更<Button size="sm" onClick={reload}>重新读取</Button></div>:
+      (!needed||hasReport)&&<>
+      {needed&&!checking&&!!report?.issues.length&&<button className="ab-notice" onClick={()=>go("checks")}><CircleAlert/>{report.issues[0]} · 装配检查</button>}
+      {checking&&report?<InspectPanel {...{book,spec,report,reveal,review,trial}} findings={issues}/>:
+      stage&&report?<AssemblyViewer rows={actual} input={stageInput} {...{active,focus,change,retry}} ready={!!choices} request={request} consumed={()=>setRequest(undefined)}
+        undo={undo?revert:undefined} problem={optionError||report.issues.join(" · ")}/>:
+      list&&<>
+        {measured&&optionError&&<button className="ab-notice" onClick={retry}>{optionError} · 重新读取</button>}
+        {measured&&(picks.length>0||undo)&&<div className="ad-chips">
+          {undo&&<button onClick={revert}><RotateCcw/>撤销试装</button>}
+          {!!picks.length&&<button onClick={()=>change()}>清除试装</button>}</div>}
         <div className="ab-scroll ab-list">
-          <div className="ab-grid ab-heading"><span>物料 / 套件</span><span>每台用量</span><span>配置方式</span>
-            <span>销售选型</span><span>三维装配</span><span>技术出图</span><span>成本归属</span><span/></div>
-          {groups.map(section=>{
-            const option=section==="可选附件",items=grouped.get(section)!;
-            const closed=!search&&(option?!open:fold.has(section));
-            return <div className="ab-group" key={section}>
+          <div className="ad-grid ad-label"><span>物料 / 套件</span><span>物料类型</span><span>每台用量</span>
+            <span>装配方式</span><span>三维规则</span><span>成本归属</span><span>操作</span></div>
+          {sections.map(({name,entries})=>{
+            const items=entries.filter(matches),closed=!term&&fold.has(name),optional=name==="可选附件";
+            if(term&&!items.length)return null;
+            return <section key={name} className="ad-group" data-option={optional}>
               <button className="ab-group-name" aria-expanded={!closed} onClick={()=>{
-                if(search)find("");
-                if(option)expand(closed);else{const next=new Set(fold);if(closed)next.delete(section);else next.add(section);collapse(next);}
-              }}><ChevronRight/>{section} <small>{items.length}</small></button>
-              {!closed&&items.map(row=><div key={row.id} className="ab-line"
-                ref={el=>{if(el)refs.current.set(row.id,el);else refs.current.delete(row.id);}}
-                data-active={active===row.id} data-role={row.role} data-warn={!!row.errors.length}>
-                <button className="ab-grid" aria-label={row.name+" "+row.qty+" "+row.mount+" · 成本归属 "+row.cost+(row.costStatus||"")} onClick={()=>selectRow(row,false)}>
-                  <strong>{row.name}</strong><b>{row.qty}</b><span className="ab-role">{modes[row.role]}</span>
-                  <span>{row.sales}</span><span className="ab-match"><i/>{row.mount}</span><span>{row.drawing}</span>
-                  <span className="ab-cost" data-cost={row.cost} title={costBasis(row)}>{row.cost}
-                    {row.costStatus?.startsWith("待")&&<small>{row.costStatus}</small>}</span>
-                  <span/>
-                </button>
-                <div className="ab-end">
-                  {row.temporary&&<button className="ab-try" onClick={()=>change(row.temporary)}>{row.installed?<X/>:<Plus/>}{row.installed?"移除":"试装"}</button>}
-                  <button title="查看装配依据" aria-label={row.name+" · 装配依据"} onClick={()=>selectRow(row,true)}>
-                    {view==="stage"?<ScanEye/>:<ChevronRight/>}</button>
-                </div>
-              </div>)}
-            </div>;
+                const next=new Set(fold);
+                if(term)find("");
+                if(closed)next.delete(name);else next.add(name);collapse(next);
+              }}><ChevronRight/>{name}<b>{optional&&measured&&!choices?"…":items.length}</b>
+                {!measured&&<small>{optional?"含随件":"按规则"}</small>}</button>
+              {!closed&&items.map(r=>{
+                const movable=book.review&&canMove(r),mark=checked.includes(r.id);
+                const ready=r.stock.length>0&&r.stock.every(s=>{
+                  const status=s.scopes[scopeOf(hand)];
+                  return status?.technical&&status.configured&&!status.nameIssue&&status.kind!=="issue";
+                });
+                const icon=r.stock.find(s=>s.image)?.image;
+                const label=r.id==="@foam"||r.id==="@innerFoam"?"工艺轨迹":ready?"有装配规则":r.id.startsWith("@inner/")||r.items[0]?.kind==="inner"?"随内门":"需核对三维规则";
+                const select=()=>{focus(detailKey(r));show(r.id);};
+                const preview=()=>locate(hand,detailKey(r));
+                return <div className="ad-grid ad-line" key={r.id} data-current={mark||active===detailKey(r)||active===r.id}>
+                  <div className="ad-title">
+                    {book.review&&<span className="ad-tick">{movable&&<input type="checkbox" checked={mark} disabled={!manage}
+                      aria-label={"选择 "+r.name} onChange={()=>check(mark?checked.filter(k=>k!==r.id):[...checked,r.id])}/>}</span>}
+                    <button className="ad-product" onClick={select} title={r.name+" · "+r.why}>
+                      {r.owner&&<CornerDownRight/>}
+                      <span className="ad-thumb"><Package/>{icon&&<img src={icon} loading="lazy" decoding="async" alt="" onError={e=>e.currentTarget.hidden=true}/>}</span>
+                      <strong>{r.name}</strong>
+                    </button>
+                  </div>
+                  {movable?<Menu.Root modal={false}><Menu.Trigger className="ad-kind" disabled={!manage} title={manage?"调整物料类型":"请先保存草稿或等待读取完成"}>
+                    {typeName(r)}<ChevronDown/></Menu.Trigger><Menu.Portal><Menu.Content className="ad-menu" sideOffset={4}>{move.options([r])}</Menu.Content></Menu.Portal></Menu.Root>:
+                    <span>{typeName(r)}</span>}
+                  <button className="ad-qty" onClick={select} title={r.why}>{r.qty}</button>
+                  <button data-role={r.role} className="ad-method" onClick={select}>{r.owner&&r.role==="linked"?"随主件":modes[r.role]}</button>
+                  <button className="ad-model" data-missing={label==="需核对三维规则"} onClick={select} aria-label={label} title={label}>
+                    {label==="需核对三维规则"?<CircleAlert/>:ready?<Box/>:<Network/>}</button>
+                  <span className="ad-cost" title={costBasis(r)}>{r.cost}{r.costStatus?.startsWith("待")&&<small>{r.costStatus}</small>}</span>
+                  <div className="ad-end">
+                    {r.temporary&&<button className="ad-try" onClick={()=>change(r.temporary)}>{r.installed?"移除":"试装"}</button>}
+                    <Menu.Root modal={false}><Menu.Trigger aria-label={r.name+" · 更多操作"}><Ellipsis/></Menu.Trigger>
+                      <Menu.Portal><Menu.Content className="ad-menu" align="end" sideOffset={4}>
+                        <Menu.Item onSelect={select}>查看装配依据</Menu.Item>
+                        {!!r.node&&book.nodes.some(n=>n.id===r.node)&&<Menu.Item onSelect={()=>reveal(r.node!)}>定位规则</Menu.Item>}
+                        {book.previewModels&&(r.installed||r.rule&&!r.extra)&&<Menu.Item onSelect={preview}>三维定位</Menu.Item>}
+                        {optional&&r.role==="optional"&&!measured&&book.previewModels&&<Menu.Item onSelect={()=>{setRequest({name:r.name,keys:r.items.map(i=>i.id)});go("stage");}}>预览试装</Menu.Item>}
+                      </Menu.Content></Menu.Portal>
+                    </Menu.Root>
+                  </div>
+                </div>;
+              })}
+            </section>;
           })}
-          {!list.length&&<div className="std-empty">{!choices&&scope==="optional"?"正在核对销售选配…":"没有符合条件的装配项"}</div>}
-          {!extra.length&&choices&&scope==="all"&&!search&&!report.issues.length&&<small className="ab-tail">当前条件下没有其他可选附件</small>}
+          {term&&!rows.some(matches)&&<div className="std-empty">没有符合条件的物料</div>}
         </div>
-      </div>}
       </>}
-    <Dialog open={!!detail} onOpenChange={v=>{if(!v)show("");}}>
-      <DialogContent className="arc-workbench-theme std-dialog ab-dialog" title={info?.name||"装配检查"} closeLabel="关闭" aria-describedby={undefined}>
-        {info&&report&&<Why {...{book,report,review,trial}} row={info} edit={id=>{show("");reveal(id);}}/>}
-        {detail==="@issues"&&report&&<InspectPanel {...{book,spec,report,review,trial}} findings={issues} reveal={id=>{show("");reveal(id);}}/>}
+    </>}
+    {move.dialog}
+    <Dialog open={!!info} onOpenChange={v=>{if(!v)show("");}}>
+      <DialogContent className="arc-workbench-theme std-dialog ab-dialog" title={info?.name||"装配依据"} closeLabel="关闭" aria-describedby={undefined}>
+        {info&&<Why {...{book,hand,review}} trial={measured?trial:undefined} row={info} edit={id=>{show("");reveal(id);}}/>}
       </DialogContent>
     </Dialog>
     <Dialog open={!!draft} onOpenChange={v=>{if(!v)params(undefined);}}>
-      <DialogContent className="arc-workbench-theme std-dialog ab-dialog" title="柜体参数" closeLabel="关闭" aria-describedby={undefined}>
-        {draft&&<form onSubmit={e=>{e.preventDefault();if(valid(draft)){select([]);show("");focus("");find("");filter("all");
+      <DialogContent className="arc-workbench-theme std-dialog ab-dialog" title="参数试算" closeLabel="关闭" aria-describedby={undefined}>
+        {draft&&<form onSubmit={e=>{e.preventDefault();if(valid(draft)){store({});show("");measure(true);check([]);
           setSpec(forDoor(draft,draft.hinge));params(undefined);}}}>
           <div className="std-dims">
             {(["width","height","depth","thickness"] as const).map((k,i)=><label key={k}>{["柜宽","柜高","柜深","箱体料厚"][i]}（mm）
@@ -307,7 +303,7 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
           </div>
           <p>按每台试算。更改参数会清除临时选配，不写入报价。</p>
           <div className="std-actions std-footer"><Button type="button" size="sm" variant="secondary" onClick={()=>params(undefined)}>取消</Button>
-            <Button type="submit" size="sm" disabled={!valid(draft)}>更新装配</Button></div>
+            <Button type="submit" size="sm" disabled={!valid(draft)}>应用参数</Button></div>
         </form>}
       </DialogContent>
     </Dialog>

@@ -253,6 +253,64 @@ def read(db, company, query, editable):
                 history=history, sample=bool(nodes and not current))
 
 
+def describe_assembly(db, company, result, roots):
+    """Add read-only library evidence to editor responses, never to a saved tree or BOM."""
+    if result["target"] not in standards.AE["doors"]:
+        return
+    import ae_model_index
+    import ae_sales
+    import material_assembly
+    import mount_reviews
+    import price_library
+    import sales_material_parts
+    import sales_supplies
+
+    book = ae_sales.catalogue(db, company)
+    evidence = ae_model_index.project(db, company, book, roots, active_only=True) if book else {}
+    models = evidence.get("modelIndex", {})
+    states = evidence.get("materialAssembly", {})
+    directory = material_catalog.directory.read_items(db, company)
+    stock = sales_supplies.current_catalog(db, company)
+    _, bindings = sales_material_parts.cost_book(db, company)
+    # Project hand restrictions using the exact same OR/AND predicate as the material library.
+    # Dimensions, stock and mounting measurements are deliberately left unresolved.
+    result["branches"] = {
+        hand: {n["id"]: [i for i, rule in enumerate(n["rules"]) if material_assembly._applies(rule, hand)]
+               for n in result["liveNodes"] if n["rules"]}
+        for target, hand in mount_reviews.SCOPES.values() if target == result["target"]}
+    # Structure-only parts can be absent from the sellable inventory. Keep
+    # their links outside the editor choices and the set of chargeable rows.
+    plate = [dict(id=k, name=directory[k]["name"], code=material_assembly.PLATE,
+                  kind=directory[k]["kind"], unit="块", specification=directory[k]["specification"],
+                  measure="piece", priced=False)
+             for k, info in models.items() if info["code"] == material_assembly.PLATE and
+             not info.get("host") and any(scope.split(":")[0] == result["target"]
+                                         for scope in states.get(k, {}).get("doors", {}))]
+    result["structure"] = plate
+    refs = {}
+    for item in [*result["items"], *plate]:
+        for key in [p["id"] for p in item.get("parts", [])] or [item["id"]]:
+            if key not in directory:
+                continue
+            entry = directory[key]
+            raw = stock.get(key, {})
+            info = models.get(key, {})
+            doors = states.get(key, {}).get("doors", {})
+            binding = bindings.get(key)
+            fixed = sales_material_parts.fixed_post(raw, raw.get("price"), binding)
+            data = dict(id=key, group=entry["cabinetGroup"], targets=entry["targets"], kind=entry["kind"],
+                        priceReady=Decimal(str(raw.get("price") or 0)) > 0, bound=bool(binding), fixed=bool(fixed),
+                        model=info.get("model") or "", version=info.get("version"), plate=entry["code"] == material_assembly.PLATE,
+                        issue=info.get("issue") or "", present=bool(info.get("present")), scopes={})
+            if result.get("previewModels") and info.get("present") and raw.get("thumbnail"):
+                data["image"] = price_library.preview_url(key, "thumbnail", "version=" + str(info.get("version")))
+            for scope, state in doors.items():
+                data["scopes"][scope] = {k: state.get(k) for k in (
+                    "kind", "label", "why", "usage", "technical", "nameIssue", "configured", "sales", "guard")}
+            refs[key] = data
+    result["references"] = refs
+
+
 def _trial_lengths(nodes, spec, items, rule):
     """Use the same door paths as assembly, keeping manual trial quantities local."""
     measurements = dict(spec.get("measurements", {}))
@@ -866,7 +924,7 @@ def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
     from sales_supplies import MOUNT_CODES
     unit = sales_assembly.unit_scope(sheet)
     costs, option_method = _cost_destinations(db, company, sheet, picks)
-    evidence = ae_model_index.project(db, company, cabinet.book, roots)
+    evidence = ae_model_index.project(db, company, cabinet.book, roots, active_only=True)
     scope = cabinet.scope
     records = []
     for key, info in evidence["modelIndex"].items():

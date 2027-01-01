@@ -90,14 +90,14 @@ def _removed(db, company, info, rows, current):
     return removed, saved_ids
 
 
-def project(db, company, book, roots):
+def project(db, company, book, roots, *, active_only=False):
     import material_assembly
     from price_library import asset_path
     info = material_catalog.catalog(db, company)
     rows = material_directory.read_items(db, company)
-    assembly = material_assembly.view(db, company, book, rows=rows, info=info)
+    assembly = material_assembly.view(db, company, book, rows=rows, info=info, candidates=not active_only)
     current = {k for k, row in rows.items() if material_catalog.ae_models(info, row["targets"])}
-    removed, saved = _removed(db, company, info, rows, current)
+    removed, saved = ({}, set()) if active_only else _removed(db, company, info, rows, current)
     meta = {key: json.loads(raw) for key, raw in db.execute(
         "SELECT id,metadata FROM price_catalog WHERE company=? AND archived=0 AND kind IN ('accessory','auxiliary')",
         (company,))}

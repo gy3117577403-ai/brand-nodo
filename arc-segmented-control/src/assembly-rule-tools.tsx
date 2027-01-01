@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import Button from "./arc/button/button";
 import {loadBook, previewBook, type ConfigBook, type ConfigSpec, type ConfigNode} from "./standard-api";
 import {condition, failed, forDoor, nodeKeys} from "./assembly-readout";
@@ -77,6 +77,11 @@ export function Reuse({book,nodes,apply}:{book:ConfigBook;nodes:ConfigNode[];app
 type Sample={value:number;text:string;warn:boolean};
 export function Boundaries({nodes,spec,target}:{nodes:ConfigNode[];spec:ConfigSpec;target:string}) {
   const [current,choose]=useState(""),[busy,wait]=useState(false),[samples,set]=useState<Sample[]>([]);
+  const work=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    set([]);wait(false);
+    return ()=>work.current?.abort();
+  },[nodes,spec,target]);
   const cuts=new Map<string,{node:ConfigNode;field:string;value:number;label:string}>();
   for(const node of nodes)if(node.enabled)for(const test of node.rules.flatMap(r=>r.groups.flat())) {
     if(!["width","height","depth","thickness","doorWidth","doorHeight"].includes(test.field)||!Number.isFinite(Number(test.value)))continue;
@@ -86,6 +91,9 @@ export function Boundaries({nodes,spec,target}:{nodes:ConfigNode[];spec:ConfigSp
   if(!cuts.size)return null;
   const active=cuts.get(current)||[...cuts.values()][0];
   async function check(){
+    work.current?.abort();
+    const stop=new AbortController();
+    work.current=stop;
     wait(true);set([]);
     const {node,field,value}=active;
     const step=field==="thickness"?.1:1;
@@ -105,17 +113,17 @@ export function Boundaries({nodes,spec,target}:{nodes:ConfigNode[];spec:ConfigSp
         if(n?.mode==="optional")selected.add(id);
       }
       try {
-        const r=await previewBook(target,nodes,{...dims,selected:[...selected],measurements:{}});
+        const r=await previewBook(target,nodes,{...dims,selected:[...selected],measurements:{}},stop.signal);
         const hit=r.rows.find(p=>p.id===node.id);
         const text=hit?hit.name+" · "+(hit.quantity==null?"按模型取量":hit.quantity+" "+hit.unit):"未命中";
         return {value:v,text:[text,...r.errors.slice(0,2)].join(" · "),warn:!!r.errors.length};
       } catch(e){return {value:v,text:failed(e),warn:true};}
     }));
-    set(rows);wait(false);
+    if(!stop.signal.aborted){set(rows);wait(false);}
   }
   return <div className="ab-boundary">
     <div className="std-actions"><b>边界试算</b>
-      <select value={current||[...cuts.keys()][0]} disabled={busy} onChange={e=>{choose(e.target.value);set([]);}}>
+      <select value={cuts.has(current)?current:[...cuts.keys()][0]} disabled={busy} onChange={e=>{choose(e.target.value);set([]);}}>
         {[...cuts].map(([k,t])=><option key={k} value={k}>{t.label} mm</option>)}</select>
       <Button size="sm" variant="secondary" disabled={busy} onClick={check}>{busy?"计算中…":"比较临界前后"}</Button></div>
     {samples.map(row=><p className={row.warn?"std-warn":""} key={row.value}>{row.value} mm　{row.text}</p>)}

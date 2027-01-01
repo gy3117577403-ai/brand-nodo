@@ -19,7 +19,14 @@ export type ConfigSpec = {
   doorHeight: number; doorWidth: number; doors: number;
   material: string; door: string; hinge: string; selected: string[]; measurements: Record<string, number>;
 };
+export type StockRef = {
+  id:string;group:string;kind:string;targets:string[];priceReady:boolean;bound:boolean;fixed:boolean;
+  image?:string;model:string;version:number;plate:boolean;present:boolean;issue:string;
+  scopes:Record<string,{kind:string;label:string;why:string;technical:boolean;nameIssue:boolean;
+    configured:boolean;sales:boolean;usage:string;guard?:string}>;
+};
 export type ConfigBook = {
+  structure?:ConfigItem[];references?:Record<string,StockRef>; branches?:Record<string,Record<string,number[]>>;
   targets: { code: string; name: string; parent: string; displayCode?: string; selectionPaused?: boolean }[];
   target: string; items: ConfigItem[]; editable: boolean; nodes: ConfigNode[];
   revision: number; published: number; sample: boolean;

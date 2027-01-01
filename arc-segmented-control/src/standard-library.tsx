@@ -6,8 +6,8 @@ import { StandardNodeEditor } from "./standard-node-editor";
 import { materialsChanged, notifyMaterialsChanged } from "./material-events";
 import { loadBook, previewBook, saveBook, type ConfigBook, type ConfigNode, type ConfigResult, type ConfigSpec } from "./standard-api";
 import profile from "./ae-linkage.json" with {type:"json"};
-import { PanelLeft, GitCompare, ClipboardCheck, Network, ListTree } from "lucide-react";
-import {AssemblyOverview} from "./assembly-overview";
+import { PanelLeft, GitCompare, ClipboardCheck, Network, ListTree, Box, Columns3, Check, X } from "lucide-react";
+import {AssemblyOverview, type AssemblyPage} from "./assembly-overview";
 import {hands, doors, forDoor, modelOf, type Hand} from "./assembly-readout";
 import {Boundaries, CompareRevision, dependents, Diff, Reuse} from "./assembly-rule-tools";
 import "./standard-library.css";
@@ -132,8 +132,20 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
   const [result,setResult] = useState<ConfigResult>();
   const [restore,setRestore] = useState(0);
   const [diff,compare]=useState(0);
-  const [page,go]=useState<"summary"|"rules"|"checks">("summary");
-  const [compact,collapse]=useState(false);
+  const [page,go]=useState<AssemblyPage>("summary");
+  const [rail,setRail]=useState(()=>{
+    try{return localStorage.getItem("nodo.assembly.rail")==="closed";}catch{return false;}
+  });
+  const [stageRail,toggleStage]=useState(false);
+  const compact=page==="stage"?!stageRail:rail;
+  function collapse(value:boolean){
+    if(page==="stage"){toggleStage(!value);return;}
+    setRail(value);
+    try{localStorage.setItem("nodo.assembly.rail",value?"closed":"open");}catch{/* session only */}
+  }
+  const [searching,searchSeries]=useState(false);
+  const [entry,setEntry]=useState<{key:string;hand:Hand}>();
+  const [prior,setPrior]=useState<ConfigResult>();
   const [properties,inspect]=useState(false);
   const [liveSpec,setLiveSpec]=useState(()=>initialSpec("AE-101"));
   const leave = useRef<()=>void>(()=>{});
@@ -163,10 +175,12 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     const context=ae?forDoor(liveSpec,direction):initialSpec(next.target);
     if(ae)setLiveSpec(context);
     setFocused("");inspect(false);setFold(new Set());setSpec(context);
-    go(!ae||historical?"rules":"summary");compare(0);
+    if(!ae||historical)go("rules");
+    else if(!hand||page==="stage"&&!next.previewModels)go("summary");
+    compare(0);
     setResult(undefined);show(undefined);
   }
-  async function read(target?:string, revision?:number,hand?:Hand) {
+  async function read(target?:string, revision?:number,hand?:Hand,position?:string) {
     token.current?.abort();
     const controller=new AbortController();
     token.current=controller;
@@ -174,7 +188,11 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     try {
       const next=await loadBook(target,controller.signal,revision);
       if(!controller.signal.aborted) {
-        adopt(next,revision!==undefined,hand);
+        if(book?.target===next.target&&!revision&&!hand&&!dirty){
+          markChanged(false);setBook(next);setNodes(next.nodes);setResult(undefined);
+          if(!next.previewModels&&page==="stage")go("summary");
+        }else adopt(next,revision!==undefined,hand);
+        if(hand&&position&&next.previewModels){go("stage");setEntry({key:position,hand});}
         if(!book && start?.item) {
           const item=next.items.find(i=>i.parts?.some(part=>part.id===start.item))?.id ?? start.item;
           const node=next.nodes.find(n=>n.itemId===item || n.rules.some(r=>r.itemId===item));
@@ -241,6 +259,12 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     if(next!==target)ask(()=>read(next,undefined,hand));
     else {setLiveSpec(forDoor(liveSpec,hand));setSpec(forDoor(spec,hand));}
   };
+  const locate=(hand:Hand,key:string)=>{
+    if(busy||!book.previewModels)return;
+    const next=modelOf(hand);
+    if(next!==target){ask(()=>read(next,undefined,hand,key));return;}
+    changeDoor(hand);go("stage");setEntry({key,hand});
+  };
   const label = targets.find(t=>t.code===target)?.name || target;
   const subtree = current ? branch(nodes,current.id) : new Set<string>();
   const blocked=dependents(nodes,subtree);
@@ -285,7 +309,12 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
   }
   async function check(intent:"trial"|"publish"|"check") {
     setBusy(intent==="trial"?"正在试算":"检查配置");setError("");setResult(undefined);show(intent);
-    try {setResult(await previewBook(target,nodes,spec));}
+    setPrior(undefined);
+    try {
+      const [after,before]=await Promise.all([previewBook(target,nodes,spec),
+        intent==="publish"&&book?.liveNodes.length?previewBook(target,book.liveNodes,spec).catch(()=>undefined):undefined]);
+      setPrior(before);setResult(after);
+    }
     catch(e){setError(failure(e));}
     finally{setBusy("");}
   }
@@ -313,40 +342,46 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
           <button key={hand} disabled={!!busy||!targets.some(t=>t.code===modelOf(hand))}
             aria-pressed={liveSpec.hinge===hand} onClick={()=>changeDoor(hand)}>{doors[hand]}</button>)}</div>}
         <span role="status">{busy&&!panel?<Loading label={busy}/> : <>
-          {ae?target+" · ":""}{rules?versions:live}{dirty?" · 草稿未保存":!rules&&revision!==published?" · 有草稿":""}
+          {rules?versions:live.startsWith("已发布")?live:""}{dirty?" · 草稿未保存":!rules&&revision!==published?" · 有草稿":""}
         </>}</span>
         {changed&&dirty&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>ask(()=>read(target))}>总库已更新 · 重新读取</Button>}
       </div>
       <div className="std-actions">
         {ae&&<div className="ab-tabs" aria-label="装配库视图">
-          <button aria-pressed={page==="summary"} disabled={!!busy} onClick={()=>go("summary")}><ListTree/>装配总览</button>
-          <button aria-pressed={rules} disabled={!!busy} onClick={()=>go("rules")}><Network/>配置规则</button>
-          <button aria-pressed={page==="checks"} disabled={!!busy} onClick={()=>go("checks")}><ClipboardCheck/>装配检查</button>
+          {([["summary","装配清单",ListTree],["rules","装配规则",Network],["stage","三维预览",Box],["compare","门型对比",Columns3]] as const)
+            .filter(([id])=>id!=="stage"||book.previewModels).map(([id,name,Icon])=>
+              <button key={id} aria-pressed={page===id} disabled={!!busy} onClick={()=>go(id)}><Icon/>{name}</button>)}
         </div>}
+        {ae&&<button className="ab-action" aria-pressed={page==="checks"} disabled={!!busy} onClick={()=>go(page==="checks"?"summary":"checks")}><ClipboardCheck/>装配检查</button>}
         <Button variant="ghost" size="sm" disabled={!!busy} onClick={()=>{compare(0);show("history");}}><History size={15}/> 版本记录</Button>
       </div>
     </header>
     {error&&!panel&&<div role="alert" className="std-actions std-warn">{error}
       <Button variant="secondary" size="sm" onClick={()=>ask(()=>read(target))}>重新读取</Button></div>}
     <div className="ab-layout" data-collapsed={compact}>
-      {!compact&&<nav aria-label="产品系列" className="std-targets"><h3>产品系列</h3>
-        <label className="std-search"><Search size={15}/><input aria-label="查找柜型" placeholder="查找柜型" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+      <nav aria-label="产品系列" className="std-targets" hidden={compact}>
+        <div className="std-head"><h3>产品系列</h3>
+          <button aria-label={searching?"收起搜索":"查找系列"} onClick={()=>{searchSeries(!searching);setFilter("");}}>
+            {searching?<X size={15}/>:<Search size={15}/>}</button>
+        </div>
+        {searching&&<label className="std-search"><Search size={15}/><input autoFocus aria-label="查找柜型" placeholder="名称或编码"
+          value={filter} onKeyDown={e=>{if(e.key==="Escape"){setFilter("");searchSeries(false);}}} onChange={e=>setFilter(e.target.value)}/></label>}
         {groups.map(group=><div key={group[0].code}>
           {group.filter(t=>t.code!=="AE-101"&&t.code!=="AE-202"||!group.some(p=>p.code==="AE")).map((t,i)=>{
             const code=t.code==="AE"&&targets.some(k=>k.code==="AE-101")?"AE-101":t.code;
             const active=t.code==="AE"?ae||target==="AE":t.code===target;
             return <button key={t.code} data-child={i>0||undefined} aria-current={active}
+              title={[t.name,t.displayCode||t.code,["JA","JE"].includes(t.code)?"AE 历史映射":""].filter(Boolean).join(" · ")}
               disabled={!!busy} onClick={()=>{if(!active||target==="AE"&&code!==target)ask(()=>read(code));}}>
-              {t.name}{!t.name.includes(t.displayCode||t.code)&&<small title={t.code}>{t.displayCode||t.code}</small>}
-              {t.selectionPaused&&<small>暂停新选型</small>}
-              {["JA","JE"].includes(t.code)&&<small>AE 历史映射</small>}</button>;
+              <span>{t.name}</span>{t.selectionPaused&&<small>暂停</small>}{active&&<Check size={15}/>}</button>;
           })}
         </div>)}
         {!groups.length&&<p>未找到柜型</p>}
-      </nav>}
-      {!rules?<AssemblyOverview key={target+liveSpec.hinge} book={book} spec={liveSpec} checking={page==="checks"}
-        review={review&&book.review} reload={()=>ask(()=>read(target))}
-        setSpec={s=>{setLiveSpec(s);setSpec(s);}} reveal={reveal}/>:
+      </nav>
+      {ae&&<AssemblyOverview book={book} spec={liveSpec} page={page} go={go} entry={entry} locate={locate}
+        review={review&&book.review} manage={book.review&&!busy&&!dirty&&!changed} reload={()=>ask(()=>read(target))}
+        setSpec={s=>{setLiveSpec(s);setSpec(s);}} reveal={reveal}/>}
+      {rules&&
       <section className="ab-editor">
         <div className="std-head ab-editor-tools">
           <div className="std-actions">
@@ -406,6 +441,7 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
           <p>应用于 {target==="AE-101"?"AE 箱左单门和右单门":target==="AE-202"?"AE 箱双开门":label}
             {book.inherited.length?" · 沿用此规则的柜型 "+book.inherited.join("、"):""}。新选型和新装配生效，历史报价和工程修订保持原版本。</p>
           <Diff from={book.liveNodes} to={nodes}/>
+          {result&&<RuleImpact before={prior} after={result} spec={spec} items={items}/>}
         </>}
         {panel==="check"&&result&&<Boundaries {...{target,nodes,spec}}/>}
         {(panel==="trial"||panel==="check"||panel==="publish")&&result&&<>
@@ -452,5 +488,22 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
         </div>
       </DialogContent>
     </Dialog>
+  </section>;
+}
+
+function RuleImpact({before,after,spec,items}:{before?:ConfigResult;after:ConfigResult;spec:ConfigSpec;items:ConfigBook["items"]}){
+  const describe=(row:ConfigResult["rows"][number]|undefined)=>{
+    if(!row)return "—";
+    const item=items.find(i=>i.id===row.itemId);
+    return [item?.name||row.name,item?.specification,row.quantity==null?"按模型":row.quantity+" "+row.unit].filter(Boolean).join(" · ");
+  };
+  if(!before||before.errors.length||after.errors.length)return <p className="std-warn">无完整的前后试算结果，请核对上方规则差异。</p>;
+  const keys=new Set([...before.rows,...after.rows].map(r=>r.id));
+  const changes=[...keys].map(id=>{
+    const old=before.rows.find(r=>r.id===id),next=after.rows.find(r=>r.id===id);
+    return {id,old:describe(old),next:describe(next),changed:old?.itemId!==next?.itemId};
+  }).filter(r=>r.old!==r.next||r.changed);
+  return <section className="ad-impact"><h3>本次试算变化 · {spec.width} × {spec.height} × {spec.depth} mm</h3>
+    {changes.length?changes.map(row=><div key={row.id}><span>{row.old}</span><b>→ {row.next}</b></div>):<p>此参数下，物料和用量没有变化。</p>}
   </section>;
 }

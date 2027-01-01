@@ -162,7 +162,7 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
     const cost=sku||m?"附件成本":"待核对";
     result.push({id:key,cost,costStatus:m?.optionMethod,name:m?.name||sku?.name||"未关联物料",qty:qty(choice.perUnit,sku?.unit||"件"),role:"optional",
       section:m?.section||sku?.section||"其他组件",rank:m?.sectionRank??90,node:node?.id,spec:choice.fittedSpec||sku?.specification||"",
-      parts:m?[m]:[],modelKeys:[key],parents:choice.parentItemId?[choice.parentItemId]:[],why:"当前销售选型可添加，试装后核对图纸范围",
+      parts:m?[m]:[],modelKeys:[key],parents:choice.parentItemId?[choice.parentItemId]:[],why:"销售选型可添加，试装只改变本次预览",
       route:[],errors,sales:"可选配",mount:errors.length?"待核对":"已匹配",drawing:"未选用",installed:false,extra:false,temporary:key});
   }
   // Keep the same grouping and order as the selection, including lock followers.
@@ -173,6 +173,7 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
 }
 
 export function costBasis(r:UnitRow) {
+  if(r.costStatus==="待补单价")return "采购价未维护，保留装配，核算缺项不按零元计。";
   if(r.cost==="附件成本"){
     const prefix=r.installed?"":"尚未选用，不计入当前成本。";
     if(r.costStatus==="待补公式")return prefix+"待补公式。保留选配与装配，核算时列为缺项，不按零元计。";
@@ -185,6 +186,8 @@ export function costBasis(r:UnitRow) {
     }
     return prefix+"按核价方式取总成或分件，按实际用量计入附件成本。";
   }
+  if(r.cost==="材料及辅材成本")return "随柜自制件按生效公式拆分材料与辅材，实际分项以试算明细为准。";
+  if(r.cost==="按规格核算"||r.cost==="按配套明细")return "按实际带入的规格和配套明细归集，主件与分件不重复计算。";
   if(r.cost.includes("待核对"))return "计价路径不完整，需核对物料绑定和装配明细。";
   if(r.id==="@mount"||r.parts.some(p=>p.plate))return "按安装板材质、厚度和展开尺寸计入柜体板料，附件不再加一块。";
   if(r.id==="@foam"||r.id==="@innerFoam")return "按门板显示圈数，核算沿用实际发泡轨迹长度。";

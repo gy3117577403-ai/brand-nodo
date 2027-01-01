@@ -5003,6 +5003,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = standard_library.read(db, COMPANY, query, edit_tree)
                 result["review"] = manager
                 result["previewModels"] = price_library.can_preview_models(self.role, office=office)
+                standard_library.describe_assembly(db, COMPANY, result, self.catalog_assets)
             elif self.command == "GET" and action == "bom":
                 result = material_bom.read(db, COMPANY, self.owner, query, self.role != "engineering")
             elif self.command == "GET" and action == "rates":
@@ -5076,6 +5077,7 @@ class Handler(BaseHTTPRequestHandler):
                         result = standard_library.save(db, COMPANY, data, actor, now())
                         result["review"] = manager
                         result["previewModels"] = price_library.can_preview_models(self.role, office=office)
+                        standard_library.describe_assembly(db, COMPANY, result, self.catalog_assets)
                     elif action == "configuration-preview":
                         if data.get("inspection"):
                             if data["inspection"] == "model":
