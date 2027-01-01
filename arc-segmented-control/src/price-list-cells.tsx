@@ -90,14 +90,15 @@ export function Actions({row,manager:m,manage,open,info,launch,guard,explain}:Ro
     if(node)open(p,node,!row.group?.paired&&!disabled&&p.editable);
   }
   const title=row.group?.name??row.name;
-  if(row.group?.paired)return <div className="pc-more" ref={target}>
-    <button className="md-icon" type="button" aria-label={"查看"+title+"套件"} title="套件详情" onClick={details}><FileText size={16}/></button>
-  </div>;
+  const paired=row.group?.paired;
   return <div className="pc-more" ref={target}>
     <Menu title={"管理 "+title} icon align="end" trigger={<Ellipsis size={17}/>}>
       <strong>{title} · {sourceLabel(p)}</strong>
-      <Command onClick={details}><FileText/>{!disabled&&p.editable?"编辑资料":"物料详情"}</Command>
-      {manage&&!disabled&&<>
+      <Command onClick={details}><FileText/>{paired?"套件详情":!disabled&&p.editable?"编辑资料":"物料详情"}</Command>
+      {paired&&manage&&!disabled&&guard&&explain&&
+        <Command onClick={explain}><ShieldCheck/>查看移出保护</Command>}
+      {/* The head record is one physical member. Never expose its individual mutations for a kit. */}
+      {!paired&&manage&&!disabled&&<>
         {(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(p.id)}><BookOpenCheck/>装配与规则</Command>}
         <Command onClick={()=>launch?.({mode:"classify",items:[p]})}><Folder/>结构分类</Command>
         {m.active&&!m.scopeOf(p).targets?.includes("*")&&(guard?
@@ -132,7 +133,7 @@ export function GridCard({specPicker,row,manager:m,open,info,rate,face,evidence,
     <button type="button" className="price-card-target" aria-label={(batch?"选择 ":"查看 ")+name+" "+caption}
       aria-pressed={batch?m.selected.includes(p.id):undefined}
       onClick={e=>batch?m.toggle(p.id):open(p,e.currentTarget)}/>
-    {!group?.paired&&(batch?m.action(p):<Actions row={row} manager={m} manage={manage} info={info}
-      launch={launch} guard={guard} explain={explain} open={open} preview={preview}/>)}
+    {batch?m.action(p):<Actions row={row} manager={m} manage={manage} info={info}
+      launch={launch} guard={guard} explain={explain} open={open} preview={preview}/>}
   </Card>;
 }

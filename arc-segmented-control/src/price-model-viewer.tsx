@@ -133,13 +133,14 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false, insp
   </MeshViewport>;
 }
 
-export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, poster, traveling = false,
+export function MeshViewport({ name, meshUrl: url, emptyLabel, errorLabel, viewportRef, poster, traveling = false,
   doorsOpen = false, onToggleDoors, inspectDoor, selectedPart, onPartPick, mesh: suppliedMesh,
   record, trialSize, children, inspect = false }: {
   inspect?: boolean;
   name: string;
   meshUrl: string | null;
   emptyLabel: string;
+  errorLabel?: string;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
   traveling?: boolean;
@@ -225,7 +226,7 @@ export function MeshViewport({ name, meshUrl: url, emptyLabel, viewportRef, post
         {state.busy && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}
           role="status">正在加载三维模型</div>}
         {state.error && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined} role="alert">
-          <span>{state.error}</span>
+          <span>{errorLabel ?? state.error}</span>
           <Button size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>
         </div>}
       </> : <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}>

@@ -65,7 +65,7 @@ export function ModelViewer({ item, viewportRef, poster, traveling = false, load
 
 // Directory details already read the mesh to derive dimensions. Use those same
 // parts for the preview, keeping the existing item viewer's lazy path intact.
-export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, viewportRef, poster, traveling = false,
+export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabel, errorLabel, viewportRef, poster, traveling = false,
   record, controls, onRematch, loadingIndicator, children }: {
   inspect?: boolean;
   children?: ReactNode;
@@ -77,6 +77,7 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
   controls?: (reset: () => void, ready: boolean) => ReactNode;
   onRematch?: () => void;
   emptyLabel: string;
+  errorLabel?: string;
   viewportRef?: Ref<HTMLDivElement>;
   poster?: string;
   traveling?: boolean;
@@ -144,7 +145,7 @@ export function MeshViewport({ name, meshUrl: url, mesh: suppliedMesh, emptyLabe
         {state.busy && <div className="price-viewport-overlay" data-over-poster={Boolean(poster) || undefined}
           role={loadingIndicator ? undefined : "status"}>{loadingIndicator ?? "正在加载三维模型"}</div>}
         {state.error && <div className="price-viewport-overlay" data-over-poster={covering || undefined} role="alert">
-          <span>{state.error}</span>
+          <span>{errorLabel ?? state.error}</span>
           {state.stale && onRematch
             ? <Button type="button" size="sm" variant="secondary" onClick={onRematch}>重新匹配</Button>
             : <Button type="button" size="sm" variant="secondary" onClick={() => setRetry(value => value + 1)}>重试</Button>}
