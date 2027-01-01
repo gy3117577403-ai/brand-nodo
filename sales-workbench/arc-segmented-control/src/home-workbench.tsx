@@ -26,6 +26,7 @@ import { actionColumnWidth, noteWidths, ownerColumnWidth, todoColumnLayout,
 import "./home-workbench.css";
 import "./sales-home-polish.css";
 
+import { candidate, lastProduct } from "./sales-continuation";
 import "./sales-desk.css";
 
 export type WorkbenchTask = {
@@ -33,6 +34,9 @@ export type WorkbenchTask = {
   deskRank?: number;
   deskSubject?: string;
   deskLines?: DeskLine[];
+  deskSelection?: boolean;
+  deskCustomerHref?: string;
+  deskRefresh?: boolean;
   emptyQuote?: boolean;
   drawingName?: string;
   deskCreated?: string;
@@ -649,7 +653,19 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     }
     setPreviewId("");
   }
-  useEffect(() => { if (visible && previewId && !previewTask) setPreviewId(""); }, [visible, previewId, previewTask]);
+  const previewRequest = useRef("");
+  useLayoutEffect(() => {
+    if (previewTask || !previewId) {
+      previewRequest.current = previewTask?.deskSelection && previewTask.requestId || "";
+      return;
+    }
+    // The grouped task disappears when it has only one outstanding product.
+    if (visible) {
+      const next = visibleTasks.filter(row => row.deskSelection && row.requestId === previewRequest.current);
+      if (next.length === 1) openPreview(next[0].id);
+      else setPreviewId("");
+    }
+  }, [visible, previewId, previewTask, visibleTasks]);
   const selectedTasks = checked.flatMap(key => {
     const task = byId.get(key);
     if (!task) return [];
@@ -775,6 +791,42 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     return { finished, actionable, complaint, verify, submit, revisionHref, action, preview };
   }
 
+  // Keep the existing row link, history origin and permission gates for all navigation.
+  function lineAddress(task: WorkbenchTask, item: DeskLine, scene = false) {
+    if (!task.deskSelection || !task.requestId || !item.key || !rowAction(task).actionable ||
+        !task.deskLines?.includes(item) || task.emptyQuote) return;
+    const url = new URL(task.stageHref, location.href);
+    const params = url.searchParams;
+    if (url.origin !== location.origin || params.get("rid") !== task.requestId || params.has("version") ||
+        params.has("quoteHistory") || params.get("role") !== "sales" || !params.has("quote")) return;
+    params.set("line", item.key);
+    params.set("deskLine", item.key);
+    if (item.revision !== undefined) params.set("deskRev", String(item.revision));
+    if (scene && item.ae) params.set("deskScene", "1");
+    params.set("quoteStep", "configuration");
+    return url.href;
+  }
+  function resumeAddress(task: WorkbenchTask) {
+    if (!businessQueue || !task.deskSelection || !task.requestId || task.label === "待调价") return;
+    const last = lastProduct(currentOwner, task.requestId, task.version);
+    const row = candidate(task.deskLines || [], last);
+    return row && lineAddress(task, row);
+  }
+  function handlePreview(item?: DeskLine, scene?: boolean) {
+    if (!previewTask) return;
+    const action = previewButton(previewId)?.closest("tr")?.querySelector<HTMLElement>("[data-task-id]");
+    if (!action) return;
+    const href = item && lineAddress(previewTask, item, scene);
+    if (item && (!href || !(action instanceof HTMLAnchorElement))) return;
+    if (action instanceof HTMLAnchorElement) {
+      const original = action.href;
+      action.dataset.deskReturn = "preview";
+      if (href) action.href = href;
+      try { action.click(); }
+      finally { action.href = original; delete action.dataset.deskReturn; }
+    } else action.click();
+    setPreviewId("");
+  }
   const columns: DataColumn<WorkbenchTask>[] = [
     {
       key: "docCode", label: technical ? "单号 / 客户" : "单号", width: technical ? titleWidth : businessQueue ? 170 : 182,
@@ -873,7 +925,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
             }}>
             {action}<ArrowRight size={13} strokeWidth={1.9} aria-hidden="true" />
           </button> : <a
-            className="home-todo-open" href={revisionHref ?? task.stageHref} data-task-id={task.id}
+            className="home-todo-open" href={revisionHref ?? resumeAddress(task) ?? task.stageHref} data-task-id={task.id}
             data-actionable={actionable || undefined}
             data-todo-workflow={submit || task.activity === "convert" || undefined}
             aria-controls={technical || task.salesRecord || complaint || task.category === "订单" || task.category === "合同" ? undefined : "home-task-panel"} aria-current={task.id === activeTaskId ? "true" : undefined}
@@ -1170,11 +1222,9 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
       {previewTask && previewIndex >= 0 && <SalesPreview task={previewTask} index={previewIndex} total={rowOrder.length}
         move={step => setPreviewId(rowOrder[previewIndex + step] ?? previewId)} stage={shownStage(previewTask)}
         action={rowAction(previewTask).action} close={closePreview} width={preferences.width}
-        saveWidth={width => updateDesk({ width })} handle={() => {
-          const action = previewButton(previewId)?.closest("tr")?.querySelector<HTMLElement>("[data-task-id]");
-          setPreviewId("");
-          action?.click();
-        }} />}
+        owner={currentOwner} assignee={taskOwner(previewTask)} compact={preferences.compact}
+        actionable={rowAction(previewTask).actionable} refresh={summary?.desk?.refreshQuote}
+        saveWidth={width => updateDesk({ width })} handle={handlePreview} />}
       {progressTask?.flow && <TaskProgressDialog task={progressTask} flow={progressTask.flow} onClose={closeProgress} />}
       <p className="sr-only" role="status">{announcement}</p>
     </section>

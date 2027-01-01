@@ -3241,7 +3241,10 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       return;
     }
     disposeRecord = window.WorkbenchArcScope.mountQuoteSelection(recordContent, {
-      quote, initialLine: line.key, openAccessoryInitially, openSheetInitially, openConfigInitially: route.get("quoteStep") === "configuration", formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
+      quote, initialLine: line.key, openAccessoryInitially, openSheetInitially,
+      deskEntry: !historical && ownsQuote(quote) && !quote.teamRead && route.get("deskLine") === line.key
+        ? { revision: route.get("deskRev"), scene: route.get("deskScene") === "1" } : undefined,
+      openConfigInitially: route.get("quoteStep") === "configuration", formatAmount, discountScope: quote.discountScope ?? quote.intake.requestId,
       openTechnicalCostingInitially: route.get("technicalCosting") === "1",
       initialEngineeringChange: engineeringChange ?? undefined,
       readOnly: historical || !ownsQuote(quote), direct: !intakeOptions.office && supervisor && ownsQuote(quote),
@@ -3431,6 +3434,19 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     get recordsLoaded() { return recordsLoaded; },
     get deskReadFailed() { return restoreFailed || quoteServiceUnavailable; },
     retryDesk: () => restoreDrafts({ deskReadOnly: true }),
+    refreshDeskQuote: async (id, signal) => {
+      const record = quotes.find(row => row.intake?.requestId === id && row.selection?.id === id && !row.versionId);
+      const previous = record?.selection;
+      if (!previous || !ownsQuote(record) || record.versionId || record.teamRead || record.previewRecord ||
+          record.isExample || previous.hasOfficialVersion || previous.review || previous.directFlow) return false;
+      const doc = await window.WorkbenchArcScope.getSelection(id, signal);
+      if (signal.aborted || record.selection !== previous || !quotes.includes(record) ||
+          doc.id !== id || doc.ownerId !== previous.ownerId || doc.hasOfficialVersion || !Array.isArray(doc.lines) ||
+          doc.lines.some(row => !row.key || !row.fields || !Array.isArray(row.files))) return false;
+      acceptSelection(doc);
+      onQuoteChanged({ deskOnly: true });
+      return true;
+    },
     get quoteServiceUnavailable() { return quoteServiceUnavailable; },
     closeCreate: () => intake?.close(),
     get homeQuotes() {

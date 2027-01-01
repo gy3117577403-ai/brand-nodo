@@ -19,6 +19,7 @@ type Layout = "inline" | "compare" | "show";
 type Props = {
   quote: string; lines:SelectionLine[]; customer:string; seller:string; actor:string; line: SelectionLine; fields: Specs; draft: boolean; active: boolean; enabled: boolean;
   adopt?: (f: Specs) => void; inbox?: boolean;
+  models?: Map<string, import("./sales-model-stage").StageMemory>;
   drawing: boolean; configure: () => void; children: ReactNode;
 };
 const sizes = (f: Specs) => [f.width, f.height, f.depth].join(" × ") + " mm";
@@ -97,10 +98,11 @@ function useController(props: Props, pool: ScenePool) {
   }, [key, quote, line.key, line.revision, active, resolved, pool, props.enabled]);
   useLayoutEffect(() => {
     pool.pin(model);
+    const saved = props.models?.get(key);
     setLayout("inline");
-    set(initialView);
+    set(saved?.options ?? initialView);
     share(undefined);
-    setFree(false);
+    setFree(!!saved?.orbit);
     return () => pool.pin();
   }, [model, pool]);
   useLayoutEffect(() => { if (!active) {setLayout("inline");share(undefined);} }, [active]);
@@ -123,7 +125,7 @@ function useController(props: Props, pool: ScenePool) {
   }
   const configure = () => { setLayout("inline"); props.configure(); };
   return { quote, lines:props.lines, pool, proof:pool.shareProof(key), customer:props.customer, seller:props.seller, actor:props.actor, line, fields, draft: props.draft, active, drawing: props.drawing, configure, model, error, show, prompt, layout, setLayout,
-    studio, setStudio, inbox:props.inbox, adopt:props.adopt,
+    studio, setStudio, inbox:props.inbox, adopt:props.adopt, models: props.models, modelKey: key,
     keyFor:(f:Specs)=>JSON.stringify([quote,geometryKey(line,f),0]),
     openStudio:()=>{ change({spin:false}); setStudio(line.key); },
     measuring,measure,highlight,options:visibleOptions, change, view, free:free && !tour.step?.playing, orbit, viewer, connect, tour,
@@ -332,7 +334,9 @@ function ModelTools() {
 }
 
 function ModelCanvas({model,visible}: {model: SalesModel; visible:boolean}) {
-  const { options, fields, orbit, connect, tour } = usePreview();
+  const { options, fields, orbit, connect, tour, models, modelKey, measuring } = usePreview();
+  const transient = useRef(false);
+  transient.current = !!tour.step || measuring;
   const dimensions=useRef<HTMLCanvasElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const marks = useRef<SVGSVGElement>(null);
@@ -347,16 +351,24 @@ function ModelCanvas({model,visible}: {model: SalesModel; visible:boolean}) {
     element.addEventListener("webglcontextlost", lostContext);
     focusOn("");
     try {
-      renderer.current = createStage(element,marks.current!,dimensions.current!,model,options,surface,orbit,focusOn);
+      const saved = models?.get(modelKey);
+      renderer.current = createStage(element,marks.current!,dimensions.current!,model,saved?.options ?? options,surface,orbit,focusOn);
+      if (saved) renderer.current.resume(saved);
       connect(renderer.current);
     } catch { fail(true); }
     return () => {
       element.removeEventListener("webglcontextlost",lostContext);
       connect(undefined);
+      const saved = !transient.current && renderer.current?.remember();
+      if (saved && models && modelKey) {
+        models.delete(modelKey);
+        models.set(modelKey, saved);
+        if (models.size > 16) models.delete(models.keys().next().value!);
+      }
       renderer.current?.dispose();
       renderer.current = undefined;
     };
-  }, [model,attempt,orbit,connect]);
+  }, [model,attempt,orbit,connect,models,modelKey]);
   useLayoutEffect(() => renderer.current?.change(options,surface,visible && !lost),
     [options,surface,visible,lost,model,attempt]);
   return <>

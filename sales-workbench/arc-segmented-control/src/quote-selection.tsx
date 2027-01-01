@@ -3,6 +3,8 @@ import { registerAccountSwitchDraft } from "./preview-account-drafts";
 import { useSelectionBackup, useQuoteReadRetry } from "./draft-recovery";
 import { cabinetSpecification, discountLabel } from "./quote-presentation";
 import { QuoteFeedback, showQuoteToast } from "./quote-toast";
+import { SelectionFinish } from "./selection-finish";
+import { completedCount, nextProduct, quoteVisit, rememberProduct, validateFiles, type FinishMode } from "./sales-continuation";
 import { workspaceLogin } from "./preview-account-switch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -68,7 +70,7 @@ import {
   type QuoteOutputSettings,
   explain,
   generateRevisionQuoteSheet,
-  getSelection,
+  getSelection, uncertainWrite,
   kindNames,
   markQuoteGenerated,
   openSelection,
@@ -147,6 +149,7 @@ type Props = {
   readOnly?: boolean;
   direct?: boolean;
   initialLine: string;
+  deskEntry?: { revision: string | null; scene: boolean };
   initialStagedDrawing?: string;
   onStagedDrawing?: (id: string) => void;
   openAccessoryInitially?: boolean;
@@ -415,11 +418,22 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
   };
 }
 
-export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, readOnly = false, direct = false, initialLine, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, initialEngineeringChange, formatAmount, discountScope, onPreview, onDirectCreated, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
+export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise, orderLinked, openSheetInitially, openConfigInitially, flowHistory, readOnly = false, direct = false, initialLine, deskEntry, initialStagedDrawing, onStagedDrawing, openAccessoryInitially, openTechnicalCostingInitially, initialEngineeringChange, formatAmount, discountScope, onPreview, onDirectCreated, onReviewControls, onSelectionControls, onChanged, onLine }: Props) {
   const id = approved?.quoteId ?? quote!.intake.requestId;
   const [doc, setDoc] = useState<SelectionDoc | null>(() => approved ? frozenSelection(approved) : null),
     [key, setKey] = useState(initialLine);
   const login = workspaceLogin();
+  const savingSelection = useRef(false);
+  const lastFinish = useRef(-Infinity);
+  const [depart, setDepart] = useState(false);
+  const [endOfQueue, setEndOfQueue] = useState("");
+  const unresolved = useRef("");
+  const [check, setCheck] = useState<"reading" | "offline" | "conflict" | "">("");
+  const visit = useMemo(() => doc && !readOnly && !approved && !doc.review && !doc.hasOfficialVersion &&
+    !doc.directFlow && (!login || login.id === doc.ownerId)
+    ? quoteVisit(doc.ownerId, id, doc.draftVersion) : undefined,
+    [id, doc?.ownerId, doc?.draftVersion, doc?.review, doc?.hasOfficialVersion, doc?.directFlow, readOnly, approved, login?.id]);
+  const continuous = !!visit && history.state?.salesOrigin === "todo";
   const legacyDraftKey = "nodo.selection.edit." + id;
   const draftKey = login?.previewAccountSwitch ? legacyDraftKey + "." + login.id : legacyDraftKey;
   const recoverLegacy = login?.previewAccountSwitch && login.role === "sales" && !readOnly;
@@ -672,6 +686,25 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }, [approved, calculation, discountScope, doc, id]);
 
   const selectedLine = doc?.lines.find((item) => item.key === key);
+  useLayoutEffect(() => {
+    if (!visit || !selectedLine || !doc) return;
+    validateFiles(visit, selectedLine.key, selectedLine.files);
+    rememberProduct(visit, selectedLine);
+    if (deskEntry) visit.focus = selectedLine.key;
+  }, [visit, selectedLine, deskEntry, doc]);
+  useEffect(() => {
+    if (!depart || calculating || busy) return;
+    setDepart(false);
+    if (Object.keys(edits).length || pendingNames.current.size || check ||
+        ["blocked", "conflict", "offline", "volatile"].includes(recovery.state)) {
+      setEndOfQueue("其他修改尚未保存，请先核对。");
+      return;
+    }
+    document.getElementById("sales-record-back")?.click();
+  }, [depart, calculating, busy, edits, check, recovery.state]);
+  useLayoutEffect(() => {
+    if (check || endOfQueue) section.current?.querySelector(".selection-next")?.scrollIntoView({ block: "nearest" });
+  }, [check, endOfQueue]);
   const storedCabinets = useMemo(() => doc && !readOnly ? draftCabinetFields(doc, {}) : new Map<string, Specs>(), [doc, readOnly]);
   const migrated = useMemo(() => doc && !readOnly && Object.keys(edits).length ? draftCabinetFields(doc, edits) : storedCabinets,
     [doc, edits, readOnly, storedCabinets]);
@@ -710,6 +743,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
     if (!resumed.current) {
       resumed.current = true;
+      if (deskEntry && visit && initialLine === selectedLine.key) {
+        if (deskEntry.revision !== null && String(selectedLine.revision) !== deskEntry.revision) {
+          setNotice("产品已有更新，已打开最新版本，请重新核对。");
+        } else if (deskEntry.scene && isSalesAE(selectedLine.fields)) {
+          setWorkspaceTab("preview");
+        }
+      }
       if (!review && !readOnly && !openConfigInitially && !openAccessoryInitially && !openTechnicalCostingInitially && !aeOnly &&
           resumePricing) {
         setWorkspaceTab("pricing");
@@ -1431,8 +1471,76 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     setDiscountEdits({});
   }
 
-  async function submitCalculation(confirm = false) {
-    if (busy || calculating || pricingReadOnly) return;
+  // An interrupted write may have committed. Compare server revisions, never replay a write.
+  async function checkSaved() {
+    if (!doc || !alive.current) return;
+    if (!unresolved.current) unresolved.current = line.key;
+    setCheck("reading");
+    try {
+      const current = await getSelection(id, AbortSignal.timeout(12000));
+      if (!alive.current) return;
+      if (current.id !== id || !Array.isArray(current.lines)) throw new Error();
+      const changed = current.ownerId !== doc.ownerId || current.review || current.hasOfficialVersion ||
+        current.draftVersion !== doc.draftVersion || current.lines.length !== doc.lines.length ||
+        current.draftQuoteOutput?.revision !== doc.draftQuoteOutput?.revision ||
+        current.lines.some((row, i) => {
+          const old = doc!.lines[i];
+          return row.key !== old.key || row.revision !== old.revision || row.status !== old.status ||
+            row.engineering?.version !== old.engineering?.version;
+        });
+      setCheck(changed ? "conflict" : "");
+      if (!changed) {
+        unresolved.current = "";
+        setError("");
+        setCalculationError("");
+        setNotice("服务器上的版本未变，已保留输入，请核对后再保存。");
+      }
+    } catch {
+      if (alive.current) setCheck("offline");
+    }
+  }
+  function acknowledge(saved: SelectionDoc) {
+    if (!doc || saved?.id !== id || saved.ownerId !== doc.ownerId || !Array.isArray(saved.lines) ||
+        !saved.lines.some(row => row.key === line.key && row.status === "confirmed") ||
+        saved.lines.some(row => !row.fields || !Array.isArray(row.files))) throw new Error("选型回执不完整。");
+  }
+  function afterFinish(saved: SelectionDoc, mode: FinishMode) {
+    lastFinish.current = performance.now();
+    if (mode === "stay" || !visit) return;
+    if (mode === "return") {
+      setDepart(true);
+      return;
+    }
+    const count = completedCount(saved);
+    const next = nextProduct(saved, line.key);
+    if (next && !saved.review && !saved.hasOfficialVersion && !saved.directFlow &&
+        (!edits[next.key] || edits[next.key].revision === next.revision)) {
+      productViews.current.delete(next.key);
+      choose(next.key);
+      setNotice("已完成 " + count + " / " + saved.lines.length + " 项，继续第 " +
+        (saved.lines.indexOf(next) + 1) + " 项「" + next.name + "」。");
+      return;
+    }
+    const missing = saved.lines.filter(item => item.status === "missing").length;
+    const waiting = saved.lines.filter(item => item.status === "submitted").length;
+    setEndOfQueue(count === saved.lines.length ? "本单 " + count + " 项选型已完成" :
+      ["已完成 " + count + " / " + saved.lines.length + " 项", missing && missing + " 项待补件",
+        waiting && waiting + " 项待核算", count + missing + waiting < saved.lines.length && "其余产品请单独核对"].filter(Boolean).join(" · "));
+  }
+  function finish(mode: FinishMode) {
+    if (busy || calculating || locked || check || savingSelection.current || depart ||
+        performance.now() - lastFinish.current < 600) return;
+    setEndOfQueue("");
+    if (!continuous) {
+      if (confirmForEngineering) store("confirmed");
+      else void submitCalculation(true);
+      return;
+    }
+    if (confirmForEngineering) store("confirmed", undefined, mode);
+    else void submitCalculation(true, mode);
+  }
+  async function submitCalculation(confirm = false, mode?: FinishMode) {
+    if (busy || calculating || pricingReadOnly || savingSelection.current || (confirm && check)) return;
     // Very fast responses can re-enable the button between the two clicks.
     if (!pricingIssue && !Object.keys(edits).length && performance.now() - lastCalculation.current < 600) return;
     setCalculationError("");
@@ -1484,6 +1592,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         return;
       }
     }
+    if (mode) savingSelection.current = true;
     setCalculating(true);
     const lockDuringCalculation = revising || confirm;
     if (lockDuringCalculation) setBusy(true);
@@ -1492,7 +1601,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         key: item.key, revision: item.revision, factor: rates.get(item.key)?.factor ?? item.factor,
         configuration: { ...calculationLines[index].fields, series: item.fields.series,
           extras: calculationLines[index].fields.extras.filter(part => part.name.trim()) },
-      })), pricing, partial ? pendingRows : undefined) : undefined;
+      })), pricing, partial ? pendingRows : undefined, mode ? AbortSignal.timeout(120000) : undefined) : undefined;
+      if (confirm) {
+        if (!completed?.selection || !Array.isArray(completed.result?.lines)) throw new Error("选型回执不完整。");
+        if (mode) acknowledge(completed.selection);
+      }
       const result = completed?.result ?? await calculateSalesQuote(id, salesLines);
       if (!alive.current) return;
       if (completed) {
@@ -1530,15 +1643,20 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       }), result.priceAudit), result, reviewRound: review?.round };
       lastCalculation.current = performance.now();
       setCalculation(snapshot);
-      if (!checkingData) {
+      if (!checkingData && (!mode || mode === "stay")) {
         openWorkspaceTab("pricing");
         if (compact) setSide("spec");
       }
       try { sessionStorage.setItem(salesCalculationKey(id), JSON.stringify(snapshot)); }
       catch { /* Keep the result in the active workspace. */ }
+      if (mode && completed) afterFinish(completed.selection, mode);
     } catch (error) {
-      if (alive.current) setCalculationError(explain(error));
+      if (alive.current) {
+        setCalculationError(explain(error));
+        if (mode && uncertainWrite(error)) void checkSaved();
+      }
     } finally {
+      if (mode) savingSelection.current = false;
       if (alive.current) {
         setCalculating(false);
         if (lockDuringCalculation) setBusy(false);
@@ -1546,6 +1664,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     }
   }
   function edit(fields: Specs, price?: string) {
+    setEndOfQueue("");
     setCalculationError("");
     const reprice = revising && lockPriceChanged(f, fields);
     setEdits((v) => ({
@@ -1575,6 +1694,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }
   function choose(k: string, removedCurrent = false) {
     if (busy) return;
+    setEndOfQueue("");
     if (k !== line.key || renaming !== k) {
       setRenaming(pendingNames.current.has(k) ? k : null);
     }
@@ -1831,27 +1951,44 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(products[0].key) + '"]')?.focus({ preventScroll: true }));
   }
 
-  async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void) {
-    if (busy) return;
+  async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void, mode?: FinishMode) {
+    if (busy || savingSelection.current) return;
+    if (mode) savingSelection.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const value = await action();
       if (!alive.current) return;
+      if (mode) acknowledge(value);
       setDoc(value);
       done(value);
       onChanged(value, true);
+      if (mode) afterFinish(value, mode);
     } catch (err) {
-      if (alive.current) setError(explain(err));
+      if (alive.current) {
+        setError(explain(err));
+        if (mode && uncertainWrite(err)) void checkSaved();
+      }
     } finally {
+      if (mode) savingSelection.current = false;
       if (alive.current) setBusy(false);
     }
   }
   function reloadSelection() {
-    if (buffer && !window.confirm("重新载入会放弃此项在本页的修改，继续吗？")) return;
-    void change(() => getSelection(id), () => {
-      forget(line.key);
+    const target = unresolved.current || line.key;
+    const targetName = doc?.lines.find(item => item.key === target)?.name;
+    if (edits[target] && !window.confirm("重新载入会放弃「" + (targetName || "此项") + "」在本页的修改，继续吗？")) return;
+    void change(async () => {
+      const latest = await getSelection(id, AbortSignal.timeout(12000));
+      if (!doc || latest?.id !== id || latest.ownerId !== doc.ownerId || !Array.isArray(latest.lines) ||
+          !latest.lines.some(row => row.key === line.key)) throw new Error("单据已变化，请返回工作台重新打开。");
+      return latest;
+    }, () => {
+      forget(target);
+      unresolved.current = "";
+      setCheck("");
+      setCalculationError("");
       setNotice("已载入最新选型。");
     });
   }
@@ -1918,7 +2055,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const currentIndex = doc.lines.indexOf(line);
   const issueNumber = /^第 (\d+) 项/.exec(calculationError)?.[1];
   const issueProduct = doc.lines.find(item => String(item.number) === issueNumber);
-  function store(status: "draft" | "confirmed", afterSave?: () => void) {
+  function store(status: "draft" | "confirmed", afterSave?: () => void, mode?: FinishMode) {
+    if (check || savingSelection.current) return;
     const quantityError = quantityIssue(f);
     if (quantityError) return showConfigurationIssue(line, "quantity", quantityError);
     if (revising && buffer?.calculated && (!currentCalculation || calculationStale)) {
@@ -1947,6 +2085,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           status,
           buffer?.revision,
           revising ? unitPriceCents : undefined,
+          mode ? AbortSignal.timeout(60000) : undefined,
         ),
       () => {
         if (buffer || migrated.has(line.key)) clearRecordedCosts();
@@ -1961,6 +2100,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
         );
         afterSave?.();
       },
+      mode,
     );
   }
   function highlight(k: SpecKey) {
@@ -2117,8 +2257,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       key={line.key}
       line={line}
       stagedDrawings={stagedDrawings}
-      drawingViews={drawingViews.current}
-      activeFiles={activeFiles.current}
+      drawingViews={visit?.drawingViews ?? drawingViews.current}
+      activeFiles={visit?.activeFiles ?? activeFiles.current}
       folderImport={editableProducts ? {id, disabled: productBusy, onBusy: setBusy, onComplete: finishDrawingImport} : undefined}
       initialStagedDrawing={preferredStagedDrawing.current}
       replacedStagedDrawing={replacedStagedDrawing}
@@ -2342,19 +2482,29 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
               initialChange={line.key === initialLine ? requestedChange : undefined}
               disabled={locked || busy || Boolean(buffer)}
               onChanged={updated => { setDoc(updated); onChanged(updated, true); }} />}
+        {!!check && <div className="selection-next selection-unverified" role="alert">
+          {check === "reading" ? "正在核对服务端保存结果…" : check === "conflict" ?
+            "服务端已有更新，输入仍保留。请核对后载入最新版本。" : "保存结果尚未确认，已保留输入。"}
+          {check === "conflict" ? <button disabled={busy} onClick={reloadSelection}>载入最新</button>
+            : check === "offline" && <button onClick={() => void checkSaved()}>重新核对</button>}
+        </div>}
+        {endOfQueue && <div className="selection-next" role="status">
+          <span>{endOfQueue}</span>
+          <button type="button" disabled={productBusy || !!check || pendingNames.current.size > 0 || !!Object.keys(edits).length}
+            onClick={() => setDepart(true)}>返回工作台</button>
+          {canAdjust && !partial && doc.lines.every(row => row.status === "confirmed") &&
+            <button type="button" disabled={productBusy} onClick={() => openWorkspaceTab("pricing")}>进入调价</button>}
+        </div>}
         {(revising || (!locked && !approved)) && <div className="sel-save-actions selection-footer">
           {revising ? <Button className="quote-primary-action" type="button" size="sm" variant="primary" disabled={busy || calculating}
             onClick={() => openWorkspaceTab("pricing")}>进入调价</Button> : <>
             <Button type="button" size="sm" variant="ghost" disabled={productBusy}
               onClick={() => setClearing(line.key)}>清空</Button>
             <Button type="button" size="sm" variant={aeOnly ? "primary" : "secondary"}
-              disabled={!buffer || busy || calculating} onClick={() => store("draft")}>暂存</Button>
-            {!confirmForEngineering && !aeOnly && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-              disabled={busy || calculating} aria-busy={calculating} onClick={() => void submitCalculation(true)}>
-              {calculating ? <TimedLoad compact label="保存中" /> : "完成选型"}</Button>}
-            {confirmForEngineering && <Button className="quote-primary-action" type="button" size="sm" variant="primary"
-              disabled={busy || calculating || (!buffer && line.status === "confirmed")}
-              onClick={() => store("confirmed")}>确认选型</Button>}
+              disabled={!buffer || busy || calculating || !!check} onClick={() => store("draft")}>暂存</Button>
+            {(confirmForEngineering || !aeOnly) && <SelectionFinish key={doc.ownerId} actor={doc.ownerId}
+              disabled={busy || calculating || !!check || depart || (confirmForEngineering && !buffer && line.status === "confirmed")}
+              saving={busy && savingSelection.current} confirmOnly={confirmForEngineering} continuous={continuous} submit={finish}/>}
           </>}
         </div>}
           </TabsContent>
@@ -2646,7 +2796,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           </div>
         )}
       </div>
-      <SalesPreview quote={id} lines={doc.lines} customer={doc.customer} seller={doc.owner} actor={login?.id || ""} line={line} fields={f} active={activeTab === "preview"} enabled={!checkingData}
+      <SalesPreview quote={id} models={visit?.models} lines={doc.lines} customer={doc.customer} seller={doc.owner} actor={login?.id || ""} line={line} fields={f} active={activeTab === "preview"} enabled={!checkingData}
         inbox={!!studioLine && studioLine === line.key}
         adopt={editableProducts && !locked && !review && !productBusy && !orderLinked && !direct &&
           !doc.directFlow && !line.receipt && !line.engineering && line.status !== "submitted" && login?.id === doc.ownerId

@@ -409,6 +409,39 @@
 #sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer button.quote-primary-action:hover:enabled {
   background:#065960;
 }
+#sales-record .selection-footer .selection-finish { display: inline-flex; align-items: stretch; }
+#sales-record .sel-form-pane[aria-label="逐项选型"] .selection-footer .selection-finish {
+  & button.quote-primary-action:first-child { border-radius: 9px 0 0 9px; }
+  & button.quote-primary-action:last-child { display: grid; place-items: center; border-radius: 0 9px 9px 0;
+    padding-inline: 6px; border-inline-start: 1px solid #fff5; }
+  & [aria-expanded=true] svg { transform: rotate(180deg); }
+}
+.desk-finish-menu, .selection-next {
+  box-sizing: border-box;
+  border-radius: 12px; padding: 5px;
+  font: 500 13px/1.6 var(--workspace-serif, "Noto Serif SC", serif);
+  color: #254654; background: #fbfefff5; border: 1px solid #dce9ed;
+  & button { display: flex; align-items: center; gap: 9px; padding: 7px 10px; background: transparent; cursor: pointer;
+    color: #006d75; border: 0; border-radius: 8px; font: inherit; transition: background 120ms; }
+  & button:focus-visible { outline: 2px solid #006d75; }
+  & button:disabled { cursor: default; opacity: .55; }
+  & button:is(:hover,[aria-pressed=true]) { background: #ddf0f2; }
+}
+.desk-finish-menu {
+  z-index: 220; width: 208px; box-shadow: 0 10px 30px #163d4e21; backdrop-filter: blur(14px);
+  & button { width: 100%; color: inherit; }
+  & button[aria-pressed=true] { color: #006d75; font-weight: 600; }
+  & button svg:nth-child(2) { margin-left: auto; }
+}
+.selection-next {
+  margin-block: 10px; display: flex; flex-wrap: wrap; align-items: center; padding: 10px; background: #eff7f8;
+  & span { flex: 1 0 100%; }
+  & button { padding: 4px 6px; }
+  &.selection-unverified { color: #884712; background: #fff9ec; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desk-finish-menu, .selection-next { animation: desk-float 150ms ease-out; }
+}
 .sel-form-title {
   display: flex;
   align-items: center;

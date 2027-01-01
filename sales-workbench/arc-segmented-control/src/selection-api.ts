@@ -455,7 +455,7 @@ export const checkQuoteDraftDeletion = (id: string) =>
   request<{ token: string; lines: Pick<SelectionLine, "key" | "revision">[] }>("/quotes/" + id + "/deletion");
 export const deleteQuoteDraft = (id: string, token: string) =>
   request<{ id: string }>("/quotes/" + id + "/deletion", "POST", { token });
-export const getSelection = (id: string) => request<SelectionDoc>("/quotes/" + id);
+export const getSelection = (id: string, signal?: AbortSignal) => request<SelectionDoc>("/quotes/" + id, "GET", undefined, signal);
 export type RevisionQuoteSheet = {
   quoteId: string;
   code: string;
@@ -495,8 +495,12 @@ export const finishDirectSelection = (id: string, lines: SalesConfigurationLine[
 export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
   request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
 type PendingLines = Pick<SelectionLine, "key" | "revision">[];
-export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings, pendingLines?: PendingLines) =>
-  request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines });
+export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings, pendingLines?: PendingLines, signal?: AbortSignal) =>
+  request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines }, signal);
+export function uncertainWrite(error: unknown) {
+  return error instanceof ApiError ? [408, 409, 412].includes(error.status) || error.status >= 500 :
+    error instanceof Error && /未连接到选型服务|选型回执不完整/.test(error.message);
+}
 export const calculateQuote = (id: string, input: CalculationInput) =>
   request<CalculationResult>("/quotes/" + id + "/calculate", "POST", input);
 export const calculateSalesQuote = (id: string, lines: SalesPriceLine[], pendingLines?: PendingLines, refreshSalesPrices?: boolean, signal?: AbortSignal) =>
@@ -606,6 +610,7 @@ export async function saveSelection(
   status: "draft" | "confirmed",
   revision = line.revision,
   unitPriceCents?: number,
+  signal?: AbortSignal,
 ) {
   await requireSeriesFields(fields);
   return request<SelectionDoc>("/quotes/" + id + "/lines/" + line.key, "PUT", {
@@ -613,7 +618,7 @@ export async function saveSelection(
     fields,
     status,
     unitPriceCents,
-  });
+  }, signal);
 }
 export const costingUrl = (id: string) => origin+"/costing?receipt="+encodeURIComponent(id);
 export function sendToCosting(id: string, lines: SelectionLine[]) {

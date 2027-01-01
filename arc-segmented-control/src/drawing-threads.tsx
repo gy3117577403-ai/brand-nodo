@@ -14,6 +14,7 @@ type Comment = { name:string; author:string; role:string; at:string; text:string
 type Thread = Comment & { id:string; page:number; box:Box; color:string; replies:Comment[]; resolved:boolean; version:number };
 type Index = { document:string; actor:string; writable:boolean; items:Thread[] };
 type Board = {
+  readOnly?: boolean;
   scope:"quote"|"order"; file:string; page:number; angle:number; sheet:HTMLElement;
   viewport:HTMLElement; go:(page:number)=>void; disabled?:boolean;
   navigation?:{ views:PageViews; percent:number; focus:()=>void; expanded:boolean; slot?: HTMLElement | null };
@@ -126,7 +127,7 @@ function Overview({sheet,rect,area,move}:{sheet:HTMLElement;rect:Rect;area:Rect;
 export function DrawingThreads(props:Board) {
   return <Layer key={props.scope+":"+props.file} {...props}/>;
 }
-function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}:Board) {
+function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav,readOnly}:Board) {
   const slot=nav?.slot, toolbarId=useId(), reduced=useReducedMotion();
   const synced=useRef<Index | null>(null);
   const [replyAlert,setReplyAlert]=useState(0);
@@ -147,7 +148,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
   const tool=space || disabled ? "pan" : mode;
   const url=workspaceUrl("/api/workspace/order-work?scope="+scope+"&drawingNotes="+encodeURIComponent(file));
   async function load(change?:Record<string,unknown>, quiet=false) {
-    if (writing.current) return;
+    if (writing.current || (change && readOnly)) return;
     const id=++ticket.current;
     const controller=new AbortController(), timeout=window.setTimeout(()=>controller.abort(),15000);
     const init:RequestInit={cache:"no-store",signal:controller.signal};
@@ -165,7 +166,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       if(ticket.current!==id)return;
       if(!response.ok||!Array.isArray(value.items)) throw new Error(value.error||value.message||"批注未同步，请刷新。");
       const previous=synced.current;
-      const next:Index=value;
+      const next:Index=readOnly ? {...value,writable:false} : value;
       if(!change && previous && previous.document===next.document) {
         const counts=new Map(previous.items.map(t=>[t.id,t.replies.length]));
         if(next.items.some(t=>t.replies.slice(counts.get(t.id)??0).some(r=>r.author!==next.actor)))
@@ -271,7 +272,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
     if(next==="circle")setHidden(false);
   }
   function save(op:Form|"resolve",item=current){
-    if(!op||busy||closing||writing.current)return;
+    if(!op||busy||closing||writing.current||readOnly)return;
     if(op==="create" && selection)void load({op,text:message.trim(),color,box:rotate(selection,-angle),page});
     else if(item) void load({op,id:item.id,version:item.version,
       ...(op==="edit"||op==="reply"?{text:message.trim(),color}:{})});
@@ -384,7 +385,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
       </>}
       {index&&button(hidden?"显示批注":"隐藏批注",hidden?<EyeOff/>:<Eye/>,()=>{close(true);setHidden(!hidden);setMode("pan");})}
       {index?.writable&&button("撤销本次批注",<Undo2/>,()=>save("remove",undoable),undefined,!undoable,"dw-undo")}
-      {nav&&button("更多工具与本机画笔",<Ellipsis/>,()=>{selectMode("pan");setExtra(!extra);},extra)}
+      {nav&&!readOnly&&button("更多工具与本机画笔",<Ellipsis/>,()=>{selectMode("pan");setExtra(!extra);},extra)}
       {index?button("批注记录",<><MessageCircle/><span>批注记录</span>{items.length>0&&<b key={replyAlert} className={replyAlert?"dw-received":undefined}>{items.length}</b>}</>,()=>{
         if(list){close();return;}selectMode("pan");setList(true);void load();
       },list):error?button("重新读取批注",<RefreshCw/>,()=>void load()):<Loading saving={false}/>}
@@ -436,7 +437,7 @@ function Layer({file,scope,page,angle,sheet,viewport,go,disabled,navigation:nav}
           {!form&&<div className="n-actions">
             {index?.writable&&mine?<button type="button" className={"state"+(current.resolved?" done":"")} onClick={()=>save("resolve")}
               title={current.resolved?"重新打开":"标记已解决"}>{current.resolved?<><Check size={13}/>已解决</>:"标记解决"}</button>:
-              <small>{current.resolved?"已解决":index?.writable?"":"已归档"}</small>}
+              <small>{current.resolved?"已解决":readOnly?"只读":index?.writable?"":"已归档"}</small>}
             {mine&&index?.writable&&!current.replies.length&&!current.resolved&&<>
               <button type="button" onClick={()=>{setForm("edit");setColor(current.color);setMessage(current.text);}}>编辑</button>
               <button type="button" onClick={()=>setForm("remove")}>删除</button>

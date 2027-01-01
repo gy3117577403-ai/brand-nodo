@@ -240,15 +240,37 @@ function quoteChangeTasks(quote, currentOwner) {
 
 // The desk receives display fields only, from the same scoped version as the task.
 // Keep repeated line names: a line, not a distinct product or cabinet quantity, is one decision.
-function salesDeskLines(quote) {
+function salesDeskLines(quote, ownerView = false) {
   const lines = quote.selection?.lines ?? quote.intake?.lines;
   if (!Array.isArray(lines)) return;
-  return lines.map(line => ({
-    name: line.name?.trim() || "",
-    drawings: Array.isArray(line.files) ? line.files.map(file => file?.name).filter(name => typeof name === "string" && name) : [],
-    state: salesLineStageLabel(line),
-    confirmed: line.status === "confirmed"
-  }));
+  return lines.map(line => {
+    const files = Array.isArray(line.files) ? line.files.filter(file => typeof file?.name === "string" && file.name) : [];
+    const basic = { name: line.name?.trim() || "", drawings: files.map(file => file.name),
+      state: salesLineStageLabel(line), confirmed: line.status === "confirmed" };
+    if (!ownerView) return basic;
+    const f = line.fields ?? line.selectionFields ?? {};
+    const engineering = line.engineering?.inputRevision === line.revision ? line.engineering : undefined;
+    const change = engineering?.state === "working" && engineering.change?.state === "pending";
+    const feedback = engineering?.state === "supplement";
+    const status = line.status ?? "draft";
+    const configured = Boolean(f.series || f.model || f.width || f.height || f.depth || f.extras?.length);
+    const state = change ? "变更待审批" : feedback ? "技术待补充" : engineering?.state === "working" ? "技术核对中"
+      : engineering?.state === "pending" ? "待技术核对" : status === "draft" && configured ? "已暂存" : basic.state;
+    const dimensions = [f.width, f.height, f.depth];
+    return { ...basic, key: line.key, status, state, updated: line.updated,
+      revision: Number.isInteger(line.revision) ? line.revision : undefined,
+      technical: change ? "change" : feedback ? "feedback" :
+        ["pending", "working"].includes(engineering?.state) ? "working" : undefined,
+      reason: change ? engineering.change.reason : feedback ? engineering.returnNote : status === "missing" ? line.reason : "",
+      model: f.variantCode || f.drawingNo, series: f.series, door: f.frontDoor, cabinet: f.cabinetMaterial,
+      grade: f.cabinetGrade, material: f.material || line.material, thickness: f.thickness || line.thickness,
+      finish: f.finish, color: f.color, extras: f.extras?.filter(row => row.name?.trim()).length,
+      quantity: f.quantity || line.quantity, unit: f.unit || line.unit,
+      size: dimensions.every(value => Number(value) > 0) ? dimensions.join(" × ") + " mm" : undefined,
+      ae: f.kind === "cabinet" && (!f.series || f.series === "AE") && ["AE_SINGLE", "AE_DOUBLE"].includes(f.model),
+      originals: quote.selection ? files.filter(file => file.id).map(({ id, name, size, sha256, revisionLabel }) =>
+        ({ id, name, size, sha256, revisionLabel })) : [], revisionLabel: line.revisionLabel };
+  });
 }
 
 function quoteLineTasks(quote, currentOwner) {
@@ -1138,11 +1160,20 @@ function getHomeWorkbenchTasks({
       const alert = highestTodoAlert(previouslySent ? undefined
         : salesAgeAlert("quote", quote.intake?.createdAt ?? quote.selection?.createdAt, now),
         bidDeadlineAlert(quote.selection?.bid ?? quote.intake?.bid, now));
-      const deskLines = salesDeskLines(quote);
+      const ownerView = quote.intake?.kind === "quote" && currentOwner &&
+        (quote.selection?.ownerId ?? quote.ownerId ?? quote.intake.ownerId) === currentOwner &&
+        !quote.teamRead && !quote.isExample && !quote.previewRecord && !quote.versionId && !quote.approved &&
+        !quote.selection?.hasOfficialVersion && !quote.selection?.review && !quote.selection?.directFlow &&
+        ["selection", "costing"].includes(quote.stage) && !legacyAEQuote(quote);
+      const deskLines = salesDeskLines(quote, ownerView);
       const deskCreated = quote.intake?.createdAt ?? quote.selection?.createdAt;
       return [...studioFollowUps(quote, currentOwner),
         ...quoteLineTasks(quote, currentOwner).map(task => ({
           ...task, deskLines, deskCreated, emptyQuote: isEmptySalesDraft(quote),
+          deskSelection: Boolean(ownerView && !task.approvalStep && !task.quoteEngineeringChange),
+          deskRefresh: Boolean(ownerView && quote.selection),
+          deskCustomerHref: ownerView && quote.intake.customerId
+            ? workspaceDestination({ role: "sales", view: "customers", customer: quote.intake.customerId }) : undefined,
           project: quote.intake?.project?.name ?? task.project,
           ...(alert && { alert })
         }))];

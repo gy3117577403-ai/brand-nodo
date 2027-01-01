@@ -27,6 +27,11 @@ const tween = (a: number, b: number, speed: number) => Math.abs(a - b) <= speed 
 
 import { rememberEnclosure } from "./series-cover";
 
+// Numeric view state only. Do not retain meshes, controls, or WebGL resources on return.
+export type StageMemory = {
+  options: Options;
+  orbit?: { position: number[]; target: number[]; half: number; zoom: number };
+};
 // One scene and one set of controls for inline, comparison and full-screen views.
 export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scaleLayer:HTMLCanvasElement, model: SalesModel, initial: Options,
   surface: Surface, onOrbit: () => void, onFocus: (name: string) => void) {
@@ -341,6 +346,33 @@ export function createStage(canvas: HTMLCanvasElement, svg: SVGSVGElement, scale
   canvas.addEventListener("click",select);
   resize();
   return {
+    remember(): StageMemory | undefined {
+      if (disposed || !width || !height || state.still || state.scrub || focus) return;
+      return {
+        options: { ...state, frame: 0, spin: false, detail: undefined, measureAxis: undefined },
+        orbit: manual && !flight && !dragging && !state.spin ? {
+          position: camera.position.toArray(), target: controls.target.toArray(),
+          half: camera.top, zoom: camera.zoom
+        } : undefined
+      };
+    },
+    resume(view: StageMemory) {
+      if (!view.orbit) return;
+      const { position, target, half, zoom } = view.orbit;
+      manual = true;
+      flight = undefined;
+      controls.target.fromArray(target);
+      camera.position.fromArray(position);
+      camera.zoom = zoom;
+      camera.top = half;
+      camera.bottom = -half;
+      camera.right = half * (height ? width / height : 1);
+      camera.left = -camera.right;
+      camera.updateProjectionMatrix();
+      controls.update();
+      direction.copy(camera.position).sub(controls.target).normalize();
+      draw();
+    },
     change(next: Options, look: Surface, visible: boolean) {
       active = visible;
       if (!active) leave();

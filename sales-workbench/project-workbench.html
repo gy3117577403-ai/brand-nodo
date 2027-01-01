@@ -6755,6 +6755,7 @@
           createHref: salesNavigation ? workspaceDestination({ view: "dashboard", newQuote: "1" }) : undefined,
           loading: !salesWorkbench.recordsLoaded,
           failed: salesWorkbench.deskReadFailed,
+          refreshQuote: salesWorkbench.refreshDeskQuote,
           retry: salesWorkbench.retryDesk
         };
         todoSummary.salesStages = stageRows;
@@ -6790,8 +6791,14 @@
         openWorkspaceDestination(new URL(workspaceDestination({ role: "sales", quote: quoteId,
           ...(requestId ? { rid: requestId } : {}), ...(kind === "quote" ? { task: "current" } : {}),
           ...(lineKey ? { line: lineKey } : {}), ...(picker ? { picker } : {}) })));
-      }, () => {
+      }, source => {
         if (!canUseSales) return;
+        if (source?.deskOnly) {
+          homeTasks = tasksForQuotes();
+          refreshHomeTodos();
+          syncWorkspaceNavigation();
+          return;
+        }
         for (const quote of salesWorkbench.homeQuotes) {
           const id = quoteOwnerId(quote);
           const name = quote.owner ?? quote.intake?.owner;
@@ -7540,7 +7547,7 @@
         pendingHomeSection = null;
       }
       if (!pendingTodoReturn || byId("home-workbench-todos").closest("[hidden]")) return;
-      const { taskId, requestId, rowOffset, top, left, listTop = 0 } = pendingTodoReturn;
+      const { taskId, requestId, rowOffset, top, left, listTop = 0, drawer } = pendingTodoReturn;
       pendingTodoReturn = null;
       const row = restoreTodoFocus(taskId, requestId);
       byId("home-workbench-scroll").scrollTop = top;
@@ -7552,6 +7559,7 @@
           ? table.scrollTop + row.getBoundingClientRect().top - table.getBoundingClientRect().top - rowOffset : listTop;
       }
       if (row) motion?.highlight(row);
+      if (row && drawer) row.querySelector('[data-desk-preview][aria-expanded="false"]')?.click();
     }
 
     function returnFromSalesRecord() {
@@ -8132,6 +8140,7 @@
               const peek = row?.querySelector("[data-desk-preview]");
               const rowOffset = peek && table ? row.getBoundingClientRect().top - table.getBoundingClientRect().top : undefined;
               const todoPosition = { scope: todoScope, category: todoCategory, taskId, top,
+                drawer: link.dataset.deskReturn === "preview",
                 requestId: peek?.dataset.deskRequest, rowOffset, listTop: table?.scrollTop ?? 0, left: table?.scrollLeft ?? 0 };
               history.replaceState({ ...history.state, reminderPosition: null, todoPosition }, "");
             } else {

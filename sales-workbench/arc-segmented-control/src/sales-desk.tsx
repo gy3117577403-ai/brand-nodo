@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import * as Drawer from "@radix-ui/react-dialog";
 import * as Tooltip from "@radix-ui/react-tooltip";
@@ -10,6 +10,11 @@ import { contractCode } from "./contract-code";
 import { copyCodes } from "./home-quote-batch";
 import { parseTodoInstant } from "./sales-home-presentation";
 import type { SortState } from "./arc/sortable-data-table/sortable-data-table";
+import { candidate, selectable, quoteVisit, validateFiles, type DeskLine, type Filter } from "./sales-continuation";
+import { DrawingViewer } from "./selection-drawing";
+import { doorOptionLabel } from "./selection-specs";
+import { cabinetLabel } from "./selection-mount-material";
+import { Box, ChevronDown, FileSearch, ListChecks, Search, Undo2 } from "lucide-react";
 import type { WorkbenchTask as Task } from "./home-workbench";
 
 export type SalesDesk = {
@@ -17,8 +22,9 @@ export type SalesDesk = {
   loading: boolean;
   failed: boolean;
   retry: () => Promise<boolean | undefined>;
+  refreshQuote?: (id: string, signal: AbortSignal) => Promise<boolean>;
 };
-export type DeskLine = { name: string; drawings: string[]; state: string; confirmed: boolean };
+export type { DeskLine } from "./sales-continuation";
 export const recent: SortState = { key: "updatedAt", direction: "desc" };
 const presets: { label: string; sort: SortState }[] = [
   { label: "最近更新", sort: recent },
@@ -26,8 +32,8 @@ const presets: { label: string; sort: SortState }[] = [
   { label: "等待最久", sort: { key: "waitingSince", direction: "desc" } }
 ];
 type Preferences = { compact: boolean; width: number; mine: boolean; warnings: boolean; sort: SortState };
-const defaults: Preferences = { compact: false, width: 412, mine: false, warnings: false, sort: recent };
-const clampWidth = (value: number) => Math.min(440, Math.max(380, value));
+const defaults: Preferences = { compact: false, width: 440, mine: false, warnings: false, sort: recent };
+const clampWidth = (value: number) => Math.min(560, Math.max(380, value));
 export function useDeskPreferences(owner: string, enabled: boolean) {
   const key = "nodo:sales-desk:v1:" + owner;
   const [state, setState] = useState<Preferences>(() => {
@@ -50,8 +56,12 @@ export function useDeskPreferences(owner: string, enabled: boolean) {
 
 // Ordered by handling urgency only when the user requests it. Ties preserve the latest activity.
 export function deskRank(task: Task, owner: string) {
+  const mine = task.assignee === owner && !task.previewOnly;
   const priority = task.activity === "revision" ? 0 : task.alert?.bucket === "overdue" ? 1 :
-    task.alert?.bucket === "near" ? 2 : task.assignee === owner && !task.previewOnly ? 3 : 4;
+    task.alert?.bucket === "near" ? 2 : !mine ? 6 :
+    task.quoteEngineeringChange || (task.activity === "technical-costing" && task.handledAt) || task.technicalProgress === "supplement" ||
+      task.deskLines?.some(item => item.technical === "feedback" || item.status === "missing") ? 3 :
+    task.deskLines?.some(item => item.state === "已暂存") ? 4 : task.activity === "costing" ? 6 : 5;
   return priority * 1e14 - (task.updatedAt || 0);
 }
 export function stageForDesk(task: Task) {
@@ -59,7 +69,7 @@ export function stageForDesk(task: Task) {
   if (task.activity === "selection" || task.activity === "costing") {
     if (task.emptyQuote) return "待添加产品";
     if (task.label === "待选型" || task.label === "待选型配置") {
-      return task.deskLines?.some(line => line.confirmed) && task.deskLines.some(line => !line.confirmed)
+      return task.deskLines?.some(line => line.confirmed || line.state === "已暂存") && task.deskLines.some(line => !line.confirmed)
         ? "选型中" : "待选型";
     }
     return task.label;
@@ -97,7 +107,7 @@ export function matchesDesk(task: Task, owner: string, state: Preferences, query
   const data = [task.docCode || task.id, contractCode(task.docCode || task.id), task.version, task.customer,
     task.project, task.deskSubject, task.lineName, task.drawingName, ...(task.productNames || []), related?.quoteNumber,
     related?.contractNumber, related?.customerContractNumber, related?.orderNumber,
-    ...(task.deskLines?.flatMap(item => [item.name, ...item.drawings]) || [])];
+    ...(task.deskLines?.flatMap(item => [item.name, item.series, item.model, ...item.drawings]) || [])];
   const text = data.filter(Boolean).map(value => normalise(String(value))).join("\n");
   return query.trim().split(/\s+/).every(token => text.includes(normalise(token)));
 }
@@ -300,28 +310,329 @@ export function DeskFeedback({ desk, hasRows, filtered, clear }: {
   </div>;
 }
 
-export function SalesPreview({ task, index, total, move, stage, action, handle, close, width, saveWidth }: {
+type PreviewProps = {
   task: Task; index: number; total: number; move: (step: number) => void; stage: string;
-  action: string; handle: () => void; close: () => void; width: number; saveWidth: (width: number) => void;
+  action: string; handle: (item?: DeskLine, scene?: boolean) => void; close: () => void;
+  width: number; saveWidth: (width: number) => void; owner: string; assignee: string;
+  compact: boolean; actionable: boolean; refresh?: SalesDesk["refreshQuote"];
+};
+function matchesProduct(item: DeskLine, filter: Filter) {
+  switch (filter) {
+    case "todo": return selectable(item);
+    case "done": return item.confirmed;
+    case "waiting": return item.technical === "working" || item.status === "submitted";
+    case "attention": return item.technical === "feedback" || item.technical === "change" || item.status === "missing";
+    default: return true;
+  }
+}
+const filters: [Filter, string][] = [
+  ["all", "全部"], ["todo", "可办理"], ["waiting", "等待中"], ["done", "已完成"], ["attention", "需关注"]
+];
+function productAction(item: DeskLine) {
+  if (item.technical === "feedback") return "查看反馈";
+  if (item.technical || item.status === "submitted") return "查看进度";
+  if (item.confirmed) return "查看选型";
+  if (item.status === "missing") return "补充资料";
+  return item.state === "已暂存" ? "继续选型" : "开始选型";
+}
+function productTone(item: DeskLine) {
+  if (item.technical === "change") return "review";
+  if (item.technical === "feedback") return "returned";
+  if (item.status === "missing") return "missing";
+  if (matchesProduct(item, "waiting")) return "waiting";
+  if (item.confirmed) return "done";
+  return item.state === "已暂存" ? "draft" : "idle";
+}
+function details(item: DeskLine) {
+  const material = [cabinetLabel(item.cabinet) || item.material, item.grade].filter(Boolean);
+  return [
+    ["门型", item.door && doorOptionLabel(item.door, true)],
+    ["材质", [...new Set(material)].join(" · ")],
+    ["料厚", item.thickness && (/mm/i.test(item.thickness) ? item.thickness : item.thickness + " mm")],
+    ["表面", item.finish], ["色号", item.color], ["选配", item.extras ? item.extras + " 项" : ""]
+  ].filter(entry => !!entry[1]);
+}
+function SheetDialog({ item, visit, enter, close }: {
+  item: DeskLine; visit: ReturnType<typeof quoteVisit>; enter: () => void; close: () => void;
 }) {
+  useLayoutEffect(() => {
+    validateFiles(visit, item.key!, item.originals!);
+  }, [visit, item]);
+  return <Drawer.Root open onOpenChange={open => { if (!open) close(); }}>
+    <Drawer.Portal>
+      <Drawer.Overlay className="desk-sheet-backdrop" />
+      <Drawer.Content className="desk-sheet arc-workbench-theme" aria-describedby={undefined}
+        onEscapeKeyDown={event => {
+          if (document.fullscreenElement || document.querySelector(".desk-sheet .drawing-exit")) event.preventDefault();
+        }}>
+        <header>
+          <Drawer.Title>{item.name || "产品图纸"}</Drawer.Title>
+          <button className="desk-create" onClick={enter}>{productAction(item)}<ArrowRight size={14}/></button>
+          <Drawer.Close aria-label="关闭原图"><X size={17}/></Drawer.Close>
+        </header>
+        <DrawingViewer line={{ key: item.key!, revisionLabel: item.revisionLabel || "", files: item.originals! }}
+          inspectOnly stagedDrawings={[]} onStagedDrawing={() => {}} onAssociate={() => {}}
+          locate={null} replaceDisabled onReplace={() => {}} onUpload={() => {}}
+          activeFiles={visit.activeFiles} drawingViews={visit.drawingViews} />
+      </Drawer.Content>
+    </Drawer.Portal>
+  </Drawer.Root>;
+}
+function PreviewBody({ props, dismiss }: { props: PreviewProps; dismiss: () => void }) {
+  const { task, owner, assignee, action, stage, handle, compact, actionable, refresh } = props;
   const items = deskProducts(task);
-  const number = contractCode(task.docCode ?? task.id);
-  const root = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(true);
+  const doc = task.requestId || task.id;
+  const visit = quoteVisit(owner, doc, task.version);
+  const live = !!(actionable && task.deskSelection && task.requestId);
+  const workflow = live && task.label !== "待调价";
   const content = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ start: number; width: number } | null>(null);
-  const dates = [
+  const [query, setQuery] = useState(visit.query);
+  const [filter, setFilter] = useState<Filter>(visit.filter);
+  const [expanded, expand] = useState(visit.expanded);
+  const [focus, setFocus] = useState(visit.focus);
+  const [sheet, setSheet] = useState("");
+  const [more, setMore] = useState(false);
+  const [progress, showProgress] = useState(false);
+  const [metadata, showMetadata] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [refreshed, setRefreshed] = useState(false);
+  const [failed, setFailed] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const keyRefs = useRef(new Map<string, HTMLButtonElement>());
+  const previous = items.find(row => row.key && row.key === visit.last?.key && row.revision === visit.last.revision);
+  const suggested = live ? candidate(items, visit.last) : undefined;
+  const complete = items.filter(item => item.confirmed).length;
+  const counts = filters.map(([key, label]) => ({ key, label, count: items.filter(item => matchesProduct(item, key)).length }))
+    .filter(row => row.count && (row.key === "all" || live));
+  const current = counts.some(row => row.key === filter) ? filter : "all";
+  const words = query.trim().split(/\s+/).map(normalise);
+  const rows = items.map((item, index) => ({ item, index, key: item.key || "#" + index })).filter(({ item }) => {
+    if (!matchesProduct(item, current)) return false;
+    if (!query.trim()) return true;
+    const text = normalise([item.name, item.model, item.series, item.size, ...item.drawings].filter(Boolean).join("\n"));
+    return words.every(word => text.includes(word));
+  });
+  const focused = rows.find(row => row.key === focus);
+  const active = focused || rows.find(row => row.item === suggested) || rows[0];
+  const file = live && sheet ? items.find(item => item.key === sheet && item.originals?.length) : undefined;
+  const flow = task.flow;
+  const dates = useMemo(() => [
     { key: "创建报价", time: task.deskCreated },
     { key: "产生待办", time: task.waitingSince },
     { key: "最近更新", time: task.updated },
-    { key: "处理完成", time: task.handledAt }
-  ].filter(event => stamp(event.time)).filter((event, i, all) =>
-    all.findIndex(other => stamp(other.time) === stamp(event.time)) === i)
-    .sort((a, b) => parseTodoInstant(b.time) - parseTodoInstant(a.time));
+    { key: "处理完成", time: task.handledAt },
+    ...items.map((item, index) => ({ key: "第 " + (index + 1) + " 项 · " + item.state, time: item.updated }))
+  ].filter(event => stamp(event.time)).sort((a, b) => parseTodoInstant(b.time) - parseTodoInstant(a.time))
+    .filter((event, i, all) => !i || parseTodoInstant(all[i - 1].time) !== parseTodoInstant(event.time)), [task, items]);
+  const attention = items.find(item => item.reason && matchesProduct(item, "attention"));
+  const cue = task.returnReason || attention?.reason || (task.activity === "costing" && live && !suggested
+    ? "已提交核算，等待协作结果。" : task.next);
   useLayoutEffect(() => {
-    setOpen(true);
-    if (content.current) content.current.scrollTop = 0;
-  }, [task.id]);
+    const node = content.current!;
+    node.scrollTop = visit.scroll;
+    return () => { request.current?.abort(); };
+  }, [visit]);
+  useEffect(() => {
+    visit.focus = focus;
+    visit.expanded = expanded;
+    visit.query = query;
+    visit.filter = current;
+  }, [visit, focus, expanded, query, current]);
+  useEffect(() => {
+    if (!refreshed) return;
+    const timer = window.setTimeout(() => setRefreshed(false), 1500);
+    return () => clearTimeout(timer);
+  }, [refreshed]);
+  function locate(key: string) {
+    setFocus(key);
+    requestAnimationFrame(() => {
+      const button = keyRefs.current.get(key);
+      if (!button) return;
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: "nearest" });
+    });
+  }
+  function reset(filter: Filter = "all", key?: string) {
+    setQuery(""); setFilter(filter); expand(key || ""); setFocus(key || "");
+    if (key) locate(key);
+  }
+  function jump(item?: DeskLine, scene?: boolean) {
+    if (item && (!item.key || !live || !items.includes(item))) return;
+    visit.scroll = content.current?.scrollTop || 0;
+    if (item?.key) {
+      visit.focus = item.key;
+    }
+    handle(item, scene);
+  }
+  async function reload() {
+    if (!live || !task.requestId || request.current || !refresh) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), 12000);
+    setReading(true); setRefreshed(false); setFailed("");
+    try {
+      if (!await refresh(task.requestId, controller.signal)) setFailed("单据状态有变化，请重新读取。");
+      else setRefreshed(true);
+    } catch {
+      setFailed("未能更新，已保留当前内容。");
+    } finally {
+      clearTimeout(timer);
+      request.current = null;
+      setReading(false);
+    }
+  }
+  function primary() {
+    if (!workflow || !items.length) jump();
+    else if (active) jump(active.item);
+  }
+  const primaryText = workflow && items.length ? active ? productAction(active.item) : "无匹配产品" : action;
+  const step = flow && Math.min(flow.current + 1, flow.steps.length);
+  const code = (n: number) => String(n).padStart(2, "0");
+  return <>
+    <div className="desk-content" ref={content} data-compact={compact || undefined}
+      onScroll={event => { visit.scroll = event.currentTarget.scrollTop; }}
+      onKeyDown={event => {
+        if (sheet || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey ||
+            event.metaKey || event.shiftKey || !(event.target instanceof Element) ||
+            !event.target.closest(".desk-item-name")) return;
+        if (event.key === "Enter" && live && active) {
+          event.preventDefault();
+          if (!event.repeat && !reading) jump(active.item);
+        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          const to = rows.findIndex(row => row === active) + (event.key === "ArrowDown" ? 1 : -1);
+          if (rows[to]) locate(rows[to].key);
+        }
+      }}>
+      <div className="desk-customer">
+        {task.customer && <CopyValue label="客户" text={task.customer}>
+          {task.deskCustomerHref ? <a href={task.deskCustomerHref}>{task.customer}</a> : task.customer}
+        </CopyValue>}
+        {live && task.deskRefresh && refresh && <button className="desk-icon" disabled={reading} aria-label="更新本单"
+          title="只更新当前报价" aria-busy={reading} onClick={reload}>
+          {refreshed ? <Check size={14}/> : <RefreshCw size={14}/>}
+          <span className="sr-only" role="status">{reading ? "更新中" : refreshed ? "已更新" : ""}</span>
+        </button>}
+      </div>
+      {task.project && task.project !== task.customer && task.project !== items[0]?.name && <p>{task.project}</p>}
+      {failed && <p role="alert" className="desk-alert">{failed} <button onClick={reload}>重试</button></p>}
+      <button className="desk-disclosure" aria-expanded={metadata} onClick={() => showMetadata(!metadata)}>
+        {assignee !== "—" && <span>处理人　{assignee}</span>}<span>{stamp(task.updated) && "更新 " + stamp(task.updated)}</span>
+        <ChevronDown size={13}/>
+      </button>
+      {metadata && <div className="desk-meta">
+        {stamp(task.deskCreated) && <span>创建　{stamp(task.deskCreated)}</span>}
+        {stamp(task.waitingSince) && <span>开始等待　{stamp(task.waitingSince)}</span>}
+        {stamp(task.deadlineAt) && <span>截止　{stamp(task.deadlineAt)}</span>}
+      </div>}
+      <section>
+        <h3><button className="desk-disclosure" aria-expanded={progress} disabled={!flow} onClick={() => showProgress(!progress)}>
+          {flow && step ? <span>{code(step)} / {code(flow.steps.length)}</span> : null}
+          {flow?.steps[flow.current] || "业务进度"} {flow && <ChevronDown size={13}/>}
+        </button><b data-tone={stageTone(task, stage)}>{stage}</b></h3>
+        {progress && flow && <ol className="desk-steps">{flow.steps.map((name, i) =>
+          <li key={i} aria-current={i === flow.current ? "step" : undefined} data-done={i < flow.completed || undefined}>
+            {i === 0 && live && flow.completed > 0 && items[0]?.key
+              ? <button onClick={() => jump(previous || items[0])}>{name}</button> : name}</li>)}</ol>}
+        {live && !!items.length && <div className="desk-meter">
+          <div><i style={{ width: (complete / items.length * 100) + "%" }}/></div>
+          <button title="查看已完成产品" disabled={!complete} onClick={() => reset("done")}>已选型 {complete} / {items.length}</button>
+        </div>}
+        {task.alert?.bucket && <p className="desk-alert">{task.alert.label}</p>}
+        {cue && <p className={task.returnReason ? "desk-return" : undefined}>{cue}
+          {live && attention?.key && <button className="desk-locate" onClick={() => reset("all", attention.key)}>定位产品</button>}</p>}
+      </section>
+      {!!items.length && <section>
+        <h3>产品明细 <small>{items.length} 项</small>
+          {live && previous && <button className="desk-locate" onClick={() => reset("all", previous.key)}>
+            <Undo2 size={13}/>上次办理 · {code(items.indexOf(previous) + 1)}</button>}
+        </h3>
+        {(items.length > 1 || query) && <label className="desk-find"><Search size={15}/>
+          <input placeholder="搜索产品、型号或图号" aria-label="搜索本单产品" value={query}
+            onChange={event => { setQuery(event.target.value); setFocus(""); }}
+            onKeyDown={event => {
+              if (!event.nativeEvent.isComposing && event.key === "ArrowDown" && rows[0]) {
+                event.preventDefault(); locate(rows[0].key);
+              }
+            }}/>
+          {query && <button onClick={() => setQuery("")} aria-label="清除搜索"><X size={14}/></button>}</label>}
+        {counts.length > 1 && <div className="desk-counts">{counts.map(row =>
+          <button key={row.key} aria-pressed={row.key === current} onClick={() => {
+            setFilter(row.key === current ? "all" : row.key); setFocus(""); expand("");
+          }}>{row.label} <b>{row.count}</b></button>)}</div>}
+        {!rows.length && <p>没有匹配的产品。<button onClick={() => reset()}>显示全部</button></p>}
+        <ol className="desk-items">{rows.map(({ item, key, index }) => {
+          const open = expanded === key;
+          const label = item.name || "第 " + (index + 1) + " 项";
+          const info = [item.ae ? "AE 箱" : item.series, item.model && item.model !== label && item.model,
+            item.size, item.quantity && item.quantity + (item.unit || "")].filter(Boolean);
+          return <li key={key} data-active={active?.key === key || undefined}>
+            <div className="desk-item-head">
+              <button className="desk-item-name" ref={node => { if (node) keyRefs.current.set(key, node); else keyRefs.current.delete(key); }}
+                aria-expanded={open} onFocus={() => setFocus(key)} title={label}
+                onClick={() => { setFocus(key); expand(open ? "" : key); }}>
+                <span>{code(index + 1)}</span><strong>{label}</strong><ChevronDown size={13}/>
+              </button>
+              {live && !!item.originals?.length && <button className="desk-file-open" onClick={() => setSheet(key)}
+                title={"预览 " + item.originals.map(row => row.name).join("、")} aria-label={"查看图纸 " + label}>
+                <FileSearch size={14}/>{item.originals.length > 1 && item.originals.length}</button>}
+              {item.state && <small data-tone={productTone(item)}>{item.confirmed && item.technical ? "已选型 · " : ""}{item.state}</small>}
+              {live && item.key && <button className="desk-icon" aria-label={productAction(item) + " " + label}
+                title={productAction(item)} disabled={reading} onClick={() => jump(item)}><ArrowRight size={15}/></button>}
+            </div>
+            {info.length > 0 && <div className="desk-item-spec" title={info.join(" · ")}>{info.join(" · ")}</div>}
+            {!info.length && !!item.drawings.length && !open && <div className="desk-item-file">
+              <span title={item.drawings[0]}>{item.drawings[0]}</span>
+              {item.drawings.length > 1 && <small>共 {item.drawings.length} 张</small>}
+            </div>}
+            {open && <div className="desk-item-detail">
+              <CopyValue label="产品名称" text={label}/>
+              {item.size && <CopyValue label="尺寸" text={item.size}/>}
+              <dl>{details(item).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+              {item.drawings.map((name, position) => <div className="desk-file" key={position}>
+                <CopyValue label="图号" text={name}/>
+                {live && item.originals?.[position]?.name === name && <button onClick={() => {
+                  visit.activeFiles.set(key, item.originals![position].id);
+                  setSheet(key);
+                }}>查看图纸</button>}
+              </div>)}
+              {item.reason && <p className="desk-alert">{item.reason}</p>}
+              {live && item.key && <div className="desk-go">
+                {item.ae && <button disabled={reading} onClick={() => jump(item, true)}><Box size={14}/>三维预览</button>}
+                <button disabled={reading} onClick={() => jump(item)}>{productAction(item)}<ArrowRight size={13}/></button>
+              </div>}
+            </div>}
+          </li>;
+        })}</ol>
+      </section>}
+      {task.emptyQuote && <p className="desk-empty-products"><ListChecks size={17}/>尚未添加产品</p>}
+      {!!dates.length && <section><h3>最近动态
+        {dates.length > 3 && <button className="desk-locate" aria-expanded={more} onClick={() => setMore(!more)}>
+          {more ? "收起" : "查看全部"}</button>}</h3>
+        <ul>{dates.slice(0, more ? dates.length : 3).map((event, i) =>
+          <li key={i}>{event.key}<time>{stamp(event.time)}</time></li>)}</ul>
+      </section>}
+    </div>
+    <footer>
+      {workflow && active ? <span title={active.item.name}>第 {active.index + 1} 项 · {active.item.name}</span> :
+        <button className="desk-cancel" onClick={dismiss}>关闭</button>}
+      <button type="button" className="desk-create" disabled={reading || !!(workflow && items.length && !active)}
+        onClick={primary}>{primaryText}<ArrowRight size={15}/></button>
+    </footer>
+    {file && <SheetDialog key={file.key + ":" + file.revision} item={file} visit={visit}
+      enter={() => jump(file)} close={() => setSheet("")}/>}
+  </>;
+}
+
+export function SalesPreview(props: PreviewProps) {
+  const { task, index, total, move, close, width, saveWidth } = props;
+  const number = contractCode(task.docCode ?? task.id);
+  const root = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(true);
+  const drag = useRef<{ start: number; width: number } | null>(null);
+  useLayoutEffect(() => { setOpen(true); }, [task.id]);
+  const resizeFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(resizeFrame.current), []);
   // Keep the current row mounted while Radix finishes its exit animation.
   return <Drawer.Root modal={false} open={open} onOpenChange={setOpen}>
     <Drawer.Portal>
@@ -334,7 +645,7 @@ export function SalesPreview({ task, index, total, move, stage, action, handle, 
           if (event.target instanceof Element && event.target.closest("[data-sales-desk] tbody tr")) event.preventDefault();
         }}>
         <div className="desk-grip" role="separator" tabIndex={0} aria-label="调整预览宽度" aria-orientation="vertical"
-          aria-valuemin={380} aria-valuemax={440} aria-valuenow={width}
+          aria-valuemin={380} aria-valuemax={560} aria-valuenow={width}
           onKeyDown={event => {
             if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
             event.preventDefault();
@@ -346,15 +657,24 @@ export function SalesPreview({ task, index, total, move, stage, action, handle, 
             drag.current = { start: event.clientX, width };
           }}
           onPointerMove={event => {
-            if (drag.current && root.current) root.current.style.width =
-              clampWidth(drag.current.width + drag.current.start - event.clientX) + "px";
+            if (!drag.current) return;
+            const target = clampWidth(drag.current.width + drag.current.start - event.clientX);
+            cancelAnimationFrame(resizeFrame.current);
+            resizeFrame.current = requestAnimationFrame(() => {
+              if (root.current && drag.current) root.current.style.width = target + "px";
+            });
+          }}
+          onPointerUp={event => {
+            if (drag.current) saveWidth(clampWidth(drag.current.width + drag.current.start - event.clientX));
+            drag.current = null;
           }}
           onLostPointerCapture={() => {
+            cancelAnimationFrame(resizeFrame.current);
             if (drag.current && root.current) saveWidth(clampWidth(parseFloat(root.current.style.width)));
             drag.current = null;
           }} />
         <header>
-          <Drawer.Title><CopyValue label="单号" text={number} />{task.version && <small>{task.version}</small>}</Drawer.Title>
+          <Drawer.Title><CopyValue key={number} label="单号" text={number} />{task.version && <small>{task.version}</small>}</Drawer.Title>
           <nav aria-label="预览切换">
             <button aria-label="上一单" disabled={index <= 0} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
             <span>{index + 1} / {total}</span>
@@ -362,28 +682,8 @@ export function SalesPreview({ task, index, total, move, stage, action, handle, 
             <Drawer.Close aria-label="关闭预览"><X size={17} /></Drawer.Close>
           </nav>
         </header>
-        <div key={task.id} ref={content} className="desk-content">
-          <div className="desk-customer">{task.customer && <CopyValue label="客户" text={task.customer} />}</div>
-          {task.project && task.project !== task.customer && task.project !== items[0]?.name && <p>{task.project}</p>}
-          <section><h3>业务进度 <b>{stage}</b></h3>
-            {task.flow && <ol className="desk-steps">{task.flow.steps.map((step, i) =>
-              <li key={i} aria-current={i === task.flow!.current ? "step" : undefined}
-                data-done={i < task.flow!.completed || undefined}>{step}</li>)}</ol>}
-            {task.alert?.bucket && <p className="desk-alert">{task.alert.label}</p>}
-            {(task.returnReason || task.next) && <p>{task.returnReason || task.next}</p>}
-          </section>
-          {!!items.length && <section><h3>产品明细 <small>{items.length} 项</small></h3>
-            <ul>{items.map((item, i) => <li key={i}>
-              <div><CopyValue label="产品名称" text={item.name || "—"} />
-                {item.drawings.map((file, j) => <small key={j}><CopyValue label="图号" text={file} /></small>)}
-              </div><span data-done={item.confirmed || undefined}>{item.state}</span>
-            </li>)}</ul>
-          </section>}
-          {!!dates.length && <section><h3>最近动态</h3>
-            <ul>{dates.map(event => <li key={event.key}>{event.key}<time>{stamp(event.time)}</time></li>)}</ul>
-          </section>}
-        </div>
-        <footer><button type="button" className="desk-create" onClick={handle}>{action}<ArrowRight size={15} /></button></footer>
+        <PreviewBody key={JSON.stringify([props.owner, task.deskSelection ? task.requestId : task.id, task.version])}
+          props={props} dismiss={() => setOpen(false)} />
       </Drawer.Content>
     </Drawer.Portal>
   </Drawer.Root>;

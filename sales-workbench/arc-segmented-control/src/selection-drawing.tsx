@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { attachDrawingNavigation, resetDrawingPosition } from "./drawing-navigation";
+import { attachDrawingNavigation, makePanRoom, resetDrawingPosition } from "./drawing-navigation";
 import {
   Download,
   FilePlus2,
@@ -16,6 +16,7 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
+  ScanSearch,
 } from "lucide-react";
 import { Select } from "./arc/select/select";
 import { ButtonGroup } from "./arc/button-group/button-group";
@@ -35,7 +36,8 @@ export function mountDraftDrawingPreview(host: HTMLElement, file?: Original, emp
 }
 
 type Props = {
-  line: SelectionLine;
+  line: Pick<SelectionLine, "key" | "files" | "revisionLabel">;
+  inspectOnly?: boolean;
   stagedDrawings: Original[];
   initialStagedDrawing?: string;
   replacedStagedDrawing?: string;
@@ -50,7 +52,10 @@ type Props = {
   activeFiles: Map<string, string>;
   drawingViews: Map<string, PdfViewState>;
 };
-export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, replacedStagedDrawing, onStagedDrawing, onAssociate,
+function ReadOnlyThreads(props: Parameters<typeof DrawingThreads>[0]) {
+  return <DrawingThreads {...props} readOnly/>;
+}
+export function DrawingViewer({ line, inspectOnly, stagedDrawings, initialStagedDrawing, replacedStagedDrawing, onStagedDrawing, onAssociate,
   locate, dimensions, onReplace, replaceDisabled, onUpload, folderImport, activeFiles, drawingViews }: Props) {
   const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const pdfFocus = useRef<(() => void) | null>(null);
@@ -64,11 +69,18 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
   const isPdf = ext === "pdf";
   const preview = ["png", "jpg", "jpeg", "webp", "bmp", "gif", "avif"].includes(ext || "");
   const [source, setSource] = useState<ImageBitmap | null>(null);
+  const photo = file && preview ? drawingViews.get(file.id) : undefined;
   const [page, setPage] = useState(1),
-    [zoom, setZoom] = useState(1),
-    [rotation, setRotation] = useState(0);
+    [zoom, setZoom] = useState(() => typeof photo?.mode === "number" ? photo.mode : 1),
+    [rotation, setRotation] = useState(() => photo?.rotation ?? 0);
+  const [magnify, setMagnify] = useState(false);
+  const box = useRef<{ x: number; y: number; pointer: number } | null>(null);
+  const outline = useRef<HTMLSpanElement>(null);
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (preview && file && ready) drawingViews.set(file.id, { page: 1, mode: zoom, rotation });
+  }, [drawingViews, file?.id, preview, ready, zoom, rotation]);
   const sheet = useRef<HTMLDivElement>(null);
 
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -200,22 +212,27 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
   const changeFile = (id: string) => {
     picking?.cancel();
     if (stagedDrawings.some(drawing => drawing.id === id)) onStagedDrawing(id);
+    if (file?.id === id) return;
+    setReady(false);
     setFid(id);
     setPage(1);
-    setRotation(0);
-    setZoom(1);
+    const view = drawingViews.get(id);
+    setRotation(view?.rotation ?? 0);
+    setZoom(typeof view?.mode === "number" ? view.mode : 1);
   };
   useEffect(() => {
+    setMagnify(false);
+    box.current = null;
     if (frame.current) resetDrawingPosition(frame.current);
   }, [file?.id]);
   useEffect(() => {
-    if (!frame.current || !ready || !source || error || picking) return;
+    if (!frame.current || !ready || !source || error || picking || magnify) return;
     return attachDrawingNavigation(frame.current, {
       sheet: () => sheet.current,
       zoomBy: factor => flushSync(() => setZoom(value => Math.max(0.5, Math.min(4, value * factor)))),
       allowPan: true,
     });
-  }, [ready, source, error, picking]);
+  }, [ready, source, error, picking, magnify]);
   return (
     <section ref={container} className="sel-viewer" aria-label="原图核对" data-pdf={isPdf} data-has-drawing={Boolean(file) || undefined}>
       <div className="sel-filebar">
@@ -241,40 +258,42 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
         </div>
         {isPdf && file && !unassigned && <div className="sel-tool-slot" ref={setToolSlot}/>}
         <div className="sel-file-actions">
-          {folderImport ? <QuoteFolderImport {...folderImport} onSupplement={onUpload} /> :
+          {!inspectOnly && (folderImport ? <QuoteFolderImport {...folderImport} onSupplement={onUpload} /> :
           <button type="button" aria-label="上传图纸" title="上传图纸" disabled={replaceDisabled} onClick={onUpload}>
             <FilePlus2 size={17} aria-hidden="true" />
-          </button>}
+          </button>)}
           {file && drawings.length > 1 &&
             <a aria-label="下载原图" title="下载原图" href={selectionFileUrl(file.id)} download={file.name}>
               <Download size={16} aria-hidden />
             </a>}
-          {!isPdf && file && <button type="button" aria-label="替换图纸" title="替换图纸"
+          {!inspectOnly && !isPdf && file && <button type="button" aria-label="替换图纸" title="替换图纸"
             disabled={replaceDisabled} onClick={event => onReplace(file, event.currentTarget)}>
             <FileUp size={16} aria-hidden />
           </button>}
           {file && (isPdf || preview) && <button type="button" aria-label="全屏阅图" title="全屏阅图"
             onClick={() => isPdf ? pdfFocus.current?.() : imageFocus.toggle()}><Maximize2 size={16} /></button>}
-          {file && unassigned && <button type="button" aria-label="关联图纸" title="关联图纸" disabled={replaceDisabled}
+          {!inspectOnly && file && unassigned && <button type="button" aria-label="关联图纸" title="关联图纸" disabled={replaceDisabled}
             onClick={event => onAssociate(file, event.currentTarget)}>
             <Link2 size={17} aria-hidden="true" />
           </button>}
         </div>
       </div>
       {isPdf && file ? <PdfDrawingPreview key={file.id} file={file} views={drawingViews} focusTrigger={pdfFocus} toolSlot={toolSlot}
-        loadingIndicator={loadingPdf} sharedNotes={unassigned ? undefined : DrawingThreads}
-        onReplace={replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
+        loadingIndicator={loadingPdf} sharedNotes={unassigned ? undefined : inspectOnly ? ReadOnlyThreads : DrawingThreads}
+        onReplace={inspectOnly || replaceDisabled ? undefined : trigger => onReplace(file, trigger)}
         evidence={{ locate,
           region: picking ? (pdf,n,angle,host) => <DimensionBox key={file.id+":"+n+":"+angle} picker={picking}
             file={file.id} page={n} angle={angle} source={{pdf}} host={host}/> : undefined }} /> :
         <div className="sel-canvas-frame" ref={frame} tabIndex={-1}
           onKeyDown={e=>{ if(e.key==="Escape" && imageFocus.focused && !picking) imageFocus.toggle(); }}>
           {!unassigned && file && drawingKey(file) && ready && preview && sheet.current && frame.current &&
-            <div className="dw-image-layer"><DrawingThreads scope="quote" file={file.id} sheet={sheet.current}
+            <div className="dw-image-layer"><DrawingThreads readOnly={inspectOnly} scope="quote" file={file.id} sheet={sheet.current}
               viewport={frame.current} page={page} angle={rotation*90} go={setPage} disabled={!!picking}/></div>}
           {imageFocus.focused && <button type="button" className="drawing-exit drawing-glass" aria-label="退出全屏" onClick={imageFocus.toggle}><Minimize2 size={16}/></button>}
           {file && ready && preview && !picking && <FloatingDock host={frame} pinned={false}>
             <ButtonGroup label="原图工具" size="sm" items={[
+              ...(inspectOnly ? [{id:"box",label:magnify?"取消框选":"框选放大",icon:<ScanSearch/>,iconOnly:true,
+                onSelect:()=>setMagnify(value=>!value)}] : []),
               {id:"left",label:"向左旋转",icon:<RotateCcw/>,iconOnly:true,onSelect:()=>setRotation(v=>(v+3)%4)},
               {id:"rotate",label:"旋转原图",icon:<RotateCw/>,iconOnly:true,onSelect:()=>setRotation(v=>(v+1)%4)},
               {id:"out",label:"缩小",icon:<Minus/>,iconOnly:true,disabled:zoom<=.5,onSelect:()=>setZoom(v=>Math.max(.5,v-.25))},
@@ -291,6 +310,40 @@ export function DrawingViewer({ line, stagedDrawings, initialStagedDrawing, repl
             aria-label="原图页面"
           >
             <canvas ref={canvas} aria-label={file?.name + " 第 " + page + " 页"} />
+            {inspectOnly && magnify && <div className="desk-photo-zoom"
+              onPointerDown={event => {
+                if (event.button || !event.isPrimary) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                box.current = { x: event.clientX - rect.left, y: event.clientY - rect.top, pointer: event.pointerId };
+              }}
+              onPointerMove={event => {
+                const start = box.current;
+                if (start?.pointer !== event.pointerId || !outline.current) return;
+                const rect = event.currentTarget.getBoundingClientRect();
+                const x = event.clientX - rect.left, y = event.clientY - rect.top;
+                Object.assign(outline.current.style, { display: "block", left: Math.min(start.x, x) + "px",
+                  top: Math.min(start.y, y) + "px", width: Math.abs(x - start.x) + "px", height: Math.abs(y - start.y) + "px" });
+              }}
+              onLostPointerCapture={() => { box.current = null; if (outline.current) outline.current.style.display = "none"; }}
+              onPointerUp={event => {
+                const start = box.current, host = frame.current, paper = sheet.current;
+                if (start?.pointer !== event.pointerId || !paper || !host) return;
+                const rect = paper.getBoundingClientRect();
+                const x = Math.min(rect.width, Math.max(0, event.clientX - rect.left));
+                const y = Math.min(rect.height, Math.max(0, event.clientY - rect.top));
+                const w = Math.abs(start.x - x), h = Math.abs(start.y - y);
+                if (w < 6 || h < 6) return;
+                box.current = null;
+                makePanRoom(host, paper);
+                flushSync(() => {
+                  setMagnify(false);
+                  setZoom(Math.min(4, zoom * .94 * Math.min(host.clientWidth / w, host.clientHeight / h)));
+                });
+                const view = host.getBoundingClientRect(), scaled = paper.getBoundingClientRect();
+                host.scrollBy(scaled.left + scaled.width * (x + start.x) / (2 * rect.width) - view.left - view.width / 2,
+                  scaled.top + scaled.height * (y + start.y) / (2 * rect.height) - view.top - view.height / 2);
+              }}><span ref={outline}/></div>}
               {picking && file && source && ready && frame.current && <DimensionBox key={file.id}
                 picker={picking} file={file.id} page={page} angle={rotation*90} source={{bitmap:source}} host={frame.current} />}
             {shown && (
