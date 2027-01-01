@@ -655,11 +655,11 @@
 #home-workbench[data-sales-home] { container: sales-home / inline-size; }
 
 #home-workbench[data-sales-home] .home-workbench-scroll {
-  --home-page-gutter: clamp(14px, 1.45vw, 22px);
+  --home-page-gutter: clamp(16px, 1.3vw, 24px);
   --home-column-gap: 12px;
   --home-section-gap: 12px;
-  --home-content-width: 1400px;
-  --home-card-radius: var(--nodo-panel-radius);
+  --home-content-width: 1960px;
+  --home-card-radius: 14px;
   --home-card-inset: var(--nodo-inset);
   --home-card-shadow: var(--nodo-panel-shadow);
   padding-block: 15px 20px;
@@ -705,7 +705,7 @@
   box-shadow: none;
 }
 #home-workbench[data-sales-home] .pipeline-todos .home-todo-table > div > div:has(> table) { max-block-size: none; }
-#home-workbench[data-sales-home] .pipeline-todo-heading { flex: 1 1 min(34rem, 100%); min-width: 0; }
+#home-workbench[data-sales-home] .pipeline-todo-heading { flex: 1 1 min(22rem, 100%); min-width: 0; }
 #home-workbench[data-sales-home] .pipeline-todo-heading .home-todo-heading {
   min-height: 0;
   padding: 0;

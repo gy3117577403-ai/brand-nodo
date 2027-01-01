@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArchiveRestore, Copy, RotateCcw, Trash2, X } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { ArchiveRestore, Copy, Ellipsis, RotateCcw, Trash2, X } from "lucide-react";
 import { Button } from "./arc/button/button";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -15,7 +16,8 @@ type RecordRow = Entry & { state: string; changedAt: string; restoreToken?: stri
 type Result = Entry & { status: "ready" | "skipped" | "applied"; restoreToken?: string };
 type Notice = { text: string; undo?: Entry[] };
 type Panel = "trash" | "bin" | "report" | "copy";
-type Props = { owner: string; selected: Entry[]; clear: () => void };
+type Props = { owner: string; selected: Entry[]; clear: () => void; compact: boolean;
+  density: () => void; reset: () => void; warnings: () => void; };
 const limit = 200;
 const limitMessage = "每次最多处理 200 单，请减少选择后重试。";
 const endpoint = workspaceApiOrigin + "/api/workspace/quote-ledger";
@@ -37,7 +39,7 @@ async function change(owner: string, action: "trash" | "restore", entries: Entry
   return new Map(data.items.map(item => [item.id, item]));
 }
 
-async function copyCodes(text: string) {
+export async function copyCodes(text: string) {
   if (navigator.clipboard?.writeText) {
     try { await navigator.clipboard.writeText(text); return true; }
     catch { /* Try the selection API on intranet browsers. */ }
@@ -104,7 +106,7 @@ function RecycleList({ records, disabled, restore }: {
   </>;
 }
 
-export function HomeQuoteBatch({ owner, selected, clear }: Props) {
+export function HomeQuoteBatch({ owner, selected, clear, compact, density, reset, warnings }: Props) {
   const [panel, setPanel] = useState<Panel | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -145,6 +147,12 @@ export function HomeQuoteBatch({ owner, selected, clear }: Props) {
     if (writing.current) return;
     reading.current?.abort();
     const request = new AbortController();
+    const timer = window.setTimeout(() => {
+      if (reading.current !== request) return;
+      request.abort();
+      setError("读取超时，请关闭后重试。");
+      setBusy("");
+    }, 12000);
     reading.current = request;
     setPanel(mode);
     setBusy(mode === "bin" ? "正在读取回收站" : "正在核对报价");
@@ -170,6 +178,7 @@ export function HomeQuoteBatch({ owner, selected, clear }: Props) {
     } catch (cause) {
       if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : "读取失败，请重试。");
     } finally {
+      window.clearTimeout(timer);
       if (!request.signal.aborted) setBusy("");
     }
   }
@@ -221,8 +230,17 @@ export function HomeQuoteBatch({ owner, selected, clear }: Props) {
 
   const title = panel === "bin" ? "报价回收站" : panel === "copy" ? "复制单号" : panel === "report" ? "处理结果" : "批量删除报价";
   return <>
-    <div className="home-quote-tools" role="group" aria-label="报价操作">
-      {codes.length > 0 && <>
+    <Menu.Root modal={false}>
+      <Menu.Trigger className="desk-tool" title="更多操作" aria-label="更多操作"><Ellipsis size={17} /></Menu.Trigger>
+      <Menu.Portal><Menu.Content className="desk-more" align="end" sideOffset={7} collisionPadding={10}>
+        <Menu.CheckboxItem checked={compact} onCheckedChange={density}>紧凑行高<Menu.ItemIndicator>✓</Menu.ItemIndicator></Menu.CheckboxItem>
+        <Menu.Item onSelect={warnings}>预警规则</Menu.Item>
+        <Menu.Item onSelect={reset}><RotateCcw size={14} />恢复默认布局</Menu.Item>
+        {canManage && <><Menu.Separator /><Menu.Item disabled={!!busy} onSelect={() => read("bin")}>
+          <ArchiveRestore size={15} />报价回收站</Menu.Item></>}
+      </Menu.Content></Menu.Portal>
+    </Menu.Root>
+    {codes.length > 0 && <div className="home-quote-tools" role="group" aria-label="报价操作">
         <strong>已选 {codes.length} 单</strong>
         <Button size="sm" variant="secondary" aria-label="复制单号" disabled={!!busy} onClick={copy}>
           <Copy size={15} /><span aria-live="polite">{copied === codes.join("\n") ? "已复制" : "复制单号"}</span>
@@ -230,10 +248,7 @@ export function HomeQuoteBatch({ owner, selected, clear }: Props) {
         {canManage && selected.some(row => !row.reason) && <Button size="sm" variant="secondary" className="quote-batch-delete" disabled={!!busy}
           onClick={() => read("trash")}><Trash2 size={15} />批量删除</Button>}
         <Button size="sm" variant="ghost" aria-label="取消选择" title="取消选择" disabled={!!busy} onClick={clear}><X size={16} /></Button>
-      </>}
-      {canManage && <Button size="sm" variant="ghost" aria-label="报价回收站" title="报价回收站" disabled={!!busy}
-        onClick={() => read("bin")}><ArchiveRestore size={16} />回收站</Button>}
-    </div>
+    </div>}
     <Dialog open={!!panel} onOpenChange={open => { if (!open) close(); }}>
       <DialogContent className="arc-workbench-theme quote-batch-dialog" title={title} closeLabel="关闭"
         description={panel === "bin" ? "仅显示自己的报价草稿" : panel === "copy" ? "请手动复制以下单号" :

@@ -27,8 +27,21 @@
   gap: 8px;
 }
 .home-quote-tools {
+  position: absolute;
+  z-index: 4;
+  inset: auto auto 12px 50%;
+  translate: -50% 0;
   flex-wrap: wrap;
-  justify-content: end;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--raised) 94%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 6px 24px rgb(22 65 77 / 16%), inset 0 1px 0 rgb(255 255 255 / 60%);
+  animation: desk-float 140ms ease-out;
   gap: 4px;
   font-size: 13px;
   white-space: nowrap;

@@ -137,6 +137,7 @@ function HomePipeline({ orders: production, salesOrders, orderQueue, settlementO
 
   return <>
     <section className="home-pipeline arc-workbench-theme" data-view={view} data-workbench-tabs={unified || undefined}
+      data-business-view={unified && view === "todo" && !complaintQueue || undefined}
       aria-label={technical ? "技术订单流转" : "销售工作台内容"}>
       <span ref={scrollBoundary} className="pipeline-scroll-boundary" aria-hidden="true" />
       <Tabs className="pipeline-tabs" value={view} onValueChange={selectTab}>

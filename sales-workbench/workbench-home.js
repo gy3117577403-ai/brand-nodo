@@ -178,6 +178,7 @@ function technicalCostingTodo(request, label, currentOwner, accountName, task) {
   return {
     id: task?.id ?? "technical-costing:" + request.id, docCode: request.code, customer: request.customer, requestId: request.quoteId,
     category: "报价", activity: "technical-costing", salesRecord: true, title: label, label,
+    deskLines: task?.deskLines, deskCreated: task?.deskCreated,
     context: task?.context || "申请技术核算", tone: finished ? "blue" : "amber", alert: task?.alert,
     assignee: finished ? currentOwner : "technical", owner: finished ? accountName : request.assignee || "技术主管",
     updated, updatedAt: Date.parse(updated) || 0, date: updated ? formatQueueDate(updated) : "—",
@@ -237,6 +238,19 @@ function quoteChangeTasks(quote, currentOwner) {
   });
 }
 
+// The desk receives display fields only, from the same scoped version as the task.
+// Keep repeated line names: a line, not a distinct product or cabinet quantity, is one decision.
+function salesDeskLines(quote) {
+  const lines = quote.selection?.lines ?? quote.intake?.lines;
+  if (!Array.isArray(lines)) return;
+  return lines.map(line => ({
+    name: line.name?.trim() || "",
+    drawings: Array.isArray(line.files) ? line.files.map(file => file?.name).filter(name => typeof name === "string" && name) : [],
+    state: salesLineStageLabel(line),
+    confirmed: line.status === "confirmed"
+  }));
+}
+
 function quoteLineTasks(quote, currentOwner) {
   if (!["selection","costing"].includes(quote.stage)) return [getQuoteTask(quote,currentOwner)];
   // A confirmed line can still need a decision. Keep each such line out of
@@ -257,7 +271,7 @@ function quoteLineTasks(quote, currentOwner) {
   const lines = quote.selection?.lines ?? quote.intake.lines;
   if (!lines.length) return [{
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
-    requestId: quote.intake.requestId, next: "在右侧选型配置中点击「新增产品」，填写产品名称。", href: salesRecordUrl(quote).href
+    requestId: quote.intake.requestId, next: "在产品列表中添加产品并填写名称。", href: salesRecordUrl(quote).href
   }];
   const pending = lines.filter(line => line.status !== "confirmed").map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";
@@ -1124,8 +1138,13 @@ function getHomeWorkbenchTasks({
       const alert = highestTodoAlert(previouslySent ? undefined
         : salesAgeAlert("quote", quote.intake?.createdAt ?? quote.selection?.createdAt, now),
         bidDeadlineAlert(quote.selection?.bid ?? quote.intake?.bid, now));
+      const deskLines = salesDeskLines(quote);
+      const deskCreated = quote.intake?.createdAt ?? quote.selection?.createdAt;
       return [...studioFollowUps(quote, currentOwner),
-        ...quoteLineTasks(quote, currentOwner).map(task => alert ? { ...task, alert } : task)];
+        ...quoteLineTasks(quote, currentOwner).map(task => ({
+          ...task, deskLines, deskCreated, emptyQuote: isEmptySalesDraft(quote),
+          ...(alert && { alert })
+        }))];
     }),
     ...salesFollowups(sentQuotes, orders ?? [], currentOwner, now, versionLines),
     ...salesOrderTodos({ orders: orders ?? [], orderTasks, complaints: complaints ?? [], deliveryRisks: deliveryRisks ?? [], complaintVerifications, now }),
@@ -1512,13 +1531,15 @@ function salesTodoFields({ orders, contracts, quotes, sentQuotes }) {
     const quoteAmount = linkedQuote ? salesQuoteAmount(linkedQuote) ?? undefined : undefined;
     const contractDetails = order?.contract;
     const original = task.category === "订单" ? directOrder : isContract ? contract : undefined;
-    const names = task.lineName ? [task.lineName]
+    const names = task.deskLines?.length ? task.deskLines.map(line => line.name)
+      : task.productNames?.length ? task.productNames : task.lineName ? [task.lineName]
       : directOrder?.lines ? directOrder.lines.map(line => line.name) : [quote?.lineName ?? quote?.product];
     const productNames = [...new Set(names.map(name => name?.trim()).filter(Boolean))];
     return {
       ...task, project: original?.project ?? original?.name ?? quote?.subject ?? task.project,
       amount: original?.amount ?? (isQuote ? quoteAmount : task.amount),
-      lineName: productNames.join("、"), productNames,
+      lineName: task.lineName || productNames.join("、"), productNames,
+      drawingName: typeof quote?.drawing?.file === "string" ? quote.drawing.file : undefined,
       relatedFields: {
         ...(task.activity === "shipment" ? shipmentTodoFields(directOrder) : {}),
         contractNumber,

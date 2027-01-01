@@ -1,6 +1,6 @@
 import { TableColumnSettings, type ColumnSettingsConfig } from "./table-column-settings";
 
-export const systemColumns = [
+const commonColumns = [
   ["docCode", "单号", "记录编号", "待办单号"],
   ["customer", "客户", "客户名称"],
   ["next", "备注", "处理备注"],
@@ -23,7 +23,11 @@ export const systemColumns = [
 
 // 列设置与订单、客诉共用存储，业务页只过滤展示，不改写其他页面的偏好。
 const businessField = (key: string) => key !== "next" && key !== "updatedAt";
-export const businessColumns = systemColumns.filter(([key]) => businessField(key));
+export const systemColumns = commonColumns;
+export const businessColumns = [
+  ...commonColumns.slice(0, 2), ["deskSummary", "业务摘要", "业务概览"] as const,
+  ...commonColumns.slice(2).filter(([key]) => businessField(key))
+];
 
 export const relatedSystemColumns = [
   ["contractNumber", "合同编号", "合同", "合同单号", "合同号", "关联合同编号", "编号"],
@@ -55,16 +59,18 @@ const catalog = [
   ...shipmentColumns.slice(2).map(([key, label]) => ({ key, label, area: "待发货", aliases: [] })),
   ...relatedSystemColumns.map(([key, label, area, ...aliases]) => ({ key, label, area, aliases })),
 ];
-const businessCatalog = catalog.filter(({ key }) => businessField(key));
-type SystemKey = typeof catalog[number]["key"];
-type BuiltInColumnKey = typeof systemColumns[number][0] | typeof shipmentColumns[number][0];
+const businessCatalog = [...catalog.filter(({ key }) => businessField(key))
+  .map(item => item.key === "waitingSince" ? { ...item, label: "等待时长", aliases: [...item.aliases, "停滞时间"] } : item),
+  { key: "deskSummary" as const, label: "业务摘要", area: "待办", aliases: ["业务概览"] }];
+type SystemKey = typeof businessCatalog[number]["key"];
+type BuiltInColumnKey = typeof businessColumns[number][0] | typeof shipmentColumns[number][0];
 export type RelatedTodoFields = Partial<Record<typeof relatedSystemColumns[number][0] | typeof shipmentColumns[number][0], string | number>>;
 export type TodoColumns = ColumnSettingsConfig<SystemKey, BuiltInColumnKey>;
 export const defaultTodoColumns: TodoColumns = {
-  shown: systemColumns.slice(0, 7).map(([key]) => key), removedSystemColumns: [], custom: [], values: {}, widths: {},
+  shown: [...systemColumns.slice(0, 7).map(([key]) => key), "deskSummary"], removedSystemColumns: [], custom: [], values: {}, widths: {},
 };
 
-export const todoWidthLimits = (key: string) => key === "rowAction" ? { min: 100, max: 260 } : { min: 100, max: 800 };
+export const todoWidthLimits = (key: string) => key === "rowAction" ? { min: 134, max: 260 } : { min: 100, max: 800 };
 export function clampTodoWidth(key: string, width: number) {
   const { min, max } = todoWidthLimits(key);
   return Math.min(max, Math.max(min, Math.round(width)));
@@ -87,7 +93,13 @@ export function loadTodoColumns(key: string, shipment = false): TodoColumns {
       const widths = Object.fromEntries(Object.entries(config.widths ?? {})
         .filter(([, width]) => Number.isFinite(width))
         .map(([key, width]) => [key, clampTodoWidth(key, width)]));
-      return { ...config, widths, removedSystemColumns, shown: config.shown.filter(key => !removed.has(key)), custom: config.custom.map(column => {
+      const shown = config.shown.filter(key => !removed.has(key));
+      // Keep existing custom layouts. Offer the new summary once when there is no product column.
+      if (!shipment && value.deskSchema !== 1 && !removed.has("deskSummary") && !shown.includes("deskSummary") && !shown.includes("lineName") &&
+          !config.custom.some(column => column.source === "lineName" && shown.includes(column.id))) {
+        shown.splice(shown.indexOf("customer") + 1, 0, "deskSummary");
+      }
+      return { ...config, widths, removedSystemColumns, shown, custom: config.custom.map(column => {
         const aliases: Record<string, SystemKey> | undefined = column.source === "docCode" || column.source === "amount"
           ? oldBindings[column.source] : undefined;
         const title = normalized(column.label);
@@ -110,8 +122,8 @@ export function TodoColumnSettings({ config, shipment, businessQueue, showQuoteR
 }) {
   const columns = businessQueue ? businessColumns : shipment ? [...systemColumns, ...shipmentColumns] : systemColumns;
   const displayColumns = showQuoteReason
-    ? columns.map(([key, label]) => [key, key === "label" ? "原因" : label] as const)
-    : columns;
+    ? columns.map(([key, label]) => [key, key === "label" ? "原因" : key === "waitingSince" ? "等待时长" : label] as const)
+    : businessQueue ? columns.map(([key, label]) => [key, key === "waitingSince" ? "等待时长" : label] as const) : columns;
   return <TableColumnSettings config={config} systemColumns={displayColumns} catalog={businessQueue ? businessCatalog : catalog}
     reorderable={businessQueue} onApply={onApply} onCancel={onCancel} />;
 }

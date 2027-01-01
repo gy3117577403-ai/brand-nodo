@@ -1628,7 +1628,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     }
   }
 
-  async function restoreDrafts() {
+  async function restoreDrafts({ deskReadOnly = false } = {}) {
     if (!intake) return false;
     const run = ++restoreRun;
     const [local, shared, releases, deleted, orders, team] = await Promise.allSettled([
@@ -1647,7 +1647,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
         added = true;
       }
     }
-    if (officeSales && local.status === "fulfilled" && shared.status === "fulfilled" && deleted.status === "fulfilled") {
+    if (!deskReadOnly && officeSales && local.status === "fulfilled" && shared.status === "fulfilled" && deleted.status === "fulfilled") {
       await recoverLinkedDrafts(local.value, shared.value, run);
       if (run !== restoreRun) return;
     }
@@ -1664,7 +1664,9 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     restoreFailed = shared.status === "rejected" || local.status === "rejected";
     recordsLoaded = true;
     if (added) onQuoteChanged();
-    intakeOptions.onRestored();
+    if (deskReadOnly) {
+      if (!added) onQuoteChanged();
+    } else intakeOptions.onRestored();
     renderOutputAvailability();
     return !restoreFailed && !quoteServiceUnavailable && orders.status === "fulfilled" && orders.value
       && team.status === "fulfilled" && team.value;
@@ -3427,6 +3429,8 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     refresh: restoreDrafts, refreshOrders, refreshTeamReviews, refreshOwnQuoteReviews,
     get orderSourceState() { return orderSourceState; },
     get recordsLoaded() { return recordsLoaded; },
+    get deskReadFailed() { return restoreFailed || quoteServiceUnavailable; },
+    retryDesk: () => restoreDrafts({ deskReadOnly: true }),
     get quoteServiceUnavailable() { return quoteServiceUnavailable; },
     closeCreate: () => intake?.close(),
     get homeQuotes() {

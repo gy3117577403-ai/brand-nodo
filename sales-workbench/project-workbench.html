@@ -6751,6 +6751,12 @@
         todoTasks: tasks, todoExamples: examples, currentOwner: homeOwnerId
       }) : null;
       if (todoSummary) {
+        todoSummary.desk = {
+          createHref: salesNavigation ? workspaceDestination({ view: "dashboard", newQuote: "1" }) : undefined,
+          loading: !salesWorkbench.recordsLoaded,
+          failed: salesWorkbench.deskReadFailed,
+          retry: salesWorkbench.retryDesk
+        };
         todoSummary.salesStages = stageRows;
         todoSummary.approvalResults = approvalRows;
       }
@@ -6925,7 +6931,8 @@
           setLedgerSelection({ ...currentSelection(), filters: { ...state.filters, from, through } });
         },
         selectTab(tab) {
-          if (tab === "todo") todoCategory = "all";
+          // Standard sales tabs keep their last queue. Standalone queues return to the business list.
+          if (tab === "todo" && ["shipment", "invoice", "complaint"].includes(todoCategory)) todoCategory = "all";
           const leavingTask = Boolean(homeTaskPanel.id && tab !== "todo");
           const url = new URL(leavingTask ? dashboardHref : location.href);
           url.searchParams.delete("opportunity");
