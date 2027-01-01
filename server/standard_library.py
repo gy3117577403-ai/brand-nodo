@@ -809,38 +809,43 @@ def _sheet_scope(safe):
 
 
 def _cost_destinations(db, company, sheet, picks):
-    """Describe ledger destinations only. No rates, totals or writes in an inspection."""
-    import material_face_prices
+    """Expose ownership and readiness only. Never send rates or amounts in an inspection."""
     import sales_inner_cost
-    import sales_material_parts
+    import sales_material_parts as parts
     import sales_supplies
 
     catalog = sales_supplies.current_catalog(db, company)
-    routes = {}
-    bindings = None
+    formulas = parts.cost_book(db, company)
+    routes, checks, installed = {}, {}, {}
+
+    def method(key):
+        if key not in checks:
+            checks[key] = parts.option_method(catalog.get(key), formulas, sheet["spec"])
+        return checks[key]
 
     def classify(key, item, extra):
-        nonlocal bindings
         group = routes.setdefault(key, [])
         if not item:
             group.append("待核对")
+        elif extra:
+            group.append("附件成本")
+            installed.setdefault(key, []).append(method(item["id"]))
         elif item["kind"] == "auxiliary":
-            group.append("附件成本" if extra else "辅材成本")
+            group.append("辅材成本")
         elif item["kind"] == "accessory":
             group.append("材料成本")
-            if extra:
-                return
-            # A direct post price is wholly in made parts. A formula can
-            # split material and consumables without charging the full part twice.
-            if ae_kits.kit_of(item.get("code")) == POSTS:
-                if bindings is None:
-                    try:
-                        _, bindings = material_face_prices.library(db, company)
-                    except (ValueError, TypeError, AttributeError):
-                        bindings = {}
-                if sales_material_parts.fixed_post(item, item.get("price"), bindings.get(item["id"])):
-                    return
-            group.append("辅材成本")
+            if not parts.fixed_post(item, item.get("price"), formulas[1].get(item["id"])):
+                group.append("辅材成本")
+
+    def option_method(key):
+        # A parent billed through its children inherits their readiness only.
+        if key not in installed:
+            return method(key)
+        methods = set(installed[key])
+        for issue in ("待补公式", "待核对"):
+            if issue in methods:
+                return issue
+        return next(iter(methods)) if len(methods) == 1 else "分件核算"
 
     # Reuse the partition used by both ledgers, including child-billed assemblies.
     for path, row, extra in sales_supplies._installed_rows(sheet, picks, catalog):
@@ -849,7 +854,7 @@ def _cost_destinations(db, company, sheet, picks):
         members = sales_supplies._match(kit, catalog)
         slot = "rods" if kit["kind"] in ("upper", "lower") else kit["kind"]
         classify("inner:" + slot, members[0] if len(members) == 1 else None, False)
-    return {key: list(dict.fromkeys(labels)) for key, labels in routes.items()}
+    return {key: list(dict.fromkeys(labels)) for key, labels in routes.items()}, option_method
 
 
 def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
@@ -860,7 +865,7 @@ def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
     from ae_bom_integrity import has_assembly_owner
     from sales_supplies import MOUNT_CODES
     unit = sales_assembly.unit_scope(sheet)
-    costs = _cost_destinations(db, company, sheet, picks)
+    costs, option_method = _cost_destinations(db, company, sheet, picks)
     evidence = ae_model_index.project(db, company, cabinet.book, roots)
     scope = cabinet.scope
     records = []
@@ -871,7 +876,7 @@ def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
         if not match:
             continue
         record = {k: info.get(k) for k in ("name", "code", "model", "version", "present", "issue", "structural")}
-        record.update(id=key, cabinetGroup=info["group"], plate=info["code"] == material_assembly.PLATE,
+        record.update(id=key, optionMethod=option_method(key), cabinetGroup=info["group"], plate=info["code"] == material_assembly.PLATE,
                       **{k: match.get(k) for k in ("kind", "label", "why", "technical", "configured", "sales",
                                                    "nameIssue", "usage", "guard")})
         records.append(record)
@@ -908,7 +913,7 @@ def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
         actual.append(dict(id=key, name=ae_kits.business_name(code, row["name"]), code=code,
                            qty=row["perUnit"], unit=row["unit"], standard=bool(row["standard"]),
                            mode=(row.get("rule") or {}).get("mode", ""),
-                           spec=(source or row).get("specification", ""),
+                           spec=sales_assembly.canopy_spec(sheet, key) or (source or row).get("specification", ""),
                            parents=unit["roots"][key]["parents"],
                            costs=["材料成本"] if code in MOUNT_CODES else costs.get(key, []),
                            version=row.get("modelVersion"), route=route))

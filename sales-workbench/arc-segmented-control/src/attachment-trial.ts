@@ -42,7 +42,7 @@ export function withCableTrials(audit: Record<string, ProjectAudit> | undefined,
   for (const { key, fields } of lines) {
     const entry = audit[key];
     const width = Number(fields.width);
-    if (!entry || entry.standalone || !(width > 113 && width <= 100000)) continue;
+    if (!entry || entry.finishedOptions || entry.standalone || !(width > 113 && width <= 100000)) continue;
     const attachments = entry.attachments.map(part => {
       if (part.costCents != null || part.name !== rule.name) return part;
       const item = catalog.get(part.id);

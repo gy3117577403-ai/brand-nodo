@@ -12,7 +12,7 @@ import sales_measure_cache
 
 
 # Bump the relevant version when the corresponding calculation changes.
-VERSIONS = dict(blanks=1, plates=3, parts=6, coating=1, solids=1, labor=1)
+VERSIONS = dict(blanks=1, plates=3, parts=7, coating=1, solids=1, labor=1)
 LIMIT = 8192
 
 
@@ -115,7 +115,7 @@ class AssemblyMatches:
     """
     def __init__(self, path, company, quote, line, fitting):
         self.store = Store(path, None)
-        self.scope = ["assembly-options", 2, company, quote, line, fitting]
+        self.scope = ["assembly-options", 3, company, quote, line, fitting]
 
     def resolve(self, assembly, sheet, selected, independent, compute):
         def items(rows):

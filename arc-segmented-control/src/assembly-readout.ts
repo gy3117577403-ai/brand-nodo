@@ -19,11 +19,11 @@ export const caption=(s:ConfigSpec)=>[s.width+" × "+s.height+" × "+s.depth+" m
 export type Match={
   id:string; name:string; code:string; model:string; version:number; present:boolean; structural:string;
   issue:string; plate:boolean; kind:string; label:string; why:string; technical:boolean; configured:boolean;
-  sales:boolean; nameIssue:boolean; usage:string; guard?:string; section:string; sectionRank:number;
+  sales:boolean; nameIssue:boolean; usage:string; optionMethod?:string; guard?:string; section:string; sectionRank:number;
 };
 type Part={id:string; name:string; code:string; qty:number; unit:string; standard:boolean; mode:string;
   spec:string;parents:string[];version:number;route:string[];costs:string[]};
-export type Choice={id:string;perUnit:number;parentItemId?:string;conflicts?:string[]};
+export type Choice={id:string;perUnit:number;fittedSpec?:string;parentItemId?:string;conflicts?:string[]};
 export type Report={scope:string;doors:number; source:string; revision:number; configured:boolean; records:Match[];
   actual:Part[];processes:{id:string;code:string;name:string;inner:boolean;parent:string;qty:number;ready:boolean}[];
   drawings:Record<string,string>; drawingIssues:string[]; issues:string[]; plate:boolean; stamp:string;
@@ -52,7 +52,7 @@ export type Role=keyof typeof modes;
 export type UnitRow = {
   id:string;name:string;qty:string;role:Role;section:string;rank:number;node?:string;spec:string;
   parts:Match[];modelKeys:string[];parents:string[];why:string;route:string[];errors:string[];
-  cost:string; sales:string;mount:string;drawing:string;installed:boolean;extra:boolean;temporary?:string;
+  cost:string; costStatus?:string; sales:string;mount:string;drawing:string;installed:boolean;extra:boolean;temporary?:string;
 };
 export const nodeKeys=(n:ConfigNode)=>n.rules.length?n.rules.map(r=>r.itemId||n.itemId):[n.itemId];
 const fields:Record<string,string>={width:"柜宽",height:"柜高",depth:"柜深",doorWidth:"门宽",doorHeight:"门高",
@@ -108,13 +108,15 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
     const extra=!unit;
     const destinations=distinct(matches.flatMap(p=>p.costs?.length?p.costs:["待核对"]));
     const cost=kit&&matches.length!==2?"待核对":destinations.join("、")||"待核对";
+    const methods=distinct(parts.map(p=>p.optionMethod||""));
+    const costStatus=cost==="附件成本"?(methods.find(m=>m==="待补公式"||m==="待核对")||methods.join("、")):undefined;
     const route=distinct(matches.flatMap(p=>p.route));
     if(matches.some(p=>!p.route.length))errors.push("技术清单缺件");
     const drawing=errors.length||r.drawingIssues.length?"待复核":route[1]||"随总装";
     const parent=node?.parent?byId.get(node.parent):undefined;
     const basis=linked?"随"+(item.parents.map(k=>index.get(k)?.name).filter(Boolean).join("、")||parent?.name||"主件")+"带入":
       node?.rules.length?"按当前门型、尺寸和材质匹配":role==="optional"?"本次临时试装":"随当前柜型带入";
-    result.push({id:key,name:unit?.name||kit?.name||m?.name||item.name,qty:qty(item.qty,unit?.unit||(kit?"套":item.unit)),role,cost,
+    result.push({id:key,name:unit?.name||kit?.name||m?.name||item.name,qty:qty(item.qty,unit?.unit||(kit?"套":item.unit)),role,cost,costStatus,
       section:unit?.section||sku?.section||m?.section||"其他组件",rank:sku?.sectionRank??m?.sectionRank??90,
       node:node?.id,spec:kit?kit.parts?.map(p=>p.name).join("、")||"":item.spec,parts,
       modelKeys:ids,parents:item.parents,why:basis,route,errors:distinct(errors),sales:linked?"跟随带入":extra?"已试装":"自动带入",
@@ -157,9 +159,9 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
     if(actual.has(key)||kits.has(key)||done.has(key))continue;
     const m=index.get(key),sku=catalog.get(key),node=lookup(key);
     const errors=problems(m);
-    const cost=sku?.kind==="auxiliary"?"附件成本":sku?.kind==="accessory"?"材料成本":"选用后核对";
-    result.push({id:key,cost,name:m?.name||sku?.name||"未关联物料",qty:qty(choice.perUnit,sku?.unit||"件"),role:"optional",
-      section:m?.section||sku?.section||"其他组件",rank:m?.sectionRank??90,node:node?.id,spec:sku?.specification||"",
+    const cost=sku||m?"附件成本":"待核对";
+    result.push({id:key,cost,costStatus:m?.optionMethod,name:m?.name||sku?.name||"未关联物料",qty:qty(choice.perUnit,sku?.unit||"件"),role:"optional",
+      section:m?.section||sku?.section||"其他组件",rank:m?.sectionRank??90,node:node?.id,spec:choice.fittedSpec||sku?.specification||"",
       parts:m?[m]:[],modelKeys:[key],parents:choice.parentItemId?[choice.parentItemId]:[],why:"当前销售选型可添加，试装后核对图纸范围",
       route:[],errors,sales:"可选配",mount:errors.length?"待核对":"已匹配",drawing:"未选用",installed:false,extra:false,temporary:key});
   }
@@ -171,12 +173,22 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
 }
 
 export function costBasis(r:UnitRow) {
-  if(!r.installed)return r.cost==="待核对"?"该项缺少装配依据。":"尚未选用。试装后按实际组成核对归属。";
+  if(r.cost==="附件成本"){
+    const prefix=r.installed?"":"尚未选用，不计入当前成本。";
+    if(r.costStatus==="待补公式")return prefix+"待补公式。保留选配与装配，核算时列为缺项，不按零元计。";
+    if(r.costStatus==="待核对")return prefix+"需核对附件档案、规格和费率，核对前不出完整成本。";
+    if(r.costStatus==="固定成本")return prefix+"按已绑定的成品成本乘实际用量，只计一次。";
+    if(r.costStatus==="采购件")return prefix+"按采购单价和实际装配用量计入附件成本。";
+    if(r.costStatus==="成品公式"){
+      const basis=r.parts.some(p=>p.code===profile.outfitCodes.slope)?"FJD1 按当前柜宽和柜深计算。":"";
+      return prefix+basis+"材料、人工、喷涂、辅材合为成品单价，按实际用量计入附件成本。";
+    }
+    return prefix+"按核价方式取总成或分件，按实际用量计入附件成本。";
+  }
   if(r.cost.includes("待核对"))return "计价路径不完整，需核对物料绑定和装配明细。";
   if(r.id==="@mount"||r.parts.some(p=>p.plate))return "按安装板材质、厚度和展开尺寸计入柜体板料，附件不再加一块。";
   if(r.id==="@foam"||r.id==="@innerFoam")return "按门板显示圈数，核算沿用实际发泡轨迹长度。";
   if(r.cost.includes("、"))return "按计价明细分别归集各分项，不再叠加整件单价。";
-  if(r.cost==="附件成本")return "按本次选配的采购件用量计入附件成本。";
   if(r.cost==="材料成本")return "按自制件的实际用量归集材料成本。";
   if(r.parts.length===2||r.id==="@inner/rods")return "整套显示一次，按两个分件的实际用量计入辅材，不另加套价。";
   return "按实际装配用量计入辅材，随柜带入的部分不重复记为选配。";

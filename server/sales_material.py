@@ -136,17 +136,18 @@ def _standalone_result(fields, components):
 
 
 def _standalone(db, company, fields, source, book=None):
-    # A migrated item keeps its original group in the quote. The current
-    # catalogue decides which one of the two cost ledgers receives this item.
+    # Keep the saved line intact. Its own quantity multiplies a single finished
+    # option, sized from the related cabinet, never the cabinet quantity.
     standalone_quantity(fields)
     need(source and sales_mount.model(source), "请先核对关联的 AE 柜体。", 409)
     components = book.data.get("parts") if book else None
     if components is None:
         selected = quote_bom.selected(fields)
         catalog = sales_supplies.current_catalog(db, company, item=selected[0]["id"])
-        purchases = sales_supplies.purchases(fields, None, selected, catalog, 1, standalone=True)
         dimensions = {k: source.get(k) for k in ("width", "height", "depth", "baseHeight")}
-        components = dict(made=parts.calculate(db, company, dict(fields, **dimensions)), purchases=purchases,
+        purchases = sales_supplies.purchases(dict(fields, **dimensions), None, selected, catalog, 1,
+                                             standalone=True, formulas=parts.cost_book(db, company))
+        components = dict(made=[], purchases=purchases,
                           freight=sales_freight.calculate(db, company, None, selected, catalog, standalone=True))
         if book:
             book.put("parts", components)
@@ -225,20 +226,24 @@ def cabinet_context(db, company, qid, line, fields, *, include_mesh=False):
 
 def _components(db, company, cabinet):
     companions = ()
+    formulas = parts.cost_book(db, company)
     catalog = sales_supplies.current_catalog(db, company)
     if cabinet.sheet is None:
         auxiliary = dict(supplyIssue="缺少与当前选型一致的技术装配清单，请核对生效模型。")
     else:
         ledger = sales_supplies.calculate(db, company, cabinet.fields, cabinet.sheet, cabinet.picks,
-                                          cabinet.quantity, revision=cabinet.source.get("revision"), catalog=catalog)
+                                          cabinet.quantity, revision=cabinet.source.get("revision"),
+                                          catalog=catalog, formulas=formulas)
         auxiliary = dict(supplies=ledger)
         companions = sales_supplies.companion_parts(ledger)
     auxiliary["purchases"] = sales_supplies.purchases(
-        cabinet.fields, cabinet.sheet, cabinet.picks, catalog, cabinet.quantity, supplies=auxiliary.get("supplies"))
+        cabinet.fields, cabinet.sheet, cabinet.picks, catalog, cabinet.quantity,
+        supplies=auxiliary.get("supplies"), formulas=formulas)
     auxiliary["freight"] = sales_freight.calculate(
         db, company, cabinet.sheet, cabinet.picks, catalog, supplies=auxiliary.get("supplies"),
         revision=cabinet.source.get("revision"), task=cabinet.source.get("task"))
-    return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions, sheet=cabinet.sheet),
+    return dict(made=parts.calculate(db, company, cabinet.fields, companions=companions, sheet=cabinet.sheet,
+                                     selected=cabinet.picks, catalog=catalog, formulas=formulas),
                 auxiliary=auxiliary)
 
 

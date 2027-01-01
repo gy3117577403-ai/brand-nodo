@@ -17,6 +17,8 @@ UNITS = {"材料重量": "kg", "每件用量": "根", "有效长度": "mm", "玻
 DEPENDENCIES = {
     "材料成本": {"材料重量", "每件用量", "有效长度", "玻璃面积", "材料面积", "材质密度", "材质单价"},
     "辅材": {"每件用量", "有效长度"},
+    "人工": set(UNITS) | {"材质密度"},
+    "固定成本": set(),
     "喷塑成本": {"喷塑面积", "喷塑单价", "每件用量", "有效长度"},
 }
 
@@ -87,7 +89,7 @@ class _Formula:
                 not all(isinstance(s, dict) and isinstance(s.get("label"), str) for s in steps)):
             raise Incomplete("自制件成本公式步骤不完整")
         self.steps = steps
-        reserved = {*UNITS, *faces.RATES, *DEPENDENCIES, "人工", "合计"}
+        reserved = {*UNITS, *faces.RATES, *DEPENDENCIES, "合计"}
         if (not isinstance(self.dims, list) or not all(isinstance(k, str) and k for k in self.dims)
                 or len(set(self.dims)) != len(self.dims) or reserved.intersection(self.dims)
                 or not isinstance(self.fixed, dict) or not set(self.fixed).issubset(self.dims)):
@@ -249,13 +251,13 @@ def _bound_rule(pick, item, library, binding, row=None):
     return rule, selection
 
 
-def _supply_unit(rule, selection, library, fields, label, unit):
+def _component_unit(rule, selection, library, fields, label, unit):
     evaluator = _Formula(rule, selection, library, fields, label)
     zero = Decimal("0.00")
     if not evaluator.has(label):
         if label == "喷塑成本" and evaluator.has("喷塑面积") and evaluator.resolve("喷塑面积"):
             raise Incomplete("缺少喷塑成本公式")
-        if not any(evaluator.has(key) for key in DEPENDENCIES):
+        if not any(evaluator.has(key) for key in ("材料成本", "辅材", "喷塑成本")):
             raise Incomplete("自制件成本公式缺少计价分项")
         return zero, "无此分项"
     if label == "喷塑成本" and evaluator.tokens(label) in (
@@ -278,30 +280,81 @@ def supply_components(pick, item, library, binding, fields):
     """Price only a selected part's own supplies and coating. Quantities belong to the caller."""
     try:
         rule, selection = _bound_rule(pick, item, library, binding)
-        base, formula = _supply_unit(rule, selection, library, fields, "辅材", item["unit"])
-        spray, coating = _supply_unit(rule, selection, library, fields, "喷塑成本", item["unit"])
+        base, formula = _component_unit(rule, selection, library, fields, "辅材", item["unit"])
+        spray, coating = _component_unit(rule, selection, library, fields, "喷塑成本", item["unit"])
         return dict(baseUnit=base, sprayUnit=spray, formula=formula, sprayFormula=coating, ruleId=rule["id"])
     except (DecimalException, ValueError, OverflowError, TypeError, AttributeError, KeyError) as exc:
         raise Incomplete("请核对自制件档案及辅材、喷塑公式参数") from exc
 
 
-def _configured_parts(sheet):
-    """Use charged physical paths, not the number of occurrences in the display tree."""
-    from sales_supplies import MOUNT_CODES
-    seen = set()
-    for row in sheet["rows"]:
-        path = row.get("path") or row["id"]
-        if (path in seen or not row.get("charged", True) or row.get("mode") == "children"
-                or row.get("code") in MOUNT_CODES or row.get("name") == "安装板"):
+def cost_book(db, company):
+    try:
+        return faces.library(db, company)
+    except (ValueError, TypeError, AttributeError):
+        return {}, {}
+
+
+def finished_unit(pick, item, library, binding, fields):
+    """One finished option. Its breakdown is evidence, never a second set of ledger entries."""
+    from material_fittings import AE_PROFILE
+    try:
+        if fixed_post(item, item.get("price"), binding):
+            return Decimal(str(item["price"])), [], "内门立柱 · 套件分摊"
+        if not binding:
+            raise Incomplete("待补公式")
+        rule, selection = _bound_rule(pick, item, library, binding)
+        if item["code"] == AE_PROFILE["outfitCodes"]["slope"]:
+            # FJD1 is parametrically formed. The catalogue's sample W/D and the
+            # finished canopy's overhang are both wrong inputs to its blank formula.
+            if not {"宽度", "深度"}.issubset(rule["dimensions"]):
+                raise Incomplete("待补公式 · FJD1 缺少柜宽或柜深参数")
+            selection = dict(selection, cabinet={k: v for k, v in selection.get("cabinet", {}).items()
+                                                 if k not in ("宽度", "深度")})
+        labels = ("材料成本", "人工", "喷塑成本", "辅材")
+        money = [s["label"] for s in rule["steps"] if s.get("unit") == "元"]
+        if money == ["固定成本"]:
+            labels = ("固定成本",)
+        if sorted(money) != sorted(labels):
+            raise Incomplete("待补公式 · 请核对成品成本分项及单位")
+        components, total = [], Decimal("0.00")
+        for label in labels:
+            value, formula = _component_unit(rule, selection, library, fields, label, item["unit"])
+            components.append(dict(name=label, amount=float(value), formula=formula))
+            total += value
+        if total <= 0:
+            raise Incomplete("待补公式 · 成品成本须大于零")
+        return total, components, f'自制件成本库 · 第 {rule["id"]} 行'
+    except (DecimalException, ValueError, OverflowError, TypeError, AttributeError, KeyError) as exc:
+        raise Incomplete("待补公式 · 请核对自制件公式及参数") from exc
+
+
+def option_method(item, formulas, dimensions):
+    """A readiness label only. Do not expose formula inputs to selection or drawing clients."""
+    if not item:
+        return "待核对"
+    if item["kind"] == "auxiliary":
+        return "采购件"
+    library, bindings = formulas
+    try:
+        _, rows, _ = finished_unit(dict(perUnit=1), item, library, bindings.get(item["id"]), dimensions)
+        return "成品公式" if len(rows) > 1 else "固定成本"
+    except Incomplete as exc:
+        return "待补公式" if "公式" in str(exc) else "待核对"
+
+
+def _configured_parts(sheet, selected, catalog):
+    """Only the non-option share belongs to the cabinet's material ledger."""
+    from sales_supplies import _installed_rows
+    for _, row, extra in _installed_rows(sheet, selected, catalog):
+        if extra:
             continue
-        seen.add(path)
         # The BOM material label may be inferred from a drawing. Only the
         # signed stock identity and actual count can feed the bound formula.
         yield {k: row[k] for k in ("id", "kind", "name", "code", "unit", "specification",
                                     "modelVersion", "perUnit") if k in row}
 
 
-def _current_parts(db, company, fields, companions, sheet):
+def _current_parts(db, company, fields, companions, sheet, selected, catalog):
     """Resolve ownership by stable catalogue ID, without changing a saved selection or sale."""
     picks = {}
     # Archived BOMs can predate configuration trees but still specify which
@@ -309,14 +362,12 @@ def _current_parts(db, company, fields, companions, sheet):
     rows = (sheet or {}).get("rows", ())
     explicit_paths = rows and all(r.get("path") and "charged" in r for r in rows)
     if sheet and ("configuration" in sheet or explicit_paths):
-        companions = [*_configured_parts(sheet), *companions]
+        companions = [*_configured_parts(sheet, selected, catalog), *companions]
     else:
+        extra_ids = {p["id"] for p in selected}
         for pick in (fields.get("salesAssembly") or {}).get("standard", []):
-            picks.setdefault(pick["id"], (pick, pick.get("kind")))
-        selected = fields.get("catalogParts") or {}
-        for kind in ("accessory", "auxiliary"):
-            for pick in selected.get(kind, []):
-                picks.setdefault(pick["id"], (pick, kind))
+            if pick["id"] not in extra_ids:
+                picks.setdefault(pick["id"], (pick, pick.get("kind")))
     # A verified additional installation can share a catalogue ID with an
     # existing part, e.g. identical locks mounted on the inner and outer doors.
     for extra in companions:
@@ -343,25 +394,25 @@ def _current_parts(db, company, fields, companions, sheet):
 
 
 def fixed_post(item, price, binding):
-    # Direct kit amounts belong entirely to the made-parts ledger. A formula,
-    # when present, remains the only source for both of its cost components.
+    # A direct kit rate is already shared across the two posts. Never add it
+    # on top of a formula, whether fitted as standard or with an option.
     return (not binding and ae_kits.kit_of(item.get("code")) == ae_kits.POSTS and
             item.get("kitCost") == ae_kits.POSTS and price and Decimal(price) > 0)
 
 
-def calculate(db, company, fields, *, companions=(), sheet=None):
-    """Use the validated standard/selected quantities once. Order quantity belongs to the caller."""
-    picks = _current_parts(db, company, fields, companions, sheet)
+def calculate(db, company, fields, *, companions=(), sheet=None, selected=None, catalog=None, formulas=None):
+    """Use only cabinet components. Order quantity belongs to the caller."""
+    if selected is None:
+        from quote_bom import selected as option_rows
+        selected = option_rows(fields)
+    picks = _current_parts(db, company, fields, companions, sheet, selected, catalog or {})
     # Pre-catalogue manual rows have no identity. Do not silently drop them or bind by a similar name.
     manual = [dict(key=f"manual:{i}", name=part["name"], quantity=part.get("perUnit"), unit="件", grade="",
                    source="历史手填自制件", issue="未关联自制件档案和公式", amount=None, weight=None, reference=False)
               for i, part in enumerate(fields.get("extras", ())) if part.get("name", "").strip()]
     if not picks:
         return manual
-    try:
-        library, bindings = faces.library(db, company)
-    except (ValueError, TypeError, AttributeError):
-        library, bindings = {}, {}
+    library, bindings = formulas or cost_book(db, company)
     result = []
     for pick, metadata, price in picks:
         key = pick["id"]

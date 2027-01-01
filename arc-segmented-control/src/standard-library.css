@@ -164,6 +164,7 @@
 .ab-line b{font:550 13px var(--ab-num)}
 .ab-line span{font-size:12px;color:#425f6c}
 .ab-line .ab-cost{font-weight:580;line-height:1.45;color:#2b5969;text-wrap:balance}
+.ab-line .ab-cost small{display:block;font-size:11px;font-weight:500;color:#905110;line-height:1.35}
 .ab-line .ab-cost[data-cost="材料成本"]{color:#315f90}
 .ab-line .ab-cost[data-cost="辅材成本"]{color:#11645f}
 .ab-line .ab-cost[data-cost="待核对"]{color:#905110}

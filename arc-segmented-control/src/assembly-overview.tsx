@@ -79,7 +79,7 @@ function Compare({spec,book}:{spec:ConfigSpec;book:ConfigBook}){
   const keys=[...lines.values()].sort((a,b)=>a.rank-b.rank);
   const cell=(h:Hand,r:UnitRow)=>{
     const column=columns[h],part=column?.rows.find(v=>v.id===r.id);
-    return !column?"…":part?part.qty+" · "+part.cost+" · "+(part.errors.length?"待核对":part.mount):column.error?"待核对":"—";
+    return !column?"…":part?part.qty+" · "+part.cost+(part.costStatus?"（"+part.costStatus+"）":"")+" · "+(part.errors.length?"待核对":part.mount):column.error?"待核对":"—";
   };
   return <div className="ab-scroll ab-matrix">
     <div className="std-head"><strong>同尺寸标配对比</strong>
@@ -179,7 +179,7 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
   const list:UnitRow[]=[];
   for(const row of rows){
     if(scope==="base"?(!row.installed||row.extra):scope==="issues"?!row.errors.length:scope!=="all"&&row.role!==scope)continue;
-    if(search&&![row.name,row.spec,row.section,row.cost,...row.parts.flatMap(p=>[p.code,p.model])]
+    if(search&&![row.name,row.spec,row.section,row.cost,row.costStatus,...row.parts.flatMap(p=>[p.code,p.model])]
         .join(" ").toLowerCase().includes(search.trim().toLowerCase()))continue;
     const key=row.installed||row.role!=="optional"?row.section:"可选附件";
     if(!grouped.has(key))grouped.set(key,[]);
@@ -207,8 +207,8 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
     const about=[door(spec),caption(spec),version,picks.length?"临时试装":"生效标配"];
     const columns=["门型","柜体参数","规则版本","来源"];
     if(checking)exportRows(prefix+"-装配检查",[...columns,"项目","待核对内容"],issues.map(f=>[...about,f.name,f.issue]));
-    else exportRows(prefix+"-装配清单",[...columns,"部位","物料","规格","每台用量","带入方式","成本归属","销售选型","三维装配","图纸范围","物料代码","图号及版次","异常"],
-      installed.map(r=>[...about,r.section,r.name,r.spec,r.qty,modes[r.role],r.cost,r.sales,r.mount,r.route.join("、"),
+    else exportRows(prefix+"-装配清单",[...columns,"部位","物料","规格","每台用量","带入方式","成本归属","附件核算","销售选型","三维装配","图纸范围","物料代码","图号及版次","异常"],
+      installed.map(r=>[...about,r.section,r.name,r.spec,r.qty,modes[r.role],r.cost,r.costStatus||"",r.sales,r.mount,r.route.join("、"),
         r.parts.map(m=>m.code).join("、"),r.parts.map(m=>[m.model,m.version?"V"+m.version:""].join(" ")).join("、"),
         [...r.errors,...report?.drawingIssues??[],...report?.issues??[]].join("、")]));
   }
@@ -268,10 +268,11 @@ export function AssemblyOverview({book,spec,setSpec,reveal,checking,review,reloa
               {!closed&&items.map(row=><div key={row.id} className="ab-line"
                 ref={el=>{if(el)refs.current.set(row.id,el);else refs.current.delete(row.id);}}
                 data-active={active===row.id} data-role={row.role} data-warn={!!row.errors.length}>
-                <button className="ab-grid" aria-label={row.name+" "+row.qty+" "+row.mount+" · 成本归属 "+row.cost} onClick={()=>selectRow(row,false)}>
+                <button className="ab-grid" aria-label={row.name+" "+row.qty+" "+row.mount+" · 成本归属 "+row.cost+(row.costStatus||"")} onClick={()=>selectRow(row,false)}>
                   <strong>{row.name}</strong><b>{row.qty}</b><span className="ab-role">{modes[row.role]}</span>
                   <span>{row.sales}</span><span className="ab-match"><i/>{row.mount}</span><span>{row.drawing}</span>
-                  <span className="ab-cost" data-cost={row.cost} title={costBasis(row)}>{row.cost}</span>
+                  <span className="ab-cost" data-cost={row.cost} title={costBasis(row)}>{row.cost}
+                    {row.costStatus?.startsWith("待")&&<small>{row.costStatus}</small>}</span>
                   <span/>
                 </button>
                 <div className="ab-end">

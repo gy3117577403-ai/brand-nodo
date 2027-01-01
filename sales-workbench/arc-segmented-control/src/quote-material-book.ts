@@ -79,13 +79,19 @@ function estimate(signature: string, fields: Specs, data: MaterialBreakdown): En
     }
   }
   for (const part of data.parts) if (part.id) currentKinds[part.id] = "自制件";
-  // The add-on list represents the selected installation only, not an automatic
-  // fitting which may share its catalogue ID. Never inherit an old all-in cost.
+  // Combine billed paths in cents. A missing component invalidates the entire
+  // option and must never inherit an automatic fitting's cost or a saved price.
+  const options = new Map<string, number | null>();
   for (const part of data.purchases?.rows ?? []) {
     if (!part.id) continue;
-    currentKinds[part.id] = "采购件";
-    if (part.amount == null) delete partCosts[part.id];
-    else partCosts[part.id] = part.amount;
+    currentKinds[part.id] = part.stockKind === "accessory" ? "自制件" : "采购件";
+    const previous = options.get(part.id);
+    options.set(part.id, previous === null || part.amount == null || !Number.isFinite(part.amount)
+      ? null : (previous ?? 0) + Math.round(part.amount * 100));
+  }
+  for (const [id, cents] of options) {
+    if (cents == null) delete partCosts[id];
+    else partCosts[id] = cents / 100;
   }
   return {
     partCosts, currentKinds, purchases: data.purchases, standalone: fields.kind === "accessory",
@@ -93,7 +99,7 @@ function estimate(signature: string, fields: Specs, data: MaterialBreakdown): En
     partialWeight: !!data.partsOnly || rows.length !== weighed.length,
     signature, subtotal: data.subtotal, complete: data.complete, trial: data.trial, partsOnly: data.partsOnly,
     supplies: data.supplies, coating: data.coating,
-    partIds: Array.from(new Set([...data.parts, ...(data.supplies?.rows ?? []), ...(fields.salesAssembly?.standard ?? [])]
+    partIds: Array.from(new Set([...parts, ...(data.purchases?.rows ?? []), ...partsOf(fields)]
       .flatMap(row => row.id ? [row.id] : []))),
   };
 }

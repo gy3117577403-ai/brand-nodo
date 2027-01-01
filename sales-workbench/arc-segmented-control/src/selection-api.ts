@@ -269,7 +269,7 @@ export type AssemblyProcess = Pick<AssemblyRow, "id" | "name" | "code" | "unit" 
 };
 export type AssemblyItem = Omit<PricePart, "note"> & Partial<Pick<PriceRecord,
   "meshUrl" | "imageUrl" | "image2x" | "previewKind" | "modelCode" | "customModel">> & {
-  kind: ModelKind; fixed: boolean; standalone?: boolean; hasSalesPrice?: boolean; hasBusinessPrice?: boolean;
+  kind: ModelKind; fixed: boolean; standalone?: boolean; formulaPending?: boolean; fittedSpec?: string; hasSalesPrice?: boolean; hasBusinessPrice?: boolean;
   parentItemId?: string;
   conflicts?: string[];
 };
@@ -304,6 +304,8 @@ export interface MaterialCostRow {
   priceSource?: string; priceRevision?: number; formula?: string; weightFormula?: string;
 }
 export interface SupplyCostRow {
+  stockKind?: "accessory" | "auxiliary";
+  costComponents?: { name: string; amount: number; formula: string }[];
   key: string; id?: string; group: string; code?: string; name: string; specification?: string;
   quantity: number | null; unit: string; measure: "piece" | "metre"; lengthMm?: number; metres?: number;
   unitPrice?: number; baseAmount?: number; sprayAmount?: number; sprayFormula?: string;
@@ -316,6 +318,7 @@ export interface SupplyBreakdown {
 }
 export interface PurchaseBreakdown extends SupplyBreakdown {
   excluded: SupplyCostRow[];
+  finishedOptions?: boolean;
 }
 export type CoatingMode = "off" | "follow" | "平光" | "橘纹";
 export interface CoatingSetting { mode: CoatingMode; version: number }

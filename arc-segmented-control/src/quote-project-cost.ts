@@ -52,6 +52,7 @@ function categoryIndex(item: QuoteCostLine) {
 }
 
 export type ProjectAudit = Pick<QuotePriceAudit, "standalone"> & {
+  finishedOptions?: boolean;
   factor?: number;
   costCents?: number | null;
   attachments: { id: string; name: string; specification?: string; costCents?: number | null;

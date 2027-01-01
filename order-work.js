@@ -1158,6 +1158,9 @@
     const entry = item => `<li>
       <span>${esc(item.name)}${item.position?` · ${esc(item.position)}`:""}
       ${item.quantity!=null?`<small>${esc(item.quantity)} ${esc(item.unit)}</small>`:""}
+      ${item.fittedSpec?`<small>${esc(item.fittedSpec)}</small>`:""}
+      ${item.stockKind?`<small>${item.stockKind==="accessory"?"自制件":"采购件"}${item.costComponents?.length
+        ?" · 每"+esc(item.unit)+" "+item.costComponents.map(c=>esc(c.name)+" "+yuan(c.amount)).join(" · "):""}</small>`:""}
       ${item.issue?`<small>${esc(item.issue)}</small>`:""}</span>
       <span>${yuan(item.amount)}</span></li>`;
     const group = (name,items,amount) => items.length ?

@@ -106,7 +106,7 @@ export function Breakdown({ result, group }: { result: MaterialBreakdown; group?
     <div className="mat-basis">
       <span>{result.source}</span>
       {group !== "自制件" && result.plates.length > 0 && <span>板件按最大展开长宽计料，保留开孔面积，另加 {result.lossPercent}% 损耗。</span>}
-      {group !== "柜体板件" && result.parts.some(row => row.amount != null) && <span>自制件只取绑定公式中的材料成本。</span>}
+      {group !== "柜体板件" && result.parts.some(row => row.amount != null) && <span>随柜自制件按材料分项归集，额外选配按成品计入附件成本。</span>}
     </div>
   </>;
 }
@@ -131,7 +131,7 @@ export function useMaterialPreview(
   const grade = book.grades.get(line.key) ?? "SUS304";
   const issue = timing?.state === "failed" ? timing.issue : !data ? undefined
     : mode === "supplies" && !data.supplies ? data.supplyIssue || "未取得装配清单，请重试。"
-    : mode === "purchases" && !data.purchases ? data.supplyIssue || "未取得采购明细，请重试。"
+    : mode === "purchases" && !data.purchases ? data.supplyIssue || "未取得附件明细，请重试。"
     : mode === "coating" && !data.partsOnly && !data.coating ? "未取得喷涂明细，请重试。" : undefined;
   const result = !mode || message || !data ? undefined
     : mode === "purchases" ? data.purchases ? data : undefined

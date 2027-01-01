@@ -363,7 +363,42 @@ def lock_delta_cents(db, company, prior, fields, *, refresh=False, details=None)
     return sum(row["amountCents"] or 0 for row in rows)
 
 
+def _audit_costs(db, company, checked_rows):
+    """Resolve only explicit choices for a new audit. Existing issued snapshots are never re-priced."""
+    from datetime import datetime, timedelta, timezone
+    import sales_material_parts
+    import sales_supplies
+
+    cabinets = {line.get("key"): item.get("fields") for line, item in checked_rows
+                if line.get("key") and isinstance(item.get("fields"), dict)}
+    today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+    catalog = formulas = None
+
+    def cost(fields, part, count):
+        nonlocal catalog, formulas
+        independent = fields.get("kind") == "accessory"
+        if (independent and fields.get("accessorySource")) or (not independent and sales_mount.model(fields)):
+            if not part or part.get("type") == "内门配套":
+                return None
+            if catalog is None:
+                catalog = sales_supplies.current_catalog(db, company)
+                formulas = sales_material_parts.cost_book(db, company)
+            cabinet = cabinets.get(fields.get("accessorySource"), {}) if independent else fields
+            basis = "独立附件" if independent else "随柜选配"
+            row = sales_supplies.option_row(cabinet, None, part["id"], dict(part, perUnit=float(count)),
+                                            part, catalog, formulas, basis, basis, today)
+            value = row["amount"]
+            return int(money(Decimal(str(value))) * 100) if value is not None else None
+        if part and part.get("price") is not None:
+            return int(money(Decimal(str(part["price"])) * count) * 100)
+        return None
+
+    return cost
+
+
 def calculate_sales(db, company, checked_rows, *, refresh=False):
+    checked_rows = list(checked_rows)
+    audit_cost = _audit_costs(db, company, checked_rows)
     records = face_rows()
     fixed, discounted, details, accessories = [], [], [], []
     price_audit = {}
@@ -385,9 +420,9 @@ def calculate_sales(db, company, checked_rows, *, refresh=False):
                     row["pending"] = True
                 details.append(row)
                 matched = [part for group in fields.get("catalogParts", {}).values() for part in group]
-                cost = matched[0].get("price") if len(matched) == 1 else None
+                cost = audit_cost(fields, matched[0], Decimal(1)) if len(matched) == 1 else None
                 price_audit[line["key"]] = dict(
-                    costCents=int(money(Decimal(str(cost))) * 100) if cost is not None else None,
+                    costCents=cost,
                     priceDetails=price_rows, pending=pending,
                     standalone=True, discountable=row["discount"], cabinetCents=round(row["unitPrice"] * 100),
                     cabinetDiscountedCents=int(subtotal * 100 / row["quantity"]),
@@ -437,8 +472,7 @@ def calculate_sales(db, company, checked_rows, *, refresh=False):
                 components.append(dict(id=part["id"], name=part["name"], specification=part["specification"],
                                        amountCents=int(original * 100), discountedCents=int((amount or 0) * 100),
                                        **({"pending": True} if missing else {}),
-                                       costCents=(int(money(Decimal(str(part["price"])) * per_unit) * 100)
-                                                  if part.get("price") is not None else None),
+                                       costCents=audit_cost(fields, part, per_unit),
                                        discountable=eligible))
                 subtotal += attachment_total
                 mixed_discount |= not eligible
@@ -452,6 +486,8 @@ def calculate_sales(db, company, checked_rows, *, refresh=False):
             price_audit[line["key"]] = dict(cabinetCents=int(base * 100), pending=pending, priceDetails=price_rows,
                                             cabinetDiscountedCents=int(cabinet_after_discount * 100),
                                             factor=item["factor"], attachments=components)
+            if sales_mount.model(fields):
+                price_audit[line["key"]]["finishedOptions"] = True
             if fields.get("doorLock", "stock") != "stock":
                 price_audit[line["key"]]["doorLockDeltaCents"] = lock_delta
             total += subtotal

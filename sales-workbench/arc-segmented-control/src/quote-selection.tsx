@@ -1180,23 +1180,26 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }).map(part => {
     const key = part.lineId;
     if (!key || !part.perUnit) return part;
-    const audit = costAudit?.[key];
+    const audit: ProjectAudit | undefined = costAudit?.[key];
     const quantity = Number(displayLines.find(row => row.id === key)?.quantity);
     const item = audit?.attachments.find(row => key + ":" + row.id === part.id);
     if (!(quantity > 0)) return part;
     const live = !costResult && materialView?.[key];
     const partKey = part.id.slice(key.length + 1);
-    if (attachmentAudit?.[key]?.priceDetails?.some(row => row.key === partKey && row.source === "pending")) {
-      return { ...part, price: undefined, quoteTotal: undefined, referencePrice: false };
-    }
     const estimate = live ? live.partCosts?.[partKey] : undefined;
     const liveType = live && live.currentKinds?.[partKey];
     const type = liveType || part.type;
     // A saved sale can outlive a purchase price or a move to in-house production.
     // Only its selling terms are reusable on a live selection.
     const useLiveCost = live && Boolean(liveType || live.lookup || live.partIds.includes(partKey));
-    const resolvedCost = estimate == null ? undefined : estimate / part.perUnit;
-    const resolvedTotal = estimate == null ? undefined : Math.round(estimate * 100) * quantity / 100;
+    const value = useLiveCost ? estimate : item?.costCents == null ? undefined : item.costCents / 100;
+    const authoritative = useLiveCost || Boolean(audit?.finishedOptions);
+    const resolvedCost = value == null ? undefined : value / part.perUnit;
+    const resolvedTotal = value == null ? undefined : Math.round(value * 100) * quantity / 100;
+    if (attachmentAudit?.[key]?.priceDetails?.some(row => row.key === partKey && row.source === "pending")) {
+      return { ...part, type, price: undefined, quoteTotal: undefined, referencePrice: false,
+        cost: authoritative ? resolvedCost : part.cost, costTotal: authoritative ? resolvedTotal : part.costTotal };
+    }
     if (!item) {
       const catalog = partDirectory?.get(part.id.slice(key.length + 1));
       const current = catalog && !catalog.priceHidden &&
@@ -1222,8 +1225,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       ? component.discountedCents : base != null && factor != null && Number.isFinite(factor)
         ? discountedCents(base, factor) : undefined;
     return {...part, type, included: part.included && price == null, factor: Number.isFinite(factor) ? factor : undefined,
-      cost: useLiveCost ? resolvedCost : component.costCents != null ? component.costCents / 100 / part.perUnit : part.cost,
-      costTotal: useLiveCost ? resolvedTotal : component.costCents != null ? component.costCents * quantity / 100 : undefined,
+      cost: authoritative ? resolvedCost : resolvedCost ?? part.cost,
+      costTotal: resolvedTotal,
       price: price == null ? part.price : price / 100 / part.perUnit,
       quoteTotal: price == null ? undefined : price * quantity / 100};
   });

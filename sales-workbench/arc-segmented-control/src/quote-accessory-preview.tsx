@@ -47,7 +47,8 @@ export function AccessoryOption({ item, name, selected, disabled, choose, previe
     <button type="button" className="assembly-choose" aria-pressed={selected} disabled={disabled} onClick={choose}>
       <span className="assembly-option-label">
         <span className="assembly-pick-mark" aria-hidden>{selected && <Check size={12} strokeWidth={3} />}</span>
-        <span><strong>{name}</strong><small>{[item.code, item.specification].filter(Boolean).join(" · ")}</small></span>
+        <span><strong>{name}{item.formulaPending && <small className="option-formula-pending">待补公式</small>}</strong>
+          <small>{[item.code, item.fittedSpec || item.specification].filter(Boolean).join(" · ")}</small></span>
       </span>
       {children}
     </button>

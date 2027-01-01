@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { ChevronDown } from "lucide-react";
 import type { SupplyBreakdown, SupplyCostRow } from "./selection-api";
 import { money } from "./quote-material-cost";
@@ -36,17 +37,19 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
     <summary>
       <span><strong>{aeKitPartName(row.code,row.name)}</strong>
         {row.specification && <small>{row.specification}</small>}
-        {pending(row) && row.issue && <small className="supply-issue">{row.issue}</small>}
+        {pending(row) && row.issue && row.issue !== "待补公式" && <small className="supply-issue">{row.issue}</small>}
       </span>
       <span>{usage}</span>
       <span>{rate}</span>
       {row.included ? <strong className="supply-included">已含</strong> : row.amount == null
-        ? <strong className="supply-issue">{/价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补价" : "待补"}</strong>
+        ? <strong className="supply-issue">{row.issue?.includes("待补公式") ? "待补公式"
+          : /价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补价" : "待补"}</strong>
         : <strong>{money(row.amount)}</strong>}
       <ChevronDown size={15} aria-hidden />
     </summary>
     <dl>
       {row.code && <><dt>物料编码</dt><dd>{row.code}</dd></>}
+      {row.stockKind && <><dt>附件类型</dt><dd>{row.stockKind === "accessory" ? "自制件" : "采购件"}</dd></>}
       <dt>用量来源</dt><dd>{row.source}</dd>
       {row.companions && <><dt>随件配套</dt><dd>{row.companions}</dd></>}
       {byLength && <><dt>{usageLabel}</dt><dd>{count}</dd>
@@ -54,7 +57,10 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
         {row.metres != null && <><dt>计价长度</dt><dd>{row.metres} 米</dd></>}</>}
       {row.included && <><dt>计价方式</dt><dd>随组件联动，不单计</dd></>}
       {priceSource && !row.included && <><dt>单价来源</dt><dd>{priceSource}{revision}</dd></>}
-      {row.formula && <><dt>计算公式</dt><dd>{row.formula}</dd></>}
+      {row.costComponents?.map(part => <Fragment key={part.name}>
+        <dt>{part.name}</dt><dd>{part.formula}</dd>
+      </Fragment>)}
+      {row.formula && row.amount != null && <><dt>计算公式</dt><dd>{row.formula}</dd></>}
       {row.baseAmount != null && (row.sprayAmount != null || row.sprayFormula || row.issue) &&
         <><dt>基础金额</dt><dd>{money(row.baseAmount)}</dd></>}
       {row.sprayFormula && <><dt>喷塑公式</dt><dd>{row.sprayFormula}</dd></>}
@@ -77,7 +83,8 @@ export function SupplyEntries({ entries, usageLabel }: {
         <span>{amount != null && Number.isInteger(Math.round(amount * 100) / entry.quantity)
           ? Math.round(amount * 100) / entry.quantity / 100 + " 元/套" : ""}</span>
         {included ? <strong className="supply-included">已含</strong> : amount == null
-          ? <strong className="supply-issue">待补价</strong> : <strong>{money(amount)}</strong>}
+          ? <strong className="supply-issue">{entry.members.some(row => row.issue?.includes("待补公式"))
+            ? "待补公式" : "待补价"}</strong> : <strong>{money(amount)}</strong>}
         <ChevronDown size={15} aria-hidden />
       </summary>
       {entry.members.map(row => <SupplyItem key={row.key} row={row} usageLabel={usageLabel} />)}

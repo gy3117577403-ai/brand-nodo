@@ -121,6 +121,18 @@ def _current_groups(db, company, raw, saved):
     return result
 
 
+def canopy_spec(sheet, key):
+    """Read formed W × H × D from the matched model, without mutating the signed stock specification."""
+    layout = (sheet or {}).get("fixingPlan") or {}
+    for part in (layout.get("outfit") or {}).get("parts", ()):
+        if part.get("item") != key or part.get("kind") not in ("weld", "slope"):
+            continue
+        size = [part.get(k) for k in ("width", "height", "depth")]
+        if all(type(v) in (int, float) and v > 0 for v in size):
+            return " × ".join(f"{v:g}" for v in size) + " mm"
+    return ""
+
+
 def unit_scope(sheet):
     """Read-only display evidence. Never persist it in a sale or add to a BOM."""
     spec = sheet.get("spec") or {}
@@ -531,6 +543,8 @@ class Assembly:
             rows.append(root)
             count = root["perUnit"]
             fields = dict(id=key)
+            if fitted := canopy_spec(candidate, key):
+                fields["fittedSpec"] = fitted
             if parent := configuration.get("parentItemIds", {}).get(key):
                 fields["parentItemId"] = parent
             fields.update(perUnit=count, fixed=bool(self.configuration or item.get("assemblyCount") or key in self.following),
@@ -986,6 +1000,17 @@ def preview(db, company, fields, raw, prior, *, independent=(), option_cache=Non
     matched = (option_cache.resolve(assembly, sheet, valid, independent, match)
                if option_cache and not invalid else match())
     options = [assembly.describe_choice(p) for p in matched["options"]]
+    # The optional marker is display-only and never part of the saved BOM or its match key.
+    if quote_bom.prices_visible(db) and any(p["kind"] == "accessory" for p in options):
+        import sales_material_parts as costs
+        import sales_supplies
+        formulas = costs.cost_book(db, company)
+        catalog = sales_supplies.current_catalog(db, company)
+        for option in options:
+            if option["kind"] == "accessory":
+                method = costs.option_method(catalog.get(option["id"]), formulas, sheet["spec"])
+                if method == "待补公式":
+                    option["formulaPending"] = True
     snapshot = configuration_snapshot(sheet)
     snapshot.update(inner_snapshot(db, company, sheet))
     if "innerEquipment" in fields and not invalid and "innerEquipment" not in snapshot:

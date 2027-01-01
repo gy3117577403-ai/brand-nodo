@@ -189,7 +189,11 @@ def _display_items(entries):
         if i in combined:
             yield combined[i]
         else:
-            item = {k: entry[k] for k in ("name", "quantity", "unit", "amount", "issue", "code", "reference") if k in entry}
+            item = {k: entry[k] for k in ("name", "quantity", "unit", "amount", "issue", "code", "reference",
+                                          "stockKind", "fittedSpec") if k in entry}
+            if entry.get("costComponents"):
+                item["costComponents"] = [dict(name=part["name"], amount=part["amount"])
+                                          for part in entry["costComponents"]]
             code = item.get("code")
             if not ae_kits.kit_of(code):
                 item["name"] = ae_kits.business_name(code, item["name"])

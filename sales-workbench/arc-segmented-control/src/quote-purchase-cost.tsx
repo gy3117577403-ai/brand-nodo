@@ -17,11 +17,11 @@ export function PurchaseDetails({ result, groups, group, unit, fields, parts }: 
   const charged = result.rows.length > 0;
   const selected = new Set([...(fields.catalogParts?.auxiliary ?? []),
     ...(fields.catalogParts?.accessory ?? [])].map(part => part.id));
-  const made = kitEntries(parts.filter(part => part.id && selected.has(part.id)));
+  const made = result.finishedOptions ? [] : kitEntries(parts.filter(part => part.id && selected.has(part.id)));
   const excluded = kitEntries(result.excluded);
   return <div className="purchase-details">
     {charged ? <SupplyDetails purchase result={result} groups={groups} group={group} unit={unit} />
-      : <p role="status" className="purchase-empty">无另计采购件</p>}
+      : <p role="status" className="purchase-empty">无另计附件</p>}
     {!group && made.length > 0 && <section className="purchase-made">
       <h3>自制件</h3>
       {made.map(entry => <div key={entry.first.key}>

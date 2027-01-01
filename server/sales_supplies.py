@@ -1,11 +1,10 @@
-"""Auxiliary and purchased material costs from the verified AE installation."""
+"""Cabinet supplies and finished options from the verified AE installation."""
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import json
 
 import ae_delivery
 import ae_fixings
-import material_face_prices as faces
 import material_fittings
 import material_standards as standards
 import mount_stud_rule
@@ -290,9 +289,9 @@ def _installed_rows(sheet, selected, catalog):
         item = catalog.get(part["id"]) or {}
         root = path.split("/", 1)[0]
         extra = root in roots or part.get("source") == "选配"
-        # Flattened linked rows may have their own path. Only an actual
-        # purchased follower inherits the optional parent's cost column.
-        if not extra and item.get("kind", part.get("kind")) == "auxiliary" and not part.get("standard"):
+        # A separately billed non-standard follower can have its own root.
+        # Its installation, not its make/buy classification, decides the ledger.
+        if not extra and not part.get("standard"):
             visited = set()
             while root in parents and root not in visited:
                 visited.add(root)
@@ -367,7 +366,14 @@ def _price(pick, item, sheet, fields, library, bindings, today):
         row["formula"] = operands + (" × 每米单价" if row["measure"] == "metre" else " × 单价")
         if not item:
             raise parts.Incomplete("未匹配每米单价" if row["measure"] == "metre" else "未匹配价格档案")
-        if item["kind"] == "accessory" and parts.fixed_post(item, item.get("price"), bindings.get(item["id"])):
+        if item["kind"] == "accessory" and pick["key"].startswith("purchase:"):
+            identity = dict(perUnit=pick["perUnit"], modelVersion=pick.get("modelVersion"))
+            unit, breakdown, basis = parts.finished_unit(identity, item, library, bindings.get(item["id"]), fields)
+            amount = _money(unit * usage)
+            row.update(priceSource=basis, reference=bool(breakdown), unitPrice=float(unit),
+                       costComponents=breakdown, amount=float(amount),
+                       formula=f'{operands} × {_text(unit)} = {amount:.2f} 元')
+        elif item["kind"] == "accessory" and parts.fixed_post(item, item.get("price"), bindings.get(item["id"])):
             row.update(priceSource="内门立柱 · 已计入自制件", amount=0, formula="随套计价")
         elif item["kind"] == "accessory":
             # Use the signed catalogue identity, not the material name inferred
@@ -431,15 +437,12 @@ def _ledger(rows, quantity, source):
                 complete=complete, trial=any(row["reference"] for row in rows), source=source)
 
 
-def calculate(db, company, fields, sheet, selected, quantity, *, revision=None, catalog=None):
+def calculate(db, company, fields, sheet, selected, quantity, *, revision=None, catalog=None, formulas=None):
     """Reprice only the installed, chargeable parts at this company's current cost rates."""
     today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     if catalog is None:
         catalog = current_catalog(db, company)
-    try:
-        library, bindings = faces.library(db, company)
-    except (ValueError, TypeError, AttributeError):
-        library, bindings = {}, {}
+    library, bindings = formulas or parts.cost_book(db, company)
     rows = [_price(pick, item, sheet, fields, library, bindings, today)
             for pick, item in _picks(sheet, selected, catalog)]
     source = f"技术工作台 · 模型 V{revision:02}" if revision else "技术工作台 · 当前装配清单"
@@ -463,30 +466,40 @@ def _selected_installations(sheet, selected, standalone, catalog):
         yield key, dict(roots[key], issue="缺少与选型一致的装配用量"), roots[key]
 
 
-def purchases(fields, sheet, selected, catalog, quantity, *, supplies=None, standalone=False):
-    """Selected installations and charged purchasing children. Included kits stay in supplies."""
+def option_row(fields, sheet, path, part, saved, catalog, formulas, source, group, today):
+    """Shared by the live cost ledger and new sales audit entries. No selling rate enters this row."""
+    library, bindings = formulas
+    key = part["id"]
+    item = catalog.get(key)
+    kind = (item or part).get("kind")
+    # A frozen sales revision is evidence of the selected specification, never a cost rate.
+    pick = {k: (item or {}).get(k, "") for k in ("name", "code", "unit", "measure", "specification")}
+    pick.update(part, key="purchase:" + path, source=source, group=group)
+    if not item:
+        pick["issue"] = "附件档案不存在或已停用"
+    elif saved and any(k in saved and saved[k] != item.get(k) for k in
+                       ("code", "name", "unit", "measure", "specification", "version")):
+        pick["issue"] = "当前附件与选用规格不符"
+    row = _price(pick, item, sheet or {"spec": {}}, fields, library, bindings, today)
+    if fitted := sales_assembly.canopy_spec(sheet, key):
+        row.update(specification=fitted, fittedSpec=fitted)
+    elif pick.get("code") in (material_fittings.AE_PROFILE["outfitCodes"][k] for k in ("weld", "slope")):
+        # A standalone item has a cabinet reference, but no installed geometry on its own line.
+        if fields.get("width") and fields.get("depth"):
+            row["specification"] = f'配套柜宽 {fields["width"]} × 柜深 {fields["depth"]} mm'
+    row["stockKind"] = kind
+    return row
+
+
+def purchases(fields, sheet, selected, catalog, quantity, *, supplies=None, standalone=False, formulas=None):
+    """Finished options and separately billed descendants, once per installation."""
     source = "独立附件" if standalone else (supplies or {}).get("source", "技术工作台 · 选配清单")
     group = "独立附件" if standalone else "随柜选配"
     today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
     excluded = [dict(row, group="辅材已计" if row["amount"] is not None else "辅材待补")
                 for row in (supplies or {}).get("rows", ())
                 if catalog.get(row.get("id"), {}).get("kind") == "auxiliary"]
-    former = {p["id"] for p in (fields.get("catalogParts") or {}).get("auxiliary", ())}
     rows = []
     for path, part, saved in _selected_installations(sheet, selected, standalone, catalog):
-        key = part["id"]
-        item = catalog.get(key)
-        if item and item["kind"] != "auxiliary":
-            continue
-        if not item and key not in former and part.get("kind") != "auxiliary":
-            continue
-        # A frozen sales revision is evidence of the selected specification, never a cost rate.
-        pick = {k: (item or {}).get(k, "") for k in ("name", "code", "unit", "measure", "specification")}
-        pick.update(part, key="purchase:" + path, source=source, group=group)
-        if not item:
-            pick["issue"] = "采购件档案不存在或已停用"
-        elif saved and any(k in saved and saved[k] != item.get(k) for k in
-                           ("code", "name", "unit", "measure", "specification", "version")):
-            pick["issue"] = "当前采购件与选用规格不符"
-        rows.append(_price(pick, item, sheet or {"spec": {}}, fields, {}, {}, today))
-    return dict(_ledger(rows, quantity, source), excluded=excluded)
+        rows.append(option_row(fields, sheet, path, part, saved, catalog, formulas or ({}, {}), source, group, today))
+    return dict(_ledger(rows, quantity, source), excluded=excluded, finishedOptions=True)
