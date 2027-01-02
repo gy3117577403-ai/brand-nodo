@@ -1,10 +1,9 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import { newRecordId } from "./record-id";
-import { assignedStatus, request, type Customer } from "./customers-api";
+import { assignedStatus, notifyChanges, request, type Customer } from "./customers-api";
 import type { WorkDocument } from "./customer-profile";
 import "./customer-activity.css";
 
@@ -30,7 +29,7 @@ export function timeline(records:Log[],docs:WorkDocument[]){
     rows.push({id:"thread-"+key,at:last.at,kind:"客户会话",source:"chat",title:focus.text.slice(0,60),
       text:items.map(i=>stamp(i.at).slice(11)+" "+i.author+"　"+i.text).join("\n"),author:items.length+" 条消息"});
   }
-  for(const d of docs){
+  for(const d of new Map(docs.filter(d=>d.kind.includes("报价")).map(d=>[d.key,d])).values()){
     const issued=d.dispatchedAt||d.firstSentAt;
     if(issued) rows.push({id:"sent-"+d.key,at:issued,source:"system",kind:channels[d.channel||""]||"发出报价",
       title:"发送报价单 "+d.code, text:d.subject, href:d.href});
@@ -48,11 +47,11 @@ export function Timeline({rows,compact=false}:{rows:Log[];compact?:boolean}){
       <strong>{r.href?<a href={r.href}>{r.title}</a>:r.title}</strong>
       {r.source==="chat"? !compact&&<details><summary>查看会话</summary><p>{r.text}</p></details>:r.text&&<p>{r.text}</p>}
       {!compact&&<div>{r.result&&<em data-good={r.result==="有效"}>{r.result}</em>}{r.next&&"下次跟进日期 "+r.next.slice(0,10)}</div>}
-    </li>)}</ol>:<p className="ci-empty">暂无沟通记录</p>;
+    </li>)}</ol>:<p className="ci-empty">暂无跟进记录</p>;
 }
 
 function boardTags(customers:Customer[],owner:string,current:Customer){
-  const choices=new Set<string>(["重点客户"]);
+  const choices=new Set<string>();
   for(const c of [current,...customers]){
     for(const v of [c.category,assignedStatus(c),c.region,c.profile?.industry])if(v&&v.length<=40)choices.add(v);
   }
@@ -72,20 +71,20 @@ function readMessages(text:string){
     return {at:m[1]+"T"+m[2]+"+08:00",side:m[3],author:m[4],text:m[5]};
   });
 }
-type Mode="客户标签"|"记一笔"|"导入聊天"|"";
-export function ActivityTools({c,customers,owner,activity,onSaved,host,show,rows}:{
+type Mode="客户标签"|"记录跟进"|"导入聊天"|"";
+export function ActivityTools({c,customers,owner,activity,onSaved,host,show,rows,quick=false}:{
   c:Customer;customers:Customer[];owner:string;activity?:Activity;onSaved:(v:Activity)=>void;
-  host:HTMLElement|null;show:boolean;rows:Log[]
+  host:HTMLElement|null;show:boolean;rows:Log[];quick?:boolean
 }){
-  const [mode,setMode]=useState<Mode>("");
+  const [mode,setMode]=useState<Mode>(quick?"记录跟进":"");
   const [tags,setTags]=useState<string[]>([]);
   const [custom,setCustom]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
-  const [nonce,setNonce]=useState("");
+  const [nonce,setNonce]=useState(()=>newRecordId());
   const now=stamp(new Date().toISOString()).replace(" ","T");
-  const allowed=!!activity&&!!c.canEdit;
+  const allowed=!!activity&&!!c.canEdit&&!c.paused&&!c.poolTeam&&!c.pendingOwner;
   function open(v:Mode){
     setError("");setNotice("");setNonce(newRecordId());setCustom("");setTags(activity?.tags??[]);setMode(v);
   }
@@ -105,6 +104,7 @@ export function ActivityTools({c,customers,owner,activity,onSaved,host,show,rows
           title:field("title"),text:field("text"),next:field("next")};
       const saved=await request<Activity>("/"+c.id+"/action","POST",{revision:c.revision,...payload});
       onSaved(saved);
+      notifyChanges();
       if(mode==="导入聊天")setNotice("新增 "+saved.added+" 条消息，重复消息已跳过。");
       setMode("");
     }catch(e){setError(e instanceof Error?e.message:"保存失败，请重试。")}
@@ -112,29 +112,27 @@ export function ActivityTools({c,customers,owner,activity,onSaved,host,show,rows
   }
   const choices=mode==="客户标签"?boardTags(customers,owner,c):[];
   return <>
-    {host&&allowed&&createPortal(<button type="button" aria-label="客户标签" title="客户标签" aria-haspopup="dialog"
-      className="button icon-button" onClick={()=>open("客户标签")}><Plus size={18}/></button>,host)}
-    {show&&<section className="ci-panel"><header><h3>沟通记录</h3>
-      {allowed&&<div className="ci-actions"><button onClick={()=>open("导入聊天")}>导入聊天</button>
-        <button className="ci-primary" onClick={()=>open("记一笔")}>＋ 记一笔</button></div>}</header>
-      <p>{allowed?"记录按时间倒序排列，手工记录需填写沟通结果与下次跟进日期。":"当前档案仅可查看记录。"}</p>
+    {host&&allowed&&createPortal(<button type="button" className="hub-button" onClick={()=>open("记录跟进")}>记录跟进</button>,host)}
+    {show&&<section className="ci-panel"><header><h3>跟进记录</h3>
+      {allowed&&<div className="ci-actions"><button onClick={()=>open("客户标签")}>客户标签</button>
+        <button onClick={()=>open("导入聊天")}>导入聊天</button></div>}</header>
       {notice&&<p role="status">{notice}</p>}<Timeline rows={rows}/></section>}
-    <Dialog open={!!mode} onOpenChange={v=>{if(!v&&!busy)setMode("")}}>
+    <Dialog open={!!mode&&allowed} onOpenChange={v=>{if(!v&&!busy)setMode("")}}>
       <DialogContent className="arc-workbench-theme ci-dialog" title={mode} closeLabel="关闭" description={c.name}>
         <form key={mode} onSubmit={e=>{e.preventDefault();void submit(e.currentTarget)}}>
           {mode==="客户标签"?<>
-            <h4>客户看板 · 客户明细</h4>
+            <h4>选择客户标签</h4>
             <div className="ci-tags">{[...new Set([...choices,...tags])].map(v=>
               <button key={v} type="button" aria-pressed={tags.includes(v)}
                 onClick={()=>setTags(tags.includes(v)?tags.filter(x=>x!==v):[...tags,v])}>{v}</button>)}</div>
             <label>自定义标签<div className="ci-actions"><input maxLength={40} value={custom} placeholder="输入标签名称"
               onChange={e=>setCustom(e.currentTarget.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.nativeEvent.isComposing){e.preventDefault();add()}}}/>
               <button type="button" onClick={add}>添加</button></div></label>
-          </>:mode==="记一笔"?<>
+          </>:mode==="记录跟进"?<>
             <div className="ci-pair"><label>沟通方式<select name="kind">{["电话","拜访","邮件","微信","会议","其他"].map(v=><option key={v}>{v}</option>)}</select></label>
             <label>沟通时间（北京时间）<input required type="datetime-local" name="at" defaultValue={now}/></label></div>
-            <label>沟通主题<input name="title" required maxLength={120} placeholder="例如，确认配电柜技术参数"/></label>
-            <label>沟通内容<textarea name="text" rows={4} maxLength={3000}/></label>
+            <label>跟进主题<input name="title" required maxLength={120} placeholder="例如，确认柜体尺寸"/></label>
+            <label>跟进内容<textarea name="text" rows={3} maxLength={3000} placeholder="沟通要点及下一步安排"/></label>
             <div className="ci-pair"><label>沟通结果<select required name="result" defaultValue=""><option value="" disabled>请选择</option>
               {["有效","待跟进","未接通","无效"].map(v=><option key={v}>{v}</option>)}</select></label>
               <label>下次跟进日期<input type="date" required name="next"/></label></div>

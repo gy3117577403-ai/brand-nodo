@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Check, Plus, Trash2, X } from "lucide-react";
 import { newRecordId } from "./record-id";
 import Button from "./arc/button/button";
@@ -6,13 +6,13 @@ import { Input } from "./arc/input/input";
 import { Combobox } from "./arc/combobox/combobox";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { optionFor } from "./customer-tools";
-import { addressTypes, available, businessFields, customerLabel, customerNextFollowup, memberLabel, newContact, normalizedName,
-  readCustomer, saveCustomer,
+import { addressTypes, available, businessFields, customerLabel, memberLabel, newContact, normalizedName,
+  saveCustomer,
   type Address, type BusinessKey, type Contact, type Customer, type DirectoryOptions } from "./customers-api";
 
 type Props = {
   initial: Customer; customers: Customer[]; compact?: boolean; desk?: DirectoryOptions;
-  quoteFollowupDates?: (string | null | undefined)[];
+  initialSection?: string;
   onSaved: (c: Customer) => void; onCancel: () => void; onDirty?: (dirty:boolean)=>void;
   quote?: {
     submit: (c: Customer, confirmed: boolean, contact: string) => Promise<Customer>;
@@ -23,18 +23,6 @@ type Props = {
 
 const contactFilled = (p:Contact) => Boolean([p.name,p.phone,p.email,p.role,p.decisionRole,p.department,p.mobile,p.sourceId,p.fax,p.notes].some(v=>v?.trim()));
 const sections=[{value:"base",label:"基本与归属"},{value:"people",label:"联系人"},{value:"places",label:"地址"},{value:"payment",label:"商务与开票"}];
-const contactMethods = ["mobile", "phone", "email"] as const;
-const primaryMethod = (person: Contact) => contactMethods.find(key => person[key]?.trim());
-
-function applyContactMethod(person: Contact, method: string | undefined): Contact {
-  if (method === undefined) return person;
-  const previous = primaryMethod(person);
-  const value = method.trim();
-  if (value && previous && person[previous] === value) return person;
-  const field = value.includes("@") ? "email" : /^(?:\+?86[ -]?)?1[3-9]\d{9}$/.test(value) ? "mobile" : "phone";
-  return { ...person, ...(previous ? { [previous]: "" } : {}), ...(value ? { [field]: value } : {}) };
-}
-
 function changesToConfirm(before: Customer, next: Customer) {
   const fields = new Set<string>();
   for (const k of ["name","alias","region","notes","sourceCode","category","sourceDepartment"] as const)
@@ -52,36 +40,33 @@ function changesToConfirm(before: Customer, next: Customer) {
   return [...fields].join("、");
 }
 
-export function CustomerEditor({ initial, quote, compact = false, customers, quoteFollowupDates, onSaved, onCancel, onConflict, onBusy, onDirty, desk }: Props) {
+export function CustomerEditor({ initial, quote, compact = false, customers, initialSection, onSaved, onCancel, onConflict, onBusy, onDirty, desk }: Props) {
   const directoryEditor = !quote && !compact;
   const [draft, setDraft] = useState<Customer>(() => ({
     ...initial, contacts: initial.contacts.length ? initial.contacts : [{ ...newContact(), isDefault: true }]
   }));
   const [confirm,setConfirm]=useState("");
   const [selected,setSelected]=useState(quote?.contactId ?? "");
-  const [part,setPart]=useState("base");
+  const [part,setPart]=useState(initialSection || "base");
+  const [more,setMore]=useState(false);
+  const quick=directoryEditor&&!initial.revision&&!more;
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState("");
   const [sameName, setSameName] = useState(false);
   const [serverDuplicate, setServerDuplicate] = useState(false);
-  const [contactDetails, setContactDetails] = useState<Record<string, string>>({});
-  const [activity, setActivity] = useState(initial.activity);
   const form = useRef<HTMLElement>(null);
   const categoryList = useId();
   const categories = [...new Set(customers.map(customer => customer.category?.trim()).filter(Boolean))].sort();
   useLayoutEffect(()=>{
     if (!compact && form.current?.parentElement) form.current.parentElement.scrollTop=0;
   },[compact,initial.id]);
-  useEffect(() => {
-    if (!directoryEditor || !initial.revision || initial.nextFollowupOn !== undefined) return;
-    let active = true;
-    void readCustomer(initial.id).then(customer => {
-      if (active) setActivity(customer.activity);
-    }).catch(() => { /* The form can still use the quote follow-up dates. */ });
-    return () => { active = false; };
-  }, [directoryEditor, initial.id, initial.revision, initial.nextFollowupOn]);
-  const duplicates = customers.filter(c => c.id !== draft.id && normalizedName(c.name) === normalizedName(draft.name));
+  const identity = (v:string) => normalizedName(v).replace(/\s/g,"");
+  const duplicates = customers.filter(c => c.id !== draft.id && identity(c.name) === identity(draft.name));
+  const phoneKey = (v:string) => v.replace(/\D/g,"").replace(/^86(?=1\d{10}$)/,"");
+  const numbers = new Set(draft.contacts.flatMap(c => [c.mobile||"",c.phone]).map(phoneKey).filter(n=>n.length>=7));
+  const similar = !initial.revision && numbers.size ? customers.filter(c=>!c.poolTeam && !c.paused && !duplicates.includes(c) &&
+    c.contacts.some(p=>!p.paused && [p.mobile||"",p.phone].some(n=>numbers.has(phoneKey(n))))) : [];
   const showDuplicates = serverDuplicate || duplicates.length > 0 && (!initial.revision || normalizedName(initial.name) !== normalizedName(draft.name));
   const update = (fields: Partial<Customer>) => { setDraft(v => ({ ...v, ...fields })); setConfirm(""); setError(""); onDirty?.(true); };
   const team = desk?.people.find(p=>p.id===initial.ownerId)?.team ?? desk?.team;
@@ -101,10 +86,11 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
     if(target)form.current?.querySelector<HTMLElement>('[name="'+target.field+'"]')?.focus();
   },[target]);
   function invalid(tab:string, message:string, field?:string) {
+    if(tab!=="base")setMore(true);
     selectPart(tab);setError(message);if(field)focus(field);
   }
   function contact(id: string, change: Partial<Contact>) {
-    update({ contacts: draft.contacts.map(p => p.id === id ? { ...p, ...change } : p) });
+    update({ contacts: draft.contacts.map(p => p.id === id ? { ...p, ...change } : change.isDefault ? {...p,isDefault:false} : p) });
   }
   function removeContact(id:string) {
     update({contacts:draft.contacts.filter(p=>p.id!==id),addresses:draft.addresses.map(a=>({...a,contactIds:a.contactIds?.filter(k=>k!==id)}))});
@@ -119,10 +105,10 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
     if (!draft.name.trim()) return invalid("base","请填写客户名称。","customerFullName");
     if (quote && showDuplicates) return invalid("base","已有同名档案，请返回报价选择已有客户。");
     if (showDuplicates && !sameName) return invalid("base","请核对同名档案，或确认是另一家客户。");
-    const contacts = draft.contacts.map(person => applyContactMethod(person, contactDetails[person.id])).filter(contactFilled);
+    const contacts = draft.contacts.filter(contactFilled);
     for(const p of contacts){
       if(!/[\p{L}\p{N}]/u.test(p.name)&&!(p.needsName&&p.paused&&!p.name.trim()))return invalid("people","请为已填联系方式补上有效的联系人姓名或部门。","name-"+p.id);
-      if(p.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()))return invalid("people","请核对联系人邮箱。",(directoryEditor?"method-":"email-")+p.id);
+      if(p.email.trim()&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email.trim()))return invalid("people","请核对联系人邮箱。","email-"+p.id);
     }
     const addressMissing=draft.addresses.find(a=>!a.address.trim());
     if(addressMissing)return invalid("places","请补全地址，或移除空白地址。","address-"+addressMissing.id);
@@ -168,12 +154,18 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
         e.preventDefault();if(compact||e.ctrlKey||e.metaKey)void save();
       }
     }}>
-    {compact?<header><h3>新建客户</h3></header>:<div className="crm-editor-nav">
+    {quick?null:compact?<header><h3>新建客户</h3></header>:<div className="crm-editor-nav">
       <SegmentedControl variant="workbench" label="编辑内容" value={part} onValueChange={selectPart} options={quote ? [{value:"base",label:"基本资料"},...sections.slice(1)] : sections}/>
     </div>}
     <fieldset disabled={saving} className="customer-form-body" key={part}>
       {(part==="base"||compact)&&<>
-        {directoryEditor ? <section className="customer-basic-editor">
+        {quick ? <div className="customer-fields hub-new">
+          {nameField}{input("alias","客户简称")}
+          <Input label="联系人" value={draft.contacts[0]?.name||""} onChange={e=>contact(draft.contacts[0].id,{name:e.target.value})}/>
+          <Input label="手机号" type="tel" value={draft.contacts[0]?.mobile||""} onChange={e=>contact(draft.contacts[0].id,{mobile:e.target.value})}/>
+          {input("region","所在地区","省 / 市")}
+          <button type="button" className="customer-text-button" onClick={()=>setMore(true)}>完善其他资料</button>
+        </div> : directoryEditor ? <section className="customer-basic-editor">
           <header className="customer-basic-heading"><h4>基本信息</h4><p>客户主体与归属</p></header>
           <div className="customer-basic-fields">
             {nameField}
@@ -184,9 +176,9 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
               onChange={event => update({profile:{...draft.profile,industry:event.target.value}})} />
             {input("region","所在地区")}
             {input("customerGrade","客户等级")}
-            {statusField}
+            {statusField}{priorityField}
             <div className="customer-basic-owner"><span>负责人</span><strong>{ownerName || "—"}</strong></div>
-            <Input type="date" label="下次跟进" value={customerNextFollowup({...draft,activity}, quoteFollowupDates)}
+            <Input type="date" label="档案跟进日期" value={draft.nextFollowupOn||""}
               onChange={event=>update({nextFollowupOn:event.target.value})}/>
           </div>
         </section> : <div className="customer-fields">
@@ -199,15 +191,14 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
         {!quote&&showDuplicates&&<div className="customer-duplicates">
           <strong>已有同名档案</strong>
           {duplicates.map(c=>available(c)?<button type="button" key={c.id} onClick={()=>onSaved(c)}>选用 {customerLabel(c)}</button>:
-            <span key={c.id}>{c.name} · {c.paused?"已停用":"待分配"}</span>)}
+            <span key={c.id}>{c.name} · {c.paused?"已停用":c.poolTeam?"公海":"待分配"}</span>)}
           <label className="customer-check"><input type="checkbox" checked={sameName} onChange={e=>setSameName(e.target.checked)}/>确认是另一家同名客户</label>
         </div>}
         {!compact&&<>
-          {!quote&&<details className="customer-editor-extra">
+          {!quote&&!quick&&<details className="customer-editor-extra">
           <summary>其他资料与协作</summary>
           <div className="customer-fields">
             {input("legalRepresentative","法人代表")}
-            {priorityField}
           </div>
           {people.length>0 && <div className="customer-fields">
             <Combobox key={assistants.join(",")} label="协办人" placeholder="按姓名或工号添加" options={memberOptions.map(optionFor)}
@@ -239,13 +230,12 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
           <Input label="职位" value={p.role} onChange={e=>contact(p.id,{role:e.target.value})}/>
           <Input label="决策角色" value={p.decisionRole ?? ""} maxLength={500}
             onChange={e=>contact(p.id,{decisionRole:e.target.value})}/>
-          <Input label="联系方式" name={"method-"+p.id} placeholder="手机号、电话或邮箱" maxLength={500}
-            value={contactDetails[p.id] ?? (p.mobile || p.phone || p.email)}
-            onChange={e=>{
-              const value=e.target.value;
-              setContactDetails(previous=>({...previous,[p.id]:value}));
-              setConfirm("");setError("");onDirty?.(true);
-            }}/>
+          <Input label="部门" value={p.department||""} onChange={e=>contact(p.id,{department:e.target.value})}/>
+          <Input type="tel" label="手机号" value={p.mobile||""} onChange={e=>contact(p.id,{mobile:e.target.value})}/>
+          <Input type="tel" label="电话" value={p.phone} onChange={e=>contact(p.id,{phone:e.target.value})}/>
+          <Input type="email" name={"email-"+p.id} label="邮箱" value={p.email} onChange={e=>contact(p.id,{email:e.target.value})}/>
+          <label className="customer-check"><input type="checkbox" checked={p.isDefault} disabled={p.paused}
+            onChange={e=>contact(p.id,{isDefault:e.target.checked})}/>主联系人</label>
           <div className="crm-buttons customer-full">
             <button className="customer-remove" type="button" aria-label={"移除联系人 " + (p.name || i + 1)}
               onClick={() => removeContact(p.id)}><Trash2 size={14}/>移除</button>
@@ -305,6 +295,10 @@ export function CustomerEditor({ initial, quote, compact = false, customers, quo
         </div>
         <p className="customer-muted">仅用于客户档案。报价税率和订单条款仍以单据为准，信用资料只留档。</p>
       </>}
+      {similar.length>0 && <div className="customer-duplicates" role="status">
+        <strong>已有客户使用相同电话，请核对</strong>
+        {similar.slice(0,3).map(c=>!quote&&available(c)?<button type="button" key={c.id} onClick={()=>onSaved(c)}>选用 {c.name}</button>:<span key={c.id}>{c.name}</span>)}
+      </div>}
     </fieldset>
     <footer>{quote&&!error&&<p className="customer-muted" role="status">
       {confirm ? "将更新"+confirm+"，请再次确认。" : quote.staged ? "创建草稿时同步到客户管理" : "同步至本单和客户管理，历史单据保持原样"}

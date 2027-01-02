@@ -3,7 +3,7 @@ import { ArrowRight } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "./arc/dialog/dialog";
 import SortableDataTable, { type DataColumn } from "./arc/sortable-data-table/sortable-data-table";
-import { buildPayments, businessMoney, type BusinessRow } from "./customer-business";
+import { buildPayments, businessMoney, invoiceRows, type InvoiceSummary, type BusinessRow } from "./customer-business";
 import { displayDate, type WorkOrder } from "./customer-profile";
 import { beijingQuoteDayKey } from "./recent-quote-data";
 import { useTableView, WorkbenchTableHeader, workbenchTableAriaSort, workbenchTableRows, type TableField } from "./workbench-table";
@@ -12,7 +12,6 @@ import { TableColumnFilter } from "./table-column-filter";
 
 export const settlementSections = [["invoice", "开票管理"], ["reconcile", "应收对账"], ["receipts", "回款记录"]] as const;
 export type SettlementSection = typeof settlementSections[number][0];
-const invoiceCategories = { unissued: "待开票", pending: "审批中", issued: "已开票" } as const;
 const invoiceFilters = ["未发货","待开票","审批中","审批通过待开票","审批退回","部分开票","已开票"];
 const actionTitles = {
   submitInvoiceApproval: "提交开票审批", approveInvoice: "通过开票审批",
@@ -36,9 +35,7 @@ type Props = {
   settlementAction: (id: string, action: SettlementAction, note: string, ref?: string) => Promise<void>;
   registerInvoice: (id: string) => void;
 };
-type InvoiceRow = BusinessRow & {
-  order: SettlementOrder; mode: keyof typeof invoiceCategories; balance: number; invoiceNumbers: string[]; invoiceDates: string[];
-};
+type InvoiceRow = InvoiceSummary<SettlementOrder>;
 type Confirmation = { id: string; action: SettlementAction; ref?: string };
 const show = (v?: string | null) => v || "—";
 const shownDate = (date?: string) => displayDate(date);
@@ -55,26 +52,6 @@ const customerColumn = { ...field("customerName", "客户名称"), disableNameFi
 const orderColumn: DataColumn<BusinessRow> = {
   key: "source", label: "订单编号", disableNameFilter: true, render: (_, row) => row.sourceHref ? <a href={row.sourceHref}>{row.source}</a> : show(row.source),
 };
-function invoiceRows(orders: SettlementOrder[]): InvoiceRow[] {
-  return orders.flatMap(order => {
-    const { total, billed, due, payments } = order.finance ?? {};
-    const dueDate = due || payments?.find(plan => plan.due)?.due;
-    if (order.cancelled || typeof total !== "number" || !(total > 0) || typeof billed !== "number") return [];
-    const approval = order.work?.invoiceApproval;
-    const issued = billed >= total;
-    const eligible = (order.delivery?.hasShipped ?? order.delivery?.complete) || issued;
-    const mode = issued ? "issued" : approval?.state === "pending" ? "pending" : "unissued";
-    const status = !eligible ? "未发货" : approval?.state === "approved" && mode === "unissued" ? "审批通过待开票"
-      : approval?.state === "returned" && mode === "unissued" ? "审批退回" : mode === "unissued" && billed > 0 ? "部分开票" : invoiceCategories[mode];
-    const entries = (order.work?.entries ?? []).filter(entry => entry.kind === "invoice" && !entry.reversal)
-      .sort((a, b) => b.date.localeCompare(a.date));
-    const invoiceNumbers = [...new Set(entries.map(entry => entry.number).filter(Boolean))];
-    const invoiceDates = [...new Set(entries.map(entry => entry.date).filter(Boolean))];
-    return [{ key: order.id, code: order.id, source: order.id, sourceHref: order.href, customerName: order.customer,
-      customerCode: order.customerId, date: dueDate, amount: total / 100,
-      currency: order.currency || "CNY", mode, status, order, invoiceNumbers, balance: Math.max(0, total - billed) / 100, invoiceDates }];
-  });
-}
 
 function Reconciliation({ rows, loaded, canConfirm, confirm }: {
   rows: BusinessRow[]; loaded: boolean; canConfirm: (id?: string) => boolean; confirm: (row: BusinessRow) => void;

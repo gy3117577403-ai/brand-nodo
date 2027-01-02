@@ -1656,7 +1656,7 @@
       </div>
     </main>
 
-    <main class="customer-page" id="customer-directory" aria-label="客户档案" hidden></main>
+    <main class="customer-page" id="customer-directory" aria-label="客户管理" hidden></main>
     <main class="price-page" id="price-library" aria-label="价格库" hidden></main>
     <main class="price-page" id="document-templates" aria-label="单据模板" hidden></main>
     <main id="staff-directory" aria-label="员工目录" hidden></main>
@@ -7732,7 +7732,8 @@
 
     function refreshCustomerHistory(route, visible, openNewCustomer = false) {
       if (!renderCustomers) return;
-      const orders = scopedOrderRecords();
+      const orders = orderSourceState() === "ready" ? scopedOrderRecords() : null;
+      const contracts = visible && Array.isArray(contractDocuments) ? [] : null;
       const documents = [];
       let historyOrders = null;
       if (visible) {
@@ -7750,7 +7751,8 @@
         }
         for (const quote of scopedQuotes(salesWorkbench.pipelineQuotes)) {
           const key = quote.requestId ?? quote.intake?.requestId ?? quote.id;
-          if (!quote.customerId && (!(quote.requestId || quote.intake?.requestId) || !quote.customer ||
+          const customerId = quote.customerId || quote.intake?.customerId || quote.approved?.customerId;
+          if (!customerId && (!(quote.requestId || quote.intake?.requestId) || !quote.customer ||
               quote.customer === "客户待补录")) continue;
           const sent = latestSent.get(key);
           const stage = salesQuoteStage(sent ?? quote, relationships);
@@ -7759,12 +7761,12 @@
             : stage === "followup" ? task?.activity === "followup" ? task.label
               : (sent ?? quote).customerOutcome === "won" ? "待签约" : undefined : undefined;
           documents.push({
-            key, code: quote.id, customerId: quote.customerId, customerName: quote.customer || "",
+            key, code: quote.id, customerId, customerName: quote.customer || "",
             ownerId: quoteOwnerId(quote), kind: "报价",
             subject: quote.subject, href: salesRecordUrl(quote, undefined, false, stage === "lost" || stage === "won").href,
             date: quote.approved?.dispatch?.occurredAt ?? quote.intake?.createdAt ?? quote.updated,
             amount: salesQuoteAmount(quote), status: salesQuoteStageLabels[stage], statusDetail: detail,
-            sent: Boolean(sent || quote.approved?.dispatch), followup: quote.nextFollowup,
+            sent: Boolean(sent || quote.approved?.dispatch), followup: quote.nextFollowup ?? quote.approved?.nextFollowup,
             channel: (sent ?? quote).approved?.dispatch?.channel, dispatchedAt: sent?.issuedAt ?? quote.approved?.dispatch?.occurredAt,
             firstSentAt: firstSent.get(key)?.issuedAt ?? quote.approved?.dispatch?.occurredAt,
             signedAt: relationships.wonQuotes.get(key) ?? relationships.wonQuotes.get(sent?.versionId ?? quote.versionId),
@@ -7781,16 +7783,46 @@
               + (quote.selection?.lines.reduce((sum, line) => sum + (line.previousDrawings?.length ?? 0), 0) ?? 0)
           });
         }
+        // Resolve only within the already authorised quote, contract and order sets.
+        // Name-only signing parties must never attach a contract to a namesake.
+        const byQuote = new Map(documents.map(doc => [doc.key, doc.customerId]));
+        const byOrder = new Map((orders ?? []).map(order => [order.id, order.customerId]));
+        const linked = new Map();
+        for (const order of orders ?? []) {
+          if (!order.contractNumber || !order.customerId) continue;
+          if (!linked.has(order.contractNumber)) linked.set(order.contractNumber, new Set());
+          linked.get(order.contractNumber).add(order.customerId);
+        }
+        for (const doc of contractDocuments ?? []) {
+          if (doc.preorderFinanceOnly) continue;
+          const parties = new Set([doc.customerId, doc.signingParty?.[0] === "id" && doc.signingParty[1],
+            byOrder.get(doc.sourceOrderId), byOrder.get(doc.relatedOrder?.id), byQuote.get(doc.sourceQuote?.quoteId),
+            ...(doc.orderGroups ?? []).map(group => byOrder.get(group.id)), ...(linked.get(doc.id) ?? [])].filter(Boolean));
+          if (parties.size !== 1) continue;
+          contracts.push({ id: doc.id, customerId: [...parties][0], project: doc.project, date: doc.signedOn || doc.updated || doc.createdAt,
+            status: doc.cancelled ? "已取消" : doc.status || (doc.signedOn ? "已签章" : undefined),
+            amount: doc.amount ?? (Number.isFinite(doc.amountCents) ? doc.amountCents / 100 : null), currency: doc.currency,
+            href: workspaceDestination({ view:"order-contracts", contract:doc.id }, location.pathname) });
+        }
         historyOrders = orders?.map(order => {
           const task = orderTasks.get(order.id);
-          return { ...order, href: workspaceDestination({ project: order.id }),
+          const settlement = section => workspaceDestination({ role:"sales", view:"dashboard", settlement:section, settleOrder:order.id }, location.pathname);
+          const step = order.work?.production;
+          const production = order.stage === "production" && step?.state === "working" &&
+            (step.stepNames ?? ["下料折弯", "焊接", "喷涂", "装配"])[step.steps?.length ?? 0];
+          return { ...order,
+            settlement: order.work?.ops && order.finance && !order.cancelled ? {
+              invoice:settlement("invoice"), reconcile:settlement("reconcile"), receipts:settlement("receipts")
+            } : undefined,
+            href: workspaceDestination({ project: order.id }),
             sourceQuoteHref: order.sourceQuote?.code ? orderQuoteHref(order.sourceQuote) : undefined,
-            stageLabel: task?.label || order.currentNode || orderStages[order.stage].label, statusDetail: task?.detail };
+            stageLabel: production || task?.label || order.currentNode || orderStages[order.stage]?.label, statusDetail: task?.detail };
         }) ?? null;
       }
       renderCustomers(visible, route.get("customer"), documents, historyOrders, !salesWorkbench.recordsLoaded,
-        route.get("customerScope") || "all", openNewCustomer,
-        salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable && Array.isArray(contractDocuments));
+        route.get("customerScope") || "", openNewCustomer,
+        salesWorkbench.recordsLoaded && !salesWorkbench.quoteServiceUnavailable && Array.isArray(contractDocuments),
+        contracts, salesWorkbench.quoteServiceUnavailable, salesWorkbench.orderSync?.failed);
     }
 
     function applyWorkspaceLocation() {
@@ -7983,18 +8015,18 @@
           openWorkspaceDestination(new URL(workspaceDestination({ view: "prices", library }))),
           Boolean(salesWorkbench), workspaceAccount?.role === "admin");
       } else if (onCustomers) {
-        document.title = "客户档案 · NODO";
+        document.title = "客户管理 · NODO";
         renderCustomers ??= window.WorkbenchArcScope.mountCustomerDirectory(customerView.page, {
           ownerId: homeOwnerId, ownerName: workspaceAccount ? accountName : canUseSales ? people.lin.name : accountName,
-          canUseDirectory: canUseSales, showCreateActions: false,
+          canUseDirectory: canUseSales,
           directoryHref: workspaceDestination({ role: "sales", view: "customers" }),
           openQuote: (customer, customerName) => salesWorkbench.openCreate({ customer, customerName }),
           select: (customer, scope) => openWorkspaceDestination(new URL(workspaceDestination({
             role: "sales", view: "customers", ...(customer ? { customer } : {}),
-            ...(scope && scope !== "all" ? { customerScope: scope } : {})
+            ...(scope ? { customerScope: scope } : {})
           })))
         });
-        if (contractDocuments === undefined && !contractRequest) contractRequest = loadContractDocuments();
+        if ((viewChanged || !contractDocuments) && !contractRequest) contractRequest = loadContractDocuments();
       } else if (onRecord) {
         const origin = history.state?.salesOrigin;
         const fromTodos = origin === "todo" || history.state?.fromTodoList;

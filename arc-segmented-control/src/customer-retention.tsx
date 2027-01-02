@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import { notifyChanges, request, type Customer } from "./customers-api";
 
@@ -6,6 +7,8 @@ export type Retention = {
   state: "current" | "review" | "lost";
   lastOrderOn?: string;
   lastContactOn?: string;
+  manualOn?: string;
+  manualNext?: string;
   lastFollowupOn?: string;
   lastMaintenanceOn?: string;
   losses: string[];
@@ -53,13 +56,16 @@ export function CustomerRetention({ customer, onConfirmed }: {
       <h3>客户维护提醒</h3>
       <p>近 90 天没有新增订单、有效沟通或维护记录，请核实客户近况。</p>
       <p>最近确认订单 {record.lastOrderOn || "—"} · 最近沟通或维护 {lastActivity || "—"}</p>
-      {customer.canEdit && (editing ? <form onSubmit={confirm}>
+      {customer.canEdit && <><Button size="sm" variant="secondary" onClick={() => setEditing(true)}>核实后确认流失</Button>
+      <Dialog open={editing} onOpenChange={open=>{if(!saving)setEditing(open);}}>
+        <DialogContent className="arc-workbench-theme ci-dialog" title="确认流失" description={customer.name} closeLabel="关闭">
+        <form onSubmit={confirm}>
         <label>确认流失依据 <input value={reason} required maxLength={1000}
           onChange={event => setReason(event.target.value)} /></label>
         <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => setEditing(false)}>取消</Button>
         <Button type="submit" size="sm" disabled={saving || !reason.trim()}>{saving ? "提交中" : "确认流失"}</Button>
         {error && <p role="alert">{error}</p>}
-      </form> : <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>核实后确认流失</Button>)}
+      </form></DialogContent></Dialog></>}
     </>}
   </section>;
 }

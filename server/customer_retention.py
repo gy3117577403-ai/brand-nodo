@@ -54,11 +54,24 @@ def collect(desk, customers, *, today=None):
             {ORDER_JOINS} WHERE o.company=? AND COALESCE(json_extract(o.snapshot,'$.cancelled'),0)=0""",
                                (desk.company,)):
         newest(row["customer_id"], "lastOrderOn", row["confirmed_at"])
-    for row in desk.db.execute("""SELECT customer_id, json_extract(payload,'$.at') AS occurred_at
+    # One pass for the directory and the detail. Only expose dates for the same
+    # customers as the private activity ledger, never the notes or the author.
+    latest_manual = {}
+    for key, stamp, source, outcome, following in desk.db.execute("""
+            SELECT customer_id, json_extract(payload,'$.at'), json_extract(payload,'$.source'),
+                   json_extract(payload,'$.result'), json_extract(payload,'$.next')
             FROM customer_activity WHERE company=? AND id<>'tags' AND (
-              (json_extract(payload,'$.source')='manual' AND json_extract(payload,'$.result') IN ('有效','待跟进')) OR
-              (json_extract(payload,'$.source')='chat' AND json_extract(payload,'$.side')='客户'))""", (desk.company,)):
-        newest(row["customer_id"], "lastContactOn", row["occurred_at"])
+              json_extract(payload,'$.source')='manual' OR
+              (json_extract(payload,'$.source')='chat' AND json_extract(payload,'$.side')='客户'))
+            ORDER BY rowid""", (desk.company,)):
+        if key not in results:
+            continue
+        if source == "chat" or outcome in ("有效", "待跟进"):
+            newest(key, "lastContactOn", stamp)
+        if source == "manual" and stamp and stamp >= latest_manual.get(key, ""):
+            latest_manual[key] = stamp
+            results[key]["manualOn"] = business_day(stamp)
+            results[key]["manualNext"] = business_day(following)
     for row in desk.db.execute("""SELECT json_extract(q.header,'$.customerId') AS customer_id, f.recorded_at
             FROM quote_followups f JOIN quote_versions v ON v.id=f.version_id AND v.company=f.company
             JOIN quotes q ON q.id=v.quote_id AND q.company=v.company

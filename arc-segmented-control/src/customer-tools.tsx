@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, FileSpreadsheet, LockKeyhole, UserRoundPlus } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { Check, Ellipsis, FileSpreadsheet } from "lucide-react";
 import Button from "./arc/button/button";
 import { Combobox } from "./arc/combobox/combobox";
-import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import FileDropzone from "./arc/file-dropzone/file-dropzone";
 import { accountLabel, act, preflight, type Customer, type DirectoryOptions, type Member, type Preflight } from "./customers-api";
 
@@ -18,10 +19,9 @@ export function DiscardDialog({open, cancel, confirm}:{open:boolean;cancel:()=>v
   </Dialog>;
 }
 
-function QuoteGrants({ customer, desk, refresh }: {
-  customer: Customer; desk: DirectoryOptions; refresh: () => void;
+function QuoteGrants({ customer, desk, refresh, close }: {
+  customer: Customer; desk: DirectoryOptions; refresh: () => void; close: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [target, setTarget] = useState("");
   const [saving, setSaving] = useState("");
   const [message, setMessage] = useState("");
@@ -56,14 +56,7 @@ function QuoteGrants({ customer, desk, refresh }: {
       setSaving("");
     }
   }
-  return <Dialog open={open} onOpenChange={next => {
-    if (sending.current) return;
-    if (next) choose("");
-    setOpen(next);
-  }}>
-    <DialogTrigger asChild>
-      <Button type="button" size="sm" variant="secondary">报价授权</Button>
-    </DialogTrigger>
+  return <Dialog open onOpenChange={next => {if (!next && !sending.current) close();}}>
     <DialogContent className="arc-workbench-theme crm-dialog crm-quote-grants"
       title="报价授权" description={customer.name + " · " + customer.code} closeLabel="关闭报价授权"
       onEscapeKeyDown={event => {
@@ -108,16 +101,19 @@ const actions = {
   resume:["恢复使用","恢复该客户原有的业务状态。公海客户仍需完成认领。"],
 };
 type Action = keyof typeof actions;
-export function CustomerActions({customer:c, desk, complete, refresh}:{
-  customer:Customer; desk:DirectoryOptions; complete:(text:string)=>void; refresh:()=>void;
+export type CustomerCommand = { label: string; run: () => void; danger?: boolean };
+export function CustomerActions({customer:c, desk, complete, refresh, commands, remove}:{
+  customer:Customer; desk?:DirectoryOptions; complete:(text:string)=>void; refresh:()=>void;
+  commands:CustomerCommand[]; remove?:()=>void;
 }) {
+  const [grants,setGrants]=useState(false);
   const [pending,setPending]=useState<{action:Action; customer:Customer}|null>(null);
   const [busy,setBusy]=useState(false);
   const sending=useRef(false);
   const [target,setTarget]=useState("");
   const [error,setError]=useState("");
-  const teams=Array.from(new Set(desk.people.filter(p=>p.supervisor).map(p=>p.team)));
-  const available=desk.people.filter(p=>p.sales && p.id!==c.ownerId);
+  const teams=Array.from(new Set((desk?.people??[]).filter(p=>p.supervisor).map(p=>p.team)));
+  const available=(desk?.people??[]).filter(p=>p.sales && p.id!==c.ownerId);
   const open=(action:Action)=>{
     setTarget(action==="release" && teams.length===1 ? teams[0] : "");
     setError(""); setPending({action,customer:c});
@@ -134,25 +130,35 @@ export function CustomerActions({customer:c, desk, complete, refresh}:{
       setError(e instanceof Error?e.message:"操作失败，请重试。");refresh();
     } finally {sending.current=false;setBusy(false);}
   }
-  const button=(action:Action,primary=false)=><Button size="sm" variant={primary?"primary":"secondary"}
-    className={primary?"customer-primary":""} onClick={()=>open(action)}>{action==="request"&&<UserRoundPlus size={15}/>}
-    {action==="approve"&&<Check size={14}/>}{label(action)}</Button>;
+  const choices:CustomerCommand[]=[...commands];
+  function action(key:Action) {
+    choices.push({label:label(key),run:()=>open(key),danger:key==="pause"||key==="release"});
+  }
+  if (desk && c.poolTeam) {
+    if (!c.paused && !desk.admin) {
+      if (c.canReview) { action("approve"); action("reject"); }
+      else if (c.mine) action("withdraw");
+      else if (!c.requested) action("request");
+    }
+    if (c.canManage && !c.requested) action(c.paused?"resume":"pause");
+  } else if (desk) {
+    if (c.canGrantQuote) choices.push({label:"报价授权",run:()=>setGrants(true)});
+    if (!c.paused && (c.canAssignPending || c.canManage) && available.length) action("assign");
+    if (c.canManage) {
+      if (!c.paused && teams.length) action("release");
+      action(c.paused?"resume":"pause");
+    }
+  }
+  if (remove && desk?.admin) choices.push({label:"删除客户",run:remove,danger:true});
+  if(!choices.length)return null;
   return <>
-    {c.canGrantQuote && !c.poolTeam && <QuoteGrants customer={c} desk={desk} refresh={refresh}/>}
-    {c.poolTeam?<section className="crm-pool">
-      <div className="crm-lock"><LockKeyhole size={20} /></div>
-      <div><h3>{c.paused?"客户已停用":c.mine?"申请已提交":c.requested?"认领待审批":"等待认领"}</h3>
-        <p>{c.claimant && <>{c.claimant} 提交于 {c.requestedAt?.slice(0,10)}。 </>}
-          办理组 {c.poolTeam} · 分配前隐藏联系人、地址和商务资料。</p>
-        <div className="crm-buttons">{!c.paused && !desk.admin && <>
-          {c.canReview ? <>{button("approve",true)}{button("reject")}</> : c.mine?button("withdraw"):!c.requested&&button("request",true)}
-        </>}{c.canManage&&!c.requested&&button(c.paused?"resume":"pause")}</div>
-      </div>
-    </section>:c.canAssignPending && !c.canManage ? (available.length>0 && button("assign")) :
-      c.canManage && <div className="crm-manage">
-      {!c.paused&&<>{available.length>0 && button("assign")}{teams.length>0&&button("release")}</>}
-      {button(c.paused?"resume":"pause")}
-    </div>}
+    <Menu.Root modal={false}>
+      <Menu.Trigger asChild><button type="button" className="hub-icon" title="更多操作" aria-label={c.name+" 更多操作"}><Ellipsis size={18}/></button></Menu.Trigger>
+      <Menu.Portal><Menu.Content className="hub-menu arc-workbench-theme" align="end" sideOffset={5} collisionPadding={10}>
+        {choices.map(item=><Menu.Item key={item.label} data-danger={item.danger} onSelect={item.run}>{item.label}</Menu.Item>)}
+      </Menu.Content></Menu.Portal>
+    </Menu.Root>
+    {grants && c.canGrantQuote && !c.poolTeam && desk && <QuoteGrants customer={c} desk={desk} refresh={refresh} close={()=>setGrants(false)}/>}
     <Dialog open={Boolean(pending)} onOpenChange={v=>{if(!v&&!busy)setPending(null);}}>
       <DialogContent className="arc-workbench-theme crm-dialog" title={name?label(name):"客户管理"}
         description={name==="assign" && c.canAssignPending ? "指定后由所选销售负责此客户，已有报价的负责人保持不变。" : name?actions[name][1]:""} closeLabel="关闭确认">

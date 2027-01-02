@@ -37,8 +37,20 @@ export type Customer = {
     paymentMethod?: string; invoiceTerms?: string; payments?: { date: string; amount: number; reference?: string }[] };
 };
 export function customerNextFollowup(customer: Customer, quoteDates: (string | null | undefined)[] = []) {
-  return customer.nextFollowupOn ?? [...quoteDates, ...(customer.activity?.records ?? []).map(record => record.next)]
-    .map(value => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0]).filter(Boolean).sort()[0] ?? "";
+  if (customer.paused || customer.poolTeam) return "";
+  const manual = customer.activity?.records.reduce<{at:string; next?: string | null} | undefined>(
+    (last, r) => r.source === "manual" && (!last || Date.parse(r.at) > Date.parse(last.at)) ? r : last, undefined);
+  const last = manual && Number.isFinite(Date.parse(manual.at))
+    ? new Date(Date.parse(manual.at) + 28800000).toISOString().slice(0, 10) : customer.retention?.manualOn;
+  const planned = customer.nextFollowupOn;
+  // A completed contact supersedes its previous reminder. A quotation keeps its own deadline.
+  const dates = [planned && (!last || planned > last) ? planned : "", manual?.next ?? customer.retention?.manualNext, ...quoteDates];
+  return dates.map(value => value?.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || "").filter(Boolean).sort()[0] ?? "";
+}
+export function followupDates(docs: import("./customer-profile").WorkDocument[]) {
+  return docs.filter(row => row.kind.includes("报价") && !row.signedAt &&
+    !["输单","赢单","已签章","已转订单","已转销售订单","已取消","已作废"].includes(row.status || ""))
+    .map(row => row.followup?.nextAt);
 }
 export type PartySnapshot = { name: string; code: string; contact: Contact | null; addresses: Address[] };
 export const addressTypes = { main: "主体地址", delivery: "收货地址", invoice: "开票地址" };

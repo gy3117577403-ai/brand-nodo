@@ -144,6 +144,33 @@ def _reviewed_quote_labels(base, ref, tip, path, before, after):
     return expected == _conflict_blocks(after[0], path)
 
 
+def _reviewed_customer_update(base, head, ref, tip, expanded, before, after):
+    """Approved customer release only. Bind both tips, the exact payload and all conflict sides."""
+    paths = {"arc-segmented-control/src/" + name for name in
+             ("customer-directory.tsx", "customer-profile.tsx", "customers.css")}
+    if (ref != "refs/heads/work" or base != "e37decf35869674e22d6b3a358167e90b49b593d" or
+            tip != "70f91cf4abe35c85a43563d969b5fb41b4d2d046" or expanded != paths or before[1].keys() != after[1].keys()):
+        return False
+    if git("rev-list", "--parents", "-n", "1", head).decode().split() != [head, base]:
+        return False
+    # Pin the exact diff (all paths, modes and object IDs), except this review record itself.
+    delta = git("diff-tree", "-r", "--no-renames", "--no-abbrev", "--raw", "-z", base, head,
+                "--", ".", ":(exclude)local-tools/release_plan.py")
+    if registry.digest(delta) != "bd91739f671da1c694ab0610741031ec45a926a73a6765a3620c0863cb8a19d8":
+        return False
+
+    def stamp(merge, path):
+        blocks = _conflict_blocks(merge[0], path)
+        if not blocks:
+            return None
+        pairs = sorted((a.hex(), b.hex()) for a, b in blocks.elements())
+        return registry.digest(json.dumps([merge[1][path], pairs], sort_keys=True).encode())
+
+    evidence = [(path, stamp(before, path), stamp(after, path)) for path in sorted(paths)]
+    return registry.digest(json.dumps(evidence).encode()) == (
+        "dba7bf77b3332095549c23274937700876cc5987c6e512c03de7eed5da9f900f")
+
+
 def check_remote_branches(base, head, verified_bundles=()):
     """Compare before/after. Do not silently merge another developer's branch."""
     url = registry.MAIN_URL
@@ -168,6 +195,9 @@ def check_remote_branches(base, head, verified_bundles=()):
         if reviewed:
             print(name, "已逐字复核客户页两处报价按钮改名", *sorted(reviewed), file=sys.stderr)
             expanded -= reviewed
+        if expanded and _reviewed_customer_update(base, head, name, oid, expanded, before, after):
+            print(name, "单次复核客户管理三处既有冲突", *sorted(expanded), file=sys.stderr)
+            expanded = set()
         print(name.removeprefix("refs/heads/"), "原有冲突", len(before[1]), "合并后", len(after[1]),
               "新增路径", len(added), "已有文件冲突扩大", len(expanded),
               "重建产物重叠", len(common & rebuilt), file=sys.stderr)

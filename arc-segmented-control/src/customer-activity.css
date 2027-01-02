@@ -1,17 +1,17 @@
 .customer-tabs [role=tabpanel][hidden],.ci-tag-host:empty { display:none }
 .ci-tag-host { display:inline-flex }
 .ci-grid { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(330px,1fr); gap:16px }
-.ci-panel,.ci-dialog { --ci-blue:#145caa; --ci-title:#123e67; --ci-soft:#f2f7fd; color:var(--text); font-size:14px; line-height:1.55 }
+.ci-panel,.ci-dialog { --ci-blue:#006d75; --ci-title:#123746; --ci-soft:#f2f8f9; font-family:var(--workspace-font-body); color:var(--text); font-size:14px; line-height:1.55 }
 [data-theme=dark] :is(.ci-panel,.ci-dialog) { --ci-blue:#8fc1fa; --ci-title:#cedeef; --ci-soft:#21314b }
 .ci-panel { min-width:0; border:1px solid var(--edge); border-radius:11px; background:var(--detail-surface); padding:18px 20px }
 .ci-panel header,.ci-actions,.ci-dialog footer { display:flex; align-items:center; gap:10px; justify-content:space-between; flex-wrap:wrap }
 .ci-panel h3,.ci-dialog h4 { font-size:16px; color:var(--ci-title); margin:0; font-weight:650 }
 .ci-panel p,.ci-dialog p,.ci-log small,.ci-funnel small { color:var(--secondary); margin:4px 0; font-size:13px }
-.ci-panel svg { display:block; width:100%; margin:16px 0 8px }
+.ci-panel svg:not(.lucide) { display:block; width:100%; margin:16px 0 8px }
 .ci-period { display:flex; border:1px solid var(--edge); border-radius:7px; overflow:hidden }
 .ci-period button,.ci-actions button,.ci-tags button { cursor:pointer; font:inherit; font-size:13px; color:var(--ci-title); border:1px solid var(--line); border-radius:7px; background:var(--detail-surface); padding:6px 13px }
 .ci-period button { border:none; border-radius:0; padding:4px 13px }
-.ci-period [aria-pressed=true],.ci-actions .ci-primary { background:#104e8c; color:white }
+.ci-period [aria-pressed=true],.ci-actions .ci-primary { background:#006d75; color:white }
 .ci-actions button:hover,.ci-tags button:hover,.ci-period button:hover { box-shadow:inset 0 0 0 1px var(--ci-blue) }
 .ci-current { color:var(--ci-blue) }
 .ci-prior { color:#b2aea4 }
@@ -55,12 +55,12 @@
 .ci-tags [aria-pressed=true]:before { content:"✓ " }
 .ci-dialog footer { justify-content:flex-end; margin-top:6px }
 .ci-pair { display:grid; grid-template-columns:1fr 1.4fr; gap:10px }
-.ci-business { display: grid; gap: 14px; margin-top: 18px; }
+.ci-business { display:grid; min-width:0; grid-template-columns:minmax(0,1fr); gap:12px; }
 .ci-history-lower { display: grid; grid-template-columns: minmax(0, 1.33fr) minmax(0, 1fr); gap: 14px; }
 .ci-business .ci-panel { padding: 13px; }
 .ci-business .ci-panel h3 { margin-bottom: 10px; }
 .ci-history-scroll { overflow-x: auto; }
-.ci-history-scroll table { min-width: 530px; border-collapse: collapse; }
+.ci-history-scroll table { width:100%;min-width: 530px; border-collapse: collapse; }
 .ci-history-scroll thead th { background: var(--well); color: var(--secondary); white-space: nowrap; }
 .ci-business .ci-history-scroll :is(th, td) { padding: 8px 10px; text-align: start; }
 .ci-business .ci-history-scroll .ci-history-amount { text-align: end; white-space: nowrap; }
