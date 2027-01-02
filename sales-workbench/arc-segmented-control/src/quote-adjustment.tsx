@@ -138,10 +138,34 @@ export function AdjustmentHeader({ format, total, product, totalVisible, freight
   const [tip, setTip] = useState(false);
   const main = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (!main.current || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(([entry]) => totalVisible(entry.intersectionRatio >= .95), { threshold: [.95] });
-    observer.observe(main.current);
-    return () => observer.disconnect();
+    // The embedded workbench can be clipped by its host. Only the quote's
+    // own scroll position should move the total into the sticky footer.
+    const amount = main.current?.querySelector("dd");
+    if (!amount) return;
+    const body = amount.closest("#sales-record-body");
+    const scroller = body ?? window;
+    let previous: boolean | undefined;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const box = amount.getBoundingClientRect();
+      if (!box.height) return;
+      const top = Math.max(0, body?.getBoundingClientRect().top ?? 0);
+      const visible = box.bottom > top;
+      if (visible !== previous) totalVisible(visible);
+      previous = visible;
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    measure();
+    const resize = new ResizeObserver(schedule);
+    resize.observe(amount);
+    if (body) resize.observe(body);
+    scroller.addEventListener("scroll", schedule, { passive: true, capture: true });
+    return () => {
+      scroller.removeEventListener("scroll", schedule, true);
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [totalVisible]);
   const money = (value?: number) => value == null ? "—" : format(value);
   return <section className="qa-header" tabIndex={-1} aria-label="价格调整">
