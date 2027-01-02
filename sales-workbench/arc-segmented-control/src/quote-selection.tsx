@@ -10,6 +10,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createRoot } from "react-dom/client";
 import {
   ArrowRight,
+  Check,
+  Info,
   Pencil,
   FileCheck2,
   MapPin,
@@ -18,6 +20,7 @@ import {
 import Button from "./arc/button/button";
 import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
+import { Root as ReviewDialog } from "@radix-ui/react-dialog";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./arc/tabs/tabs";
@@ -450,10 +453,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     [error, setError] = useSalesError(),
     [problem, setProblem] = useState<{field: SpecKey; message: string} | null>(null);
   const [reviewDialog, setReviewDialog] = useState(false);
+  const [reviewError, setReviewError] = useState("");
   const [reviewNature, setReviewNature] = useState<QuoteOutputSettings["orderNature"]>();
   function openReviewDialog(button: HTMLElement) {
     reviewTrigger.current = button;
     setReviewNature(doc?.draftQuoteOutput?.orderNature);
+    setReviewError("");
     setError("");
     setReviewDialog(true);
   }
@@ -575,7 +580,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     setDeleting(undefined);
   }, [id, checkingData, doc?.lines]);
   const reviewTrigger = useRef<HTMLElement | null>(null);
-  const reviewCancel = useRef<HTMLButtonElement>(null);
+  const reviewChoice = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (reviewError) reviewChoice.current?.focus({ preventScroll: true });
+  }, [reviewError]);
   const review = doc?.review;
   const reviewReason = review?.reason?.trim();
   const revising = !readOnly && review?.status === "revision";
@@ -972,6 +980,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const includedLines = doc.lines.filter(item => !skippedKeys.has(item.key));
   const partial = pendingRows.length > 0;
   const batchPreview = scoped && partial;
+  const remainingForQuote = reviewDialog && batchPreview ? skipped.filter(item => !item.quoteDisposition).length : 0;
+  const directReview = direct && !review;
   const savedKeys = doc.draftQuoteOutput?.batchLineKeys;
   const scopeChanged = scoped && (partial || !!savedKeys) && (!savedKeys ||
     includedLines.length !== savedKeys.length || includedLines.some((item, i) => savedKeys[i] !== item.key));
@@ -2128,11 +2138,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       ?.querySelector<HTMLButtonElement>('[data-product-key="' + CSS.escape(products[0].key) + '"]')?.focus({ preventScroll: true }));
   }
 
-  async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void, mode?: FinishMode) {
+  async function change(action: () => Promise<SelectionDoc>, done: (result: SelectionDoc) => void,
+    mode?: FinishMode, reportError = setError) {
     if (busy || savingSelection.current) return;
     if (mode) savingSelection.current = true;
     setBusy(true);
-    setError("");
+    reportError("");
     setNotice("");
     try {
       const value = await action();
@@ -2144,7 +2155,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       if (mode) afterFinish(value, mode);
     } catch (err) {
       if (alive.current) {
-        setError(explain(err));
+        reportError(explain(err));
         if (mode && uncertainWrite(err)) void checkSaved();
       }
     } finally {
@@ -3241,31 +3252,47 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           </div>
         </DialogContent>
       </Dialog>
-      <Dialog open={reviewDialog} onOpenChange={open => { if (!busy) setReviewDialog(open); }}>
-        <DialogContent className="arc-workbench-theme sel-dialog" title="提交审核"
-          description={doc.code + " · " + (review?.version ?? doc.draftVersion ?? "V1") + (direct
-            ? " 按主管权限提交并确认，随后进入待发出。" : " 将提交给销售主管审核，送审期间报价内容只读。")}
-          onOpenAutoFocus={event => { event.preventDefault(); reviewCancel.current?.focus(); }}
+      {/* Use Arc's native keyframe entrance for the short confirmation. */}
+      <ReviewDialog open={reviewDialog} onOpenChange={open => { if (!busy) setReviewDialog(open); }}>
+        <DialogContent className="arc-workbench-theme sel-dialog qa-review" closeLabel="关闭" aria-busy={busy}
+          title={review ? "重新提交审核" : directReview ? "确认报价" : "提交审核"}
+          description={doc.code + " · " + (review?.version ?? doc.draftVersion ?? "V1")}
+          onOpenAutoFocus={event => { event.preventDefault(); reviewChoice.current?.focus({ preventScroll: true }); }}
           onCloseAutoFocus={event => {
             event.preventDefault();
-            if (reviewTrigger.current && !reviewTrigger.current.matches(":disabled")) reviewTrigger.current.focus();
-            else productsHeading.current?.focus();
+            const trigger = reviewTrigger.current;
+            if (trigger?.isConnected && !trigger.matches(":disabled")) trigger.focus({ preventScroll: true });
+            else productsHeading.current?.focus({ preventScroll: true });
           }}>
-          {batchPreview && <p className="qa-confirm-batch">本批送审 <b>{salesLines.length} 项</b> · {calculationAmount(checkTotal)}
-           　其余 {skipped.length} 项保留在同一询价下</p>}
-          <fieldset className="sales-output-nature-options" disabled={busy}>
-            <legend>请选择订单性质</legend>
-            {(["INTERNAL", "EXTERNAL"] as const).map(nature => <label key={nature}>
-              <input type="radio" name="reviewOrderNature" required value={nature}
-                checked={reviewNature === nature} onChange={() => setReviewNature(nature)} />
-              {nature === "INTERNAL" ? "内部" : "外部"}
-            </label>)}
-          </fieldset>
-          {error && <p role="alert">{error}</p>}
-          {!review && taxCheck && <p role="alert">{taxCheck}</p>}
-          <div className="sel-dialog-actions">
-            <Button ref={reviewCancel} type="button" variant="secondary" disabled={busy} onClick={() => setReviewDialog(false)}>取消</Button>
-            <Button type="button" variant="primary" disabled={busy || !reviewNature || (review ? !revising : Boolean(draftSubmitReason))} onClick={() => void change(
+          <div className="qa-review-summary">
+            <div>本批 <b>{salesLines.length}</b> 项
+              {remainingForQuote > 0 && <small>剩余 {remainingForQuote} 项待报价</small>}
+            </div>
+            <strong><span className="sr-only">含运费合计</span>{calculationAmount(checkTotal)}</strong>
+          </div>
+          <div className="qa-review-nature">
+            <span id="qa-order-nature">订单性质</span>
+            <div role="radiogroup" aria-labelledby="qa-order-nature" aria-required="true" data-value={reviewNature}>
+              {(["INTERNAL", "EXTERNAL"] as const).map(nature => <label key={nature}>
+                <input type="radio" name="reviewOrderNature" required value={nature} disabled={busy}
+                  ref={nature === (reviewNature ?? "INTERNAL") ? reviewChoice : undefined}
+                  checked={reviewNature === nature} onChange={() => setReviewNature(nature)} />
+                <span><Check size={14} strokeWidth={2.4} aria-hidden="true" />{nature === "INTERNAL" ? "内部" : "外部"}</span>
+              </label>)}
+            </div>
+          </div>
+          {(reviewError || (!review && taxCheck)) && <p role="alert">{reviewError || taxCheck}</p>}
+          <div className="qa-review-actions">
+            {directReview ? <span>确认后待发出</span> :
+              <span className="qa-review-route">
+                <button type="button" aria-describedby="qa-review-hint" onClick={event => event.currentTarget.focus()}>
+                  销售主管审核<Info size={14} aria-hidden="true" />
+                </button>
+                <span role="tooltip" id="qa-review-hint">审核期间报价内容只读</span>
+              </span>}
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setReviewDialog(false)}>取消</Button>
+            <Button type="button" variant="primary" size="sm" aria-busy={busy}
+              disabled={busy || !reviewNature || (review ? !revising : Boolean(draftSubmitReason))} onClick={() => void change(
               async () => {
                 if (!reviewNature) throw new Error("请选择内部或外部。");
                 if (review) return resubmitQuoteReview(id, review.round, doc.lines, reviewNature, review.generationId);
@@ -3282,12 +3309,14 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 }
                 batches.reset();
                 setReviewDialog(false);
-                setNotice(direct ? "审核已通过，可以发出报价。" : review ? "已重新提交，等待销售主管审核。" : "已提交，等待销售主管审核。");
+                setNotice(directReview ? "审核已通过，可以发出报价。" : review ? "已重新提交，等待销售主管审核。" : "已提交，等待销售主管审核。");
               },
-            )}>{busy ? "提交中…" : "提交"}</Button>
+              // This dialog owns its error and retry action. Avoid stacking the global sales alert above it.
+              undefined, setReviewError,
+            )}>{busy ? "提交中…" : review ? "重新提交" : directReview ? "提交并确认" : "确认提交"}</Button>
           </div>
         </DialogContent>
-      </Dialog>
+      </ReviewDialog>
     </section>
     {priceRow && costTarget && !pricingReadOnly &&
       <QuotePricePanel key={line.key + ":" + line.revision} quote={id} line={line} fields={f}
