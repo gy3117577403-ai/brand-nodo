@@ -32,6 +32,8 @@ export type DataColumn<T> = {
 
 export type SortableDataTableProps<T extends Record<string, unknown>> = {
   rows: T[];
+  /** Optional presentation after sorting. Only visible data rows participate in selection and navigation. */
+  groupRows?: (sorted: T[]) => { key: string; header?: ReactNode; rows: T[] }[];
   /** NODO directory scroll windows recycle rows whose positions are controlled by spacers. */
   windowed?: boolean;
   columns: DataColumn<T>[];
@@ -158,7 +160,7 @@ function SelectBox({ checked, mixed = false, label, nav, reduced, onToggle, inpu
   </label>;
 }
 
-export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, windowed = false, caption = "Data table", emptyMessage = "No rows to show", defaultSort, onSortChange, getSortLabel, selectable = false, selectionToolbar, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
+export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, groupRows, windowed = false, caption = "Data table", emptyMessage = "No rows to show", defaultSort, onSortChange, getSortLabel, selectable = false, selectionToolbar, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
   const reduced = useReducedMotion() ?? false;
   const tableRef = useRef<HTMLTableElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -187,7 +189,8 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
 
   const numeric = useMemo(() => new Set(columns.filter(column => column.numeric ?? (rows.some(row => typeof row[column.key] === "number") && rows.every(row => typeof row[column.key] === "number" || isEmpty(row[column.key])))).map(column => column.key)), [columns, rows]);
   const getRowKey = (row: T) => String(typeof rowKey === "function" ? rowKey(row) : row[rowKey]);
-  const keys = sortedRows.map(getRowKey);
+  const groups = groupRows?.(sortedRows);
+  const keys = (groups ? groups.flatMap(group => group.rows) : sortedRows).map(getRowKey);
   const order = keys.join("\u0000");
   const selectedCount = keys.filter(key => selection.has(key)).length;
   const allSelected = keys.length > 0 && selectedCount === keys.length;
@@ -314,6 +317,17 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
     next.focus();
   }
 
+  function renderRow(row: T) {
+    const key = getRowKey(row);
+    const selected = selectable && selection.has(key);
+    const cells = columns.map((column, columnIndex) => <td key={column.key} role="cell" data-label={column.label} data-primary={columnIndex === 0 || undefined} data-sorted={sort?.key === column.key || undefined} data-numeric={numeric.has(column.key) || undefined}>{column.render ? column.render(row[column.key], row) : String(row[column.key] ?? "–")}</td>);
+    if (windowed && !selectable) return <tr key={key} role="row">{cells}</tr>;
+    return <motion.tr key={key} role="row" layout={reduced ? false : "position"} layoutDependency={order} transition={motionTokens.spring.smooth} data-selected={selected || undefined} onClick={event => onRowClick(event, key)} onMouseDown={event => { if (selectable && event.shiftKey) event.preventDefault(); }}>
+      {selectable ? <td role="cell" className={styles.selectCell}><SelectBox checked={selected} label={selectionToolbar?.rowLabel(row) ?? `Select ${String(row[columns[0]?.key as string] ?? key)}`} nav="row" reduced={reduced} onToggle={extend => toggleRow(key, extend)} /></td> : null}
+      {cells}
+    </motion.tr>;
+  }
+
   return <div className={styles.wrapper} onKeyDown={onKeyDown}>
     <div className={styles.scroller}>
       {band ? <span className={styles.band} style={{ left: band.left, width: band.width }} aria-hidden="true" /> : null}
@@ -341,16 +355,11 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
             </th>;
           })}
         </tr></thead>
-        <tbody role="rowgroup">{sortedRows.length ? sortedRows.map((row, index) => {
-          const key = keys[index]!;
-          const selected = selectable && selection.has(key);
-          const cells = columns.map((column, columnIndex) => <td key={column.key} role="cell" data-label={column.label} data-primary={columnIndex === 0 || undefined} data-sorted={sort?.key === column.key || undefined} data-numeric={numeric.has(column.key) || undefined}>{column.render ? column.render(row[column.key], row) : String(row[column.key] ?? "–")}</td>);
-          if (windowed && !selectable) return <tr key={key} role="row">{cells}</tr>;
-          return <motion.tr key={key} role="row" layout={reduced ? false : "position"} layoutDependency={order} transition={motionTokens.spring.smooth} data-selected={selected || undefined} onClick={event => onRowClick(event, key)} onMouseDown={event => { if (selectable && event.shiftKey) event.preventDefault(); }}>
-            {selectable ? <td role="cell" className={styles.selectCell}><SelectBox checked={selected} label={selectionToolbar?.rowLabel(row) ?? `Select ${String(row[columns[0]?.key as string] ?? key)}`} nav="row" reduced={reduced} onToggle={extend => toggleRow(key, extend)} /></td> : null}
-            {cells}
-          </motion.tr>;
-        }) : <tr role="row"><td role="cell" className={styles.empty} colSpan={columns.length + (selectable ? 1 : 0)}>{activeFilters.length ? "没有符合筛选条件的记录。" : emptyMessage}</td></tr>}</tbody>
+        <tbody role="rowgroup">{sortedRows.length ? groups ? groups.flatMap(group => [
+          group.header && <tr key={"group:" + group.key} role="row" data-group-heading="">
+            <td role="cell" colSpan={columns.length + (selectable ? 1 : 0)}>{group.header}</td>
+          </tr>, ...group.rows.map(renderRow)
+        ]) : sortedRows.map(renderRow) : <tr role="row"><td role="cell" className={styles.empty} colSpan={columns.length + (selectable ? 1 : 0)}>{activeFilters.length ? "没有符合筛选条件的记录。" : emptyMessage}</td></tr>}</tbody>
       </table>
     </div>
     {selectable && !selectionToolbar ? <div className={styles.footer}>

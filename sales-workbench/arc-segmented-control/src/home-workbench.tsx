@@ -8,6 +8,8 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { SalesHomeMetrics } from "./home-kpis";
 import { HomeWarningRules } from "./home-warning-rules";
+import { BatchSize, groupProjects, projectCount, projectKey } from "./quote-projects";
+import type { QuoteFamily, RelatedQuote } from "./selection-api";
 import { HomeQuoteBatch } from "./home-quote-batch";
 import { sentQuoteFilterStatuses } from "./quote-flow-api";
 import { Button } from "./arc/button/button";
@@ -34,7 +36,8 @@ export type WorkbenchTask = {
   deskRank?: number;
   deskSubject?: string;
   deskKeywords?: string[];
-  quoteFamily?: { code: string; number: number };
+  quoteFamily?: QuoteFamily;
+  relatedQuotes?: RelatedQuote[];
   businessOwner?: string;
   businessOwnerName?: string;
   deskReminder?: boolean;
@@ -108,7 +111,7 @@ const categories: { value: string; label: string; help?: string }[] = [
   { value: "all", label: "全部" },
   { value: "alert", label: "逾期预警", help: "显示临期和逾期事项，客诉统一在「质量 → 客诉处理」中查看" },
   { value: "approval", label: "审批" },
-  { value: "quote", label: "待报价" },
+  { value: "quote", label: "待报价", help: "按项目汇总待选型、调价、审核和待发出的报价" },
   { value: "followup", label: "已报价", help: "已发出且仍在跟进的报价，包括议价和待签约" },
   { value: "won", label: "赢单", help: "合同下单、订单评审、技术交接和补资料进度" },
   { value: "shipment", label: "待发货" },
@@ -432,6 +435,20 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const { state: preferences, update: updateDesk, reset: resetPreferences } = useDeskPreferences(currentOwner, !technical);
   const [query, setQuery] = useState("");
   const [previewId, setPreviewId] = useState("");
+  const projectMemory = "nodo:desk:projects:" + currentOwner;
+  const [openProjects, setOpenProjects] = useState<Set<string>>(() => {
+    if (!technical) try {
+      const saved = JSON.parse(sessionStorage.getItem(projectMemory) || "[]");
+      if (Array.isArray(saved)) return new Set(saved.filter(item => typeof item === "string"));
+    } catch { /* Per-tab memory is optional. */ }
+    return new Set();
+  });
+  function toggleProject(id: string) {
+    const next = new Set(openProjects);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    setOpenProjects(next);
+    try { sessionStorage.setItem(projectMemory, JSON.stringify(Array.from(next).slice(-100))); } catch { /* Memory only. */ }
+  }
   // Record the displayed order without making a second full render on every search.
   const listedKeys = useRef<string[]>([]);
   const [rowOrder, setRowOrder] = useState<string[]>([]);
@@ -613,6 +630,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
     (!product || taskProducts(task).includes(product)) && (!department || taskResponsibility(task) === department) &&
     (!shipment || shipmentFilterKeys.every(key => !columnFilters[key] || shipmentFilterFields[key](task) === columnFilters[key]));
   const filteredTasks = categoryTasks.filter(matchesFilters);
+  const projectView = businessQueue && ["all", "quote"].includes(activeCategory) && filteredTasks.some(projectKey);
   const mixedTypes = businessQueue && filteredTasks.some(task => task.category !== "报价");
   const warningCount = businessQueue ? filteredTasks.reduce((total, task) =>
     total + Number(!!task.alert?.bucket && !isFinished(task)), 0) : 0;
@@ -838,7 +856,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
       disableNameFilter: businessQueue,
       filterValue: task => technical ? [contractCode(task.docCode ?? task.id), task.customer] : contractCode(task.docCode ?? task.id),
       render: (_, task) => (
-        <div className="home-todo-item">
+        <div className="home-todo-item" data-batch={projectView && !!projectKey(task) || undefined}>
           <div className="home-todo-item-heading">
             <div className="home-todo-identity">
               <span className="home-todo-order-line">
@@ -853,6 +871,7 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
                     {technical ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}
                   </span>}
               </span>
+              {businessQueue && task.quoteFamily && <BatchSize task={task} grouped={projectView}/>}
               {businessQueue && <DeskUpdated updated={task.updated || task.updatedAt}
                 created={task.deskCreated || task.createdAt} today={officeDay(now)} />}
               {(technical || task.quoteEngineeringChange) && <span className="home-todo-context">
@@ -1096,8 +1115,9 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
   const options = availableCategories.filter(option => technical || (option.value === "approval" ? showApproval
     : !["alert", "shipment", "invoice"].includes(option.value) || activeCategory === option.value))
     .map(({ help, ...option }) => {
-    const count = (option.value === activeCategory ? (businessQueue ? filteredTasks : categoryTasks) : tasksForCategory(option.value)).filter(task => !isFinished(task) &&
-      (!businessQueue || matchesSearch(task))).length;
+    const matches = (option.value === activeCategory ? (businessQueue ? filteredTasks : categoryTasks) : tasksForCategory(option.value)).filter(task => !isFinished(task) &&
+      (!businessQueue || matchesSearch(task)));
+    const count = businessQueue && ["all", "quote"].includes(option.value) ? projectCount(matches) : matches.length;
     const unavailable = option.value === "technical-order" ? technicalStatus : "";
     return { ...option, title: unavailable || (option.value === "alert"
       ? help + "。双击打开预警规则（键盘 Shift+Enter）。" : help),
@@ -1181,23 +1201,27 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
         {headingHost && !businessQueue ? createPortal(heading, headingHost) : heading}
         {businessQueue && filterCount>0 && <DeskConditions state={preferences} update={updateDesk}
           fields={quickFilters.map(([key,name])=>({name,value:columnFilters[key],remove:()=>changeTableFilter(key,"")}))}
-          count={filteredTasks.length} clear={clearFields}/>}
+          count={projectView ? projectCount(filteredTasks) : filteredTasks.length} clear={clearFields}/>}
         {businessQueue && summary?.desk && visible && <DeskFeedback desk={summary.desk} hasRows={visibleTasks.length > 0}
           filtered={narrowed && !filterCount && !visibleTasks.length} clear={clearFilters} />}
         <Tooltip.Provider>
         <div className="home-todo-table" id="home-todo-table" ref={tableFrame}
           onClick={event => openTaskFromRow(event, previewTask ? setPreviewId : undefined)}
           onAuxClick={openTaskFromRow} data-todo-columns={!technical || undefined} data-todo-category={activeCategory}
-          style={!technical ? { "--todo-table-width": configuredTableWidth + "px" } as CSSProperties : undefined}>
+          style={!technical ? { "--todo-table-width": configuredTableWidth + "px",
+            "--desk-project-width": tableWidth ? tableWidth + "px" : undefined } as CSSProperties : undefined}>
           <SortableDataTable<WorkbenchTask>
             key={shipment ? "shipment" : businessQueue ? "desk-" + preset + (hiddenWait ? "-hidden" : "") : "todo"}
             rows={visibleTasks}
+            groupRows={projectView ? rows => groupProjects(rows, openProjects, toggleProject, task =>
+              task.deskSelection && rowAction(task).actionable ? resumeAddress(task) ?? task.stageHref : undefined,
+              activeCategory === "all" && !filterCount && preferences.scope === "all" && !preferences.warnings) : undefined}
             rowKey="id"
             selectable={businessQueue}
             selectedKeys={checked}
             onSelectionChange={setChecked}
             selectionToolbar={businessQueue ? {
-              allLabel: "全选当前筛选结果", rowLabel: task => "选择 " + contractCode(task.docCode ?? task.id),
+              allLabel: projectView ? "全选已展开的业务和单据" : "全选当前筛选结果", rowLabel: task => "选择 " + contractCode(task.docCode ?? task.id),
               onVisibleKeys: syncSelection
             } : undefined}
             columns={cells}

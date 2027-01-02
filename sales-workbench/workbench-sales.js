@@ -1568,6 +1568,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
       const current = reviews.filter(review => review.status === "approval" && (canReviewOwn || review.ownerId !== intakeOptions.ownerId))
         .map(review => ({
           id: review.code, requestId: review.id, customer: review.customer, subject: review.subject,
+          quoteFamily: review.quoteFamily,
           owner: review.owner, ownerId: review.ownerId, stage: "approval", teamRead: true, selfReview: canReviewOwn && review.ownerId === intakeOptions.ownerId,
           version: review.version, amountCents: review.amountCents, updated: review.submittedAt,
           reviewHref: workspaceDestination({ role: "sales", quote: review.code, rid: review.id, review: "1", task: "current" }),
@@ -3490,9 +3491,17 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     closeCreate: () => intake?.close(),
     get homeQuotes() {
       const reviewing = new Set(teamReviews.filter(item => item.selfReview).map(item => item.requestId));
-      const own = workbenchRecords(activeQuotes()).filter(quote => quote.isTask &&
-        !(quote.stage === "approval" && reviewing.has(quote.requestId ?? quote.selection?.id ?? quote.intake?.requestId)));
-      return [...previewDraftTodos(own, intakeOptions.ownerId, intakeOptions.previewDraftArchive), ...teamReviews];
+      const projects = new Map();
+      const own = workbenchRecords(activeQuotes()).filter(quote => {
+        if (!quote.isTask) return false;
+        const id = quote.requestId ?? quote.selection?.id ?? quote.intake?.requestId;
+        if (quote.stage !== "approval" || !reviewing.has(id)) return true;
+        if (quote.selection?.relatedQuotes) projects.set(id, quote.selection.relatedQuotes);
+        return false;
+      });
+      const reviews = teamReviews.map(item => projects.has(item.requestId)
+        ? { ...item, relatedQuotes: projects.get(item.requestId) } : item);
+      return [...previewDraftTodos(own, intakeOptions.ownerId, intakeOptions.previewDraftArchive), ...reviews];
     },
     get localTodoQuotes() {
       return currentQuotes().filter(quote => quote.isExample && quote.isTask &&

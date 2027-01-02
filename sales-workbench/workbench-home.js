@@ -111,7 +111,8 @@ function getQuoteTask(quote, currentOwner) {
   };
   return {
     id: quote.id, version: quote.version,
-    quoteFamily: quote.selection?.quoteFamily ?? quote.approved?.quoteFamily,
+    quoteFamily: quote.selection?.quoteFamily ?? quote.approved?.quoteFamily ?? quote.quoteFamily,
+    relatedQuotes: quote.selection?.relatedQuotes ?? quote.approved?.relatedQuotes ?? quote.relatedQuotes,
     title: [quote.subject || quote.customer, documentType + quoteAction].filter(Boolean).join(" · "),
     context: [quote.customer, quote.subject].filter(Boolean).join(" · "),
     requestId: quoteUrl.searchParams.get("rid"),
@@ -632,6 +633,7 @@ function salesQuoteStages({ sentQuotes, contracts, orders, currentOwner, people,
     const label = data.label ?? salesQuoteStageLabels[activity];
     return {
       id: activity + ":" + id, activity, label, title: label, category, docCode: code, context: subject,
+      quoteFamily: data.quoteFamily, relatedQuotes: data.relatedQuotes,
       wonStatus: data.wonStatus, followupStatus: data.followupStatus,
       requestId: data.requestId, version: data.version, customer, assignee, owner: people[assignee]?.name, next: next || "",
       quoteFollowupLocked: data.quoteFollowupLocked,
@@ -676,6 +678,7 @@ function salesQuoteStages({ sentQuotes, contracts, orders, currentOwner, people,
     if (stage === "followup") pending.push(quote);
     records.push(row(stage, {
       id: stage === "followup" ? quote.versionId : key, code: quote.id, category: "报价",
+      quoteFamily: quote.approved?.quoteFamily, relatedQuotes: quote.approved?.relatedQuotes,
       requestId: quote.requestId, version: quote.version, customer: quote.customer, subject: quote.subject, assignee: quote.ownerId,
       updated: (stage === "lost" ? customerOutcomeAt : customerHold?.recordedAt) || quote.updated,
       waitingSince: (stage === "followup" ? quote.nextFollowup?.recordedAt ?? customerOutcomeAt : undefined)
@@ -722,7 +725,7 @@ function salesFollowups(sentQuotes, orders, currentOwner, now, versionLines) {
     const alert = highestTodoAlert(todoAlert(deadlineAt, now),
       salesAgeAlert("sent", approved?.dispatch?.occurredAt ?? quote.issuedAt, now));
     return [{
-      quoteFamily: approved?.quoteFamily,
+      quoteFamily: approved?.quoteFamily, relatedQuotes: approved?.relatedQuotes,
       id: "followup:" + versionId, docCode: quote.id, version: quote.version, requestId: quote.requestId,
       title: quote.subject + " · " + label, context: quote.customer + " · " + quote.subject, customer: quote.customer,
       category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
@@ -1202,11 +1205,14 @@ function getHomeWorkbenchTasks({
     if (framePreview) target.searchParams.set("layout", "frame");
     const stageTarget = new URL(target);
     if (item.activity !== "complaint" && item.category !== "订单") stageTarget.searchParams.set("task", "current");
-    const updatedAt = Date.parse(item.updated);
+    // A carry-over line can predate the batch that now owns it.
+    const createdAt = item.quoteFamily ? Date.parse(item.deskCreated) : NaN;
+    const updated = createdAt > (Date.parse(item.updated) || 0) ? item.deskCreated : item.updated;
+    const updatedAt = Date.parse(updated);
     return {
-      ...item,
+      ...item, updated,
       // Hold a finishing row in place until it collapses. Compare instants across timestamp formats.
-      updatedAt: Date.parse(item.lastPendingUpdate ?? item.updated) || 0,
+      updatedAt: Math.max(createdAt || 0, Date.parse(item.lastPendingUpdate ?? updated) || 0),
       owner: item.owner ?? people[item.assignee]?.name ?? ({ approval: "批准岗" })[item.assignee],
       date: item.date ?? (Number.isFinite(updatedAt) ? formatQueueDate(item.updated) : "—"),
       href: target.href, stageHref: stageTarget.href

@@ -282,7 +282,7 @@ def display_product_name(name):
     return re.sub(r"(?:\s*（副本）)+$", "", name).rstrip() or name
 
 
-def documents(db, qid):
+def documents(db, qid, *, family_cache=None):
     quote = record(db, qid)
     handoffs = engineering.quote_statuses(db, qid)
     files = {}
@@ -355,7 +355,7 @@ def documents(db, qid):
     # The project total survives adding, removing or resizing products. Only snapshots freeze shares.
     output = doc.get("draftQuoteOutput", {})
     if doc.get("quoteFamily"):
-        doc["relatedQuotes"] = quote_batches.related(db, quote, doc["quoteFamily"])
+        doc["relatedQuotes"] = quote_batches.related(db, quote, doc["quoteFamily"], cache=family_cache)
     batch_keys = set(output.get("batchLineKeys", ()))
     if "projectFreightCents" in output:
         freight_lines = [item for item in lines if item["key"] in batch_keys] if batch_keys else lines
@@ -3501,6 +3501,7 @@ def supervisor_queue(db, owners, quote_ids, *, pending_only=False):
             "owner": header.get("owner", row["owner"]), "customer": header.get("customer", ""),
             "subject": header.get("subject", ""), "version": row["version"], "round": row["round"],
             "submittedAt": row["submitted_at"], "returnedAt": row["returned_at"] if row["reason"] else None,
+            **({"quoteFamily": header["quoteFamily"]} if header.get("quoteFamily") else {}),
             "reason": row["reason"], "status": "approval" if snapshot else "revision",
             "amountCents": quote_flow.review_total(snapshot["lines"], snapshot.get("freightCents", 0)) if snapshot else None,
         })
@@ -5915,11 +5916,12 @@ class Handler(BaseHTTPRequestHandler):
                         task = engineering.find(db, COMPANY, row["id"], owner=self.owner, team=self.office_team)
                         engineering_changes.refresh(db, task, getattr(self.server, "cad_exchange", None), standard_parts,
                                                     cad_root=getattr(self.server, "cad_drawing_root", None))
+                    family_cache = {}
                     result = (
                         documents(db, quote_id)
                         if rest
                         else [
-                            documents(db, row[0])
+                            documents(db, row[0], family_cache=family_cache)
                             for row in db.execute(
                                 """SELECT id FROM quotes WHERE company=? AND owner=?
                                    AND json_extract(header,'$.directFlow.documentId') IS NULL AND NOT EXISTS(

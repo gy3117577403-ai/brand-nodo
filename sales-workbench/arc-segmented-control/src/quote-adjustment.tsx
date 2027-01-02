@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, CircleHelp, RotateCcw, Undo2 } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, RotateCcw, Undo2 } from "lucide-react";
 import type { QuoteDetailLine, QuoteAccessory } from "./quote-detail-tabs";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "./arc/tabs/tabs";
 import { projectCategories, productCostSections, liveCost, margin, type Category, type projectCost } from "./quote-project-cost";
@@ -49,6 +49,32 @@ export function rateHint(factor: number) {
     : fold.format(factor * 10) + " 折";
 }
 
+// Compare integer cents, not rounded display strings. Attachments included in row.amount
+// and the allocated freight must each be counted exactly once.
+export function checkBatchAmounts(lines: { id: string; amount?: number }[], freight: number | undefined,
+    shares: Record<string, number> | undefined) {
+  if (!lines.length || freight == null) return {};
+  const ids = new Set<string>();
+  let products = 0, allocated = 0, sum = 0;
+  let complete = true;
+  for (const row of lines) {
+    if (ids.has(row.id)) return { issue: "报价明细重复，请重新选择本批产品。" };
+    ids.add(row.id);
+    const share = shares?.[row.id] ?? 0;
+    if (!Number.isSafeInteger(share) || share < 0) return { issue: "请核对分摊运费。" };
+    allocated += share;
+    if (row.amount == null) { complete = false; continue; }
+    const cents = Math.round(row.amount * 100);
+    if (!Number.isSafeInteger(cents)) return { issue: "请核对产品金额。" };
+    products += cents;
+    sum += cents + share;
+  }
+  if (!shares || allocated !== freight) return { issue: "分摊运费与本次运费不一致，请核对产品数量和运费。" };
+  if (!complete) return {};
+  if (products + freight !== sum || !Number.isSafeInteger(sum)) return { issue: "合计与明细不一致，请核对后再生成。" };
+  return { products: products / 100, total: sum / 100 };
+}
+
 // Animate the label only, without remounting inputs or changing column widths.
 function Figure({ children }: { children: string }) {
   const element = useRef<HTMLSpanElement>(null);
@@ -57,8 +83,8 @@ function Figure({ children }: { children: string }) {
     const before = previous.current;
     previous.current = children;
     if (before === children || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const flash = element.current?.animate([{ backgroundColor: "rgba(36,169,171,.18)" },
-      { backgroundColor: "transparent" }], { duration: 480, easing: "ease-out" });
+    const flash = element.current?.animate([{ backgroundColor: "color-mix(in srgb,currentColor 16%,transparent)" },
+      { backgroundColor: "transparent" }], { duration: 450, easing: "ease-out" });
     return () => flash?.cancel();
   }, [children]);
   return <span className="qa-figure" ref={element}>{children}</span>;
@@ -68,30 +94,41 @@ export function RateField({ name, value, disabled, mixed, onChange, onReset, sep
   name: string; value: string; disabled: boolean; mixed?: boolean; separate?: boolean;
   onChange: (value: string) => void; onReset?: () => void; resetLabel?: string;
 }) {
+  // Keep the selected text stable on focus. Changing 1.00 to 1 during focus
+  // collapses the selection before the browser processes the first keystroke.
+  const [typed, setTyped] = useState<string>();
   const factor = factorNumber(value);
+  const display = typed !== value && !mixed && Number.isFinite(factor) && Number(factor.toFixed(2)) === factor
+    ? factor.toFixed(2) : value;
+  const source = separate == null ? "" : separate ? "单独" : "随系列";
   const invalid = !mixed && !Number.isFinite(factor);
   const label = resetLabel ?? "恢复原价";
   return <div className="qa-rate" data-separate={separate || undefined} data-invalid={invalid || undefined}>
     <input aria-label={name + "折扣系数"} inputMode="decimal" autoComplete="off" disabled={disabled}
       title={mixed ? "单品折扣不同，输入系列系数后可选择全部统一" : "系数范围 0～1，1 为原价，0.85 为八五折"}
-      value={value} placeholder={mixed ? "分别设置" : "0～1"} aria-invalid={invalid}
-      onChange={event => onChange(event.currentTarget.value.trim().replace(/[。．]/g, "."))}
-      onFocus={event => event.currentTarget.select()} onKeyDown={event => {
+      value={display} placeholder={mixed ? "分别设置" : "0～1"} aria-invalid={invalid}
+      onChange={event => {
+        const next = event.currentTarget.value.trim().replace(/[。．]/g, ".");
+        setTyped(next);
+        onChange(next);
+      }}
+      onFocus={event => event.currentTarget.select()}
+      onBlur={() => setTyped(undefined)} onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === "Enter") {
           event.preventDefault();
           if (!invalid) event.currentTarget.blur();
         }
       }} />
-    <small>{mixed || factor === 1 ? "" : rateHint(factor)}</small>
+    <small>{source && !invalid ? source : mixed || factor === 1 ? "" : rateHint(factor)}</small>
     {onReset ? <button className="qa-icon" type="button" title={label} aria-label={name + label}
       disabled={disabled} onClick={onReset}><RotateCcw size={14} /></button> : null}
   </div>;
 }
 
-export function AdjustmentHeader({ format, total, freight, freightText, freightHint, gross, net,
+export function AdjustmentHeader({ format, total, product, totalVisible, freight, freightText, freightHint, gross, net,
   groups, disabled, partial, batch, scope, history, problem, changed, undo, onFreight, onRate, unify, warning }: {
-  format: Money; total?: number; freight?: number; freightText: string; freightHint: string;
+  format: Money; total?: number; product?: number; totalVisible: (value: boolean) => void; freight?: number; freightText: string; freightHint: string;
   gross: string; net: string; groups: SeriesRate[]; disabled: boolean; partial: boolean;
   batch?: boolean; scope?: ReactNode; history?: ReactNode;
   problem?: ReactNode; warning?: ReactNode; changed: boolean; undo: () => void;
@@ -99,15 +136,21 @@ export function AdjustmentHeader({ format, total, freight, freightText, freightH
   unify: (key: string) => void;
 }) {
   const [tip, setTip] = useState(false);
-  const product = total == null || freight == null ? undefined : (Math.round(total * 100) - freight) / 100;
+  const main = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!main.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => totalVisible(entry.intersectionRatio >= .95), { threshold: [.95] });
+    observer.observe(main.current);
+    return () => observer.disconnect();
+  }, [totalVisible]);
   const money = (value?: number) => value == null ? "—" : format(value);
-  return <section className="qa-header" aria-label="价格调整">
+  return <section className="qa-header" tabIndex={-1} aria-label="价格调整">
     <div className="qa-results">
       <dl aria-live="polite">
-        <div className="qa-main"><dt>{batch ? "本批合计" : partial ? "已选型小计" : "报价合计"}<span>（含运费）</span></dt>
+        <div className="qa-main" ref={main} data-money="total" tabIndex={0}><dt>{batch ? "本批合计" : partial ? "已选型小计" : "报价合计"}<span>（含运费）</span></dt>
           <dd><Figure>{money(total)}</Figure></dd></div>
-        <div><dt>产品金额</dt><dd><Figure>{money(product)}</Figure></dd></div>
-        <div><dt>{batch ? "本批运费" : "项目运费"}</dt><dd><Figure>{money(freight == null ? undefined : freight / 100)}</Figure></dd></div>
+        <div data-money="product" tabIndex={0}><dt>产品金额<span>（折后）</span></dt><dd><Figure>{money(product)}</Figure></dd></div>
+        <div data-money="freight" tabIndex={0}><dt>{batch ? "本批运费" : "项目运费"}</dt><dd><Figure>{money(freight == null ? undefined : freight / 100)}</Figure></dd></div>
         {[["毛利率", gross], ["净利率", net]].map(([label, text]) =>
           <div key={label}><dt>{label}</dt><dd data-loss={text.startsWith("-") || undefined}>
             <Figure>{text}</Figure></dd></div>)}
@@ -126,20 +169,21 @@ export function AdjustmentHeader({ format, total, freight, freightText, freightH
             title="让本系列所有可折扣产品跟随系列系数" onClick={() => unify(group.series)}>全部统一</button>
         </span>}
       </div>)}
-      <div className="qa-cluster qa-shipping" onBlur={event => {
+      <div className="qa-cluster qa-shipping" data-money="freight"
+        onMouseEnter={() => setTip(true)} onMouseLeave={event => {
+          if (!event.currentTarget.contains(document.activeElement)) setTip(false);
+        }} onFocus={() => setTip(true)} onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setTip(false);
       }} onKeyDown={event => { if (event.key === "Escape") setTip(false); }}>
         <label htmlFor="quote-project-freight">{batch ? "本批运费" : "项目总运费"}</label>
         <div className="qa-freight"><span>¥</span>
-          <input id="quote-project-freight" inputMode="decimal" value={freightText} placeholder="0.00"
-            title={freightHint} disabled={disabled} aria-invalid={freight == null} aria-describedby="qa-freight-hint"
+          <input id="quote-project-freight" inputMode="decimal" value={freightText} placeholder="0.00" onFocus={event => event.currentTarget.select()}
+            disabled={disabled} aria-invalid={freight == null} aria-describedby="qa-freight-hint"
             onChange={event => onFreight(event.currentTarget.value.replace(/[。．]/g, "."))}
             onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) {
               event.preventDefault(); if (freight != null) event.currentTarget.blur();
             } }} />
         </div>
-        <button type="button" className="qa-icon" aria-expanded={tip} aria-label="运费分摊说明"
-          onClick={() => setTip(!tip)}><CircleHelp size={16} /></button>
         <span className="qa-tip" role="tooltip" id="qa-freight-hint" data-open={tip || undefined}>{freightHint}</span>
       </div>
       {changed && <button type="button" className="qa-text qa-undo" disabled={disabled} onClick={undo}
@@ -153,19 +197,52 @@ type Product = QuoteDetailLine & {
   original?: number; share?: number; factorControl: ReactNode; pending?: boolean;
   components?: ReturnType<typeof quoteComponentPricing>; fixed?: boolean;
 };
-export function ProductPrices({ lines, format, selected, select, accessories, extra, missing, more, loading }: {
+export function ProductPrices({ lines, format, selected, select, accessories, extra, missing, more, loading, memory }: {
+  memory?: string;
   lines: Product[]; format: Money; selected?: string; accessories: QuoteAccessory[];
   select: (key?: string) => void; extra?: ReactNode; more?: ReactNode; loading: boolean;
   missing: (key: string) => void;
 }) {
   const [expanded, setExpanded] = useState<string>();
+  const scroll = useRef<HTMLDivElement>(null);
+  const pendingScroll = useRef(0);
+  const valid = lines.map(row => row.id).join(",");
+  useLayoutEffect(() => () => window.clearTimeout(pendingScroll.current), [memory, valid, expanded]);
+  useLayoutEffect(() => {
+    setExpanded(undefined);
+    const el = scroll.current;
+    if (!el || !memory) return;
+    const key = memory + ":rows";
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || "null");
+      if (saved?.scope !== valid) { el.scrollTo(0, 0); return; }
+      if (typeof saved.expanded === "string") setExpanded(saved.expanded);
+      const frame = requestAnimationFrame(() => el.scrollTo(saved.left || 0, saved.top || 0));
+      return () => cancelAnimationFrame(frame);
+    } catch { /* Memory is optional. */ }
+  }, [memory, valid]);
+  function remember(id?: string) {
+    if (!memory || !scroll.current) return;
+    try {
+      const { scrollTop: top, scrollLeft: left } = scroll.current;
+      sessionStorage.setItem(memory + ":rows", JSON.stringify({ scope: valid, expanded: id, top, left }));
+    } catch { /* Keep this visit usable without storage. */ }
+  }
   const [dialog, setDialog] = useState<string>();
   const product = lines.find(row => row.id === dialog && row.id === selected);
   const money = (n?: number) => n == null ? "—" : format(n);
-  return <div className="qa-scroll" role="region" aria-label="产品报价表" tabIndex={0}>
+  return <div className="qa-scroll" ref={scroll} onScroll={() => {
+    window.clearTimeout(pendingScroll.current);
+    pendingScroll.current = window.setTimeout(() => remember(expanded), 110);
+  }}
+    role="region" aria-label="产品报价表" tabIndex={0}>
     <table className="qa-table" data-workbench-table-off="">
-      <thead><tr>{["产品名称", "规格尺寸", "数量", "原单价", "折扣系数", "折后单价", "分摊运费", "报价总价"].map(col =>
-        <th key={col} scope="col" title={col === "报价总价" ? "折后单价 × 数量 + 分摊运费" : undefined}>{col}</th>)}</tr></thead>
+      <thead><tr>{["产品名称", "规格尺寸", "数量", "原单价", "折扣系数", "折后单价"].map(col =>
+        <th key={col} scope="col">{col}</th>)}
+        <th scope="col" data-money="product" title="折后单价 × 数量">产品金额</th>
+        <th scope="col" data-money="freight">分摊运费</th>
+        <th scope="col" data-money="total" title="产品金额 + 分摊运费">报价总价</th>
+      </tr></thead>
       <tbody>{lines.map(row => {
         const open = expanded === row.id;
         const base = row.components;
@@ -177,18 +254,19 @@ export function ProductPrices({ lines, format, selected, select, accessories, ex
             if (!(e.target as HTMLElement).closest("button,input,a,select")) select(row.id === selected ? undefined : row.id);
           }}>
             <td><button type="button" className="qa-disclose" aria-expanded={open} title={name}
-              onClick={() => { select(row.id); setExpanded(open ? undefined : row.id); }}>
+              onClick={() => { select(row.id); setExpanded(open ? undefined : row.id); remember(open ? undefined : row.id); }}>
               <ChevronDown size={15} aria-hidden /><span>{name}</span></button></td>
-            <td title={row.series}>{row.specification || "—"}</td>
-            <td>{row.quantity} {row.unit}</td>
-            <td>{money(row.original)}</td>
-            <td>{row.factorControl}</td>
-            <td><Figure>{money(row.unitPrice)}</Figure></td>
-            <td><Figure>{money(row.share == null ? undefined : row.share / 100)}</Figure></td>
-            <td>{row.pending ? <button type="button" className="qa-text qa-warn" onClick={() => missing(row.id)}>补齐单价</button>
+            <td data-caption="规格尺寸" title={row.series}>{row.specification || "—"}</td>
+            <td data-caption="数量">{row.quantity} {row.unit}</td>
+            <td data-caption="原单价" className="qa-original">{money(row.original)}</td>
+            <td data-caption="折扣系数">{row.factorControl}</td>
+            <td data-caption="折后单价"><Figure>{money(row.unitPrice)}</Figure></td>
+            <td data-caption="产品金额" data-money="product"><Figure>{money(row.amount)}</Figure></td>
+            <td data-caption="分摊运费" data-money="freight"><Figure>{money(row.share == null ? undefined : row.share / 100)}</Figure></td>
+            <td data-caption="报价总价" data-money="total">{row.pending ? <button type="button" className="qa-text qa-error" onClick={() => missing(row.id)}>补齐单价</button>
               : <strong><Figure>{loading ? "核算中…" : money(amount)}</Figure></strong>}</td>
           </tr>
-          {open && <tr className="qa-breakdown"><td colSpan={8}>
+          {open && <tr className="qa-breakdown"><td colSpan={9}>
             <div>
               {base && <div className="qa-components">
                 <span>{row.type === "独立附件" ? "独立附件" : "柜体"}<b>{money(base.cabinetDiscountedCents / 100)}</b></span>
@@ -260,12 +338,12 @@ function CostTable({ data, format, weight, disabled, partial, inspect, progress,
         <tbody>{data.rows.map(row => <tr key={row.line.id} data-product={row.line.id} data-active={current === row.line.id || undefined}
           onClick={event => { if (!(event.target as HTMLElement).closest("button")) select(row.line.id); }}>
           <td title={row.line.specification}>{row.line.name}{progress(row.line)}</td>
-          <td>{row.qty} {row.line.unit}</td>
-          <td>{money(invalid ? undefined : row.revenue)}</td><td>{money(row.unit)}</td>
-          <td>{row.conflict ? "待核对" : row.cost == null ? "待核算" : money(row.cost)}</td>
+          <td data-caption="数量">{row.qty} {row.line.unit}</td>
+          <td data-caption="报价总价" data-money="total">{money(invalid ? undefined : row.revenue)}</td><td data-caption="成本单价">{money(row.unit)}</td>
+          <td data-caption="成本总价">{row.conflict ? "待核对" : row.cost == null ? "待核算" : money(row.cost)}</td>
           {[row.grossCost, row.cost].map((value, i) => {
             const label = margin(invalid ? undefined : row.revenue, value);
-            return <td key={i} data-loss={label.startsWith("-") || undefined}>{label}</td>;
+            return <td data-caption={i ? "净利率" : "毛利率"} key={i} data-loss={label.startsWith("-") || undefined}>{label}</td>;
           })}
           <td><button type="button" className="qa-text" aria-haspopup="dialog" aria-keyshortcuts="M F L" data-inspect=""
             disabled={disabled} onClick={e => inspect({ lineId: row.line.id, trigger: e.currentTarget })}>查看明细</button></td>

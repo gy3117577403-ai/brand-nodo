@@ -4,7 +4,7 @@ import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import Button from "./arc/button/button";
 import type { SelectionDoc, SelectionLine, RelatedQuote } from "./selection-api";
 
-export function useBatchScope(doc: SelectionDoc | null | undefined, blocked: boolean) {
+export function useBatchScope(doc: SelectionDoc | null | undefined, blocked: boolean, memory?: string) {
   const enabled = !!doc && !blocked && !doc.directFlow && !doc.hasOfficialVersion &&
     !doc.draftVersion && !doc.copiedVersionId && !doc.legacyAEQuote;
   const [choice, update] = useState<{ id: string; keys: string[] }>();
@@ -15,7 +15,20 @@ export function useBatchScope(doc: SelectionDoc | null | undefined, blocked: boo
     return new Set(lines.filter(line => !hold.has(source(line))).map(line => line.key));
   }, [doc?.lines]);
   const saved = doc?.draftQuoteOutput?.batchLineKeys;
-  const selected = choice && choice.id === doc?.id ? choice.keys : saved;
+  // Restore UI selection only for the same owner, version, draft settings and line revisions.
+  // Neither money nor customer details belong in this preference.
+  const fingerprint = useMemo(() => JSON.stringify([doc?.draftQuoteOutput?.revision, saved,
+    doc?.lines.map(row => [row.key, row.revision, row.status, row.quoteDisposition])]), [doc?.lines, saved, doc?.draftQuoteOutput?.revision]);
+  const storage = enabled && memory ? memory + ":batch" : undefined;
+  const remembered = useMemo<string[] | undefined>(() => {
+    if (!storage) return;
+    try {
+      const data = JSON.parse(sessionStorage.getItem(storage) || "null");
+      if (data?.fingerprint === fingerprint && Array.isArray(data.keys) && data.keys.every((key: string) => ready.has(key)))
+        return data.keys;
+    } catch { /* Storage may be disabled. */ }
+  }, [storage, fingerprint, ready, choice]);
+  const selected = choice && choice.id === doc?.id ? choice.keys : remembered ?? saved;
   const chosen = useMemo(() => {
     if (!enabled || !doc || !selected) return ready;
     const keys = new Set(selected);
@@ -23,7 +36,15 @@ export function useBatchScope(doc: SelectionDoc | null | undefined, blocked: boo
     return new Set(doc.lines.filter(line => ready.has(line.key) && roots.has(source(line))).map(line => line.key));
   }, [enabled, doc, ready, selected]);
   return { chosen, ready, enabled, signature: [...chosen].join(","),
-    pick: (keys: string[]) => { if (doc) update({ id: doc.id, keys }); }, reset: () => update(undefined) };
+    pick: (keys: string[]) => {
+      if (!doc || !enabled) return;
+      if (storage) try { sessionStorage.setItem(storage, JSON.stringify({ fingerprint, keys })); } catch { /* Memory only. */ }
+      update({ id: doc.id, keys });
+    },
+    reset: () => {
+      if (storage) try { sessionStorage.removeItem(storage); } catch { /* Memory only. */ }
+      update(undefined);
+    } };
 }
 
 const source = (line: SelectionLine) => line.fields.accessorySource || line.key;
@@ -39,8 +60,14 @@ export function BatchPicker({ rows, batch, disabled, change, continueAt }: Picke
   if (rows.length < 2 && !rows.some(row => row.quoteDisposition)) return null;
   const filtered = query.trim().toLowerCase();
   const linked = new Set(rows.map(row => row.fields.accessorySource).filter(Boolean));
+  const caption = ({ fields }: SelectionLine) => {
+    const sides = [fields.width, fields.height, fields.depth];
+    if (fields.kind === "cabinet" && sides.every(Boolean))
+      return [fields.drawingNo, sides.join(" × ") + " mm"].filter(Boolean).join(" · ");
+    return fields.drawingNo || fields.model;
+  };
   const visible = rows.filter(row => !filtered ||
-    [row.number, row.name, row.fields.drawingNo, row.fields.model].join(" ").toLowerCase().includes(filtered));
+    [row.number, row.name, caption(row), row.fields.model].join(" ").toLowerCase().includes(filtered));
   const eligible = visible.filter(row => batch.ready.has(row.key));
   const all = eligible.length > 0 && eligible.every(row => selection?.has(row.key));
   const toggle = (items: SelectionLine[], checked: boolean) => {
@@ -73,7 +100,7 @@ export function BatchPicker({ rows, batch, disabled, change, continueAt }: Picke
               <label><input type="checkbox" checked={selection.has(row.key)} disabled={!available}
                 onChange={event => toggle([row], event.currentTarget.checked)} />
                 <span>{row.number}. {row.name}
-                  <small>{[row.fields.drawingNo || row.fields.model,
+                  <small>{[caption(row),
                     row.fields.quantity && row.fields.quantity + (row.fields.unit || row.unit || "台"),
                     linked.has(source(row)) && "柜体与附件联选"].filter(Boolean).join(" · ")}</small>
                 </span>
@@ -94,18 +121,22 @@ export function BatchPicker({ rows, batch, disabled, change, continueAt }: Picke
   </>;
 }
 
-function batchLink(row: RelatedQuote) {
+export function batchLink(row: RelatedQuote) {
   const params = new URLSearchParams({ role: "sales", quote: row.code, rid: row.id, task: "current" });
   if (row.version) params.set("version", row.version);
   return "?" + params;
 }
-export function BatchHistory({ doc }: { doc: SelectionDoc }) {
+export function BatchHistory({ doc, resume = false }: { doc: SelectionDoc; resume?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!doc.quoteFamily || !doc.relatedQuotes?.length) return null;
+  const next = resume && doc.relatedQuotes.find(row => row.id !== doc.id && ["待报价", "待选型"].includes(row.state)
+    && row.count > (row.deferred ?? 0) + (row.cancelled ?? 0));
   const money = (value: number) => (value / 100).toLocaleString("zh-CN", { style: "currency", currency: "CNY" });
   return <>
     <button className="qa-family" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-      <Layers3 size={15}/>第 {doc.quoteFamily.number} 批<ChevronDown size={14}/></button>
+      <Layers3 size={15}/>{doc.quoteFamily.code} · 第 {doc.quoteFamily.number} 批<ChevronDown size={14}/></button>
+    {next && <a className="qa-family qa-resume" href={batchLink(next)}>继续报价
+      <b>{next.count - (next.deferred ?? 0) - (next.cancelled ?? 0)} 项</b><ChevronRight size={14}/></a>}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="arc-workbench-theme sel-dialog qa-batches" title={doc.quoteFamily.code + " · 分批报价"} closeLabel="关闭"
         description={doc.customer}>

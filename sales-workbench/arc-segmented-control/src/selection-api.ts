@@ -187,6 +187,7 @@ export type QuoteOutputUpdate = {
 export type QuoteFamily = { id: string; code: string; number: number };
 export type RelatedQuote = {
   id: string; code: string; number: number; count: number; state: string;
+  deferred?: number; cancelled?: number;
   version?: string; versionId?: string; freightCents?: number; amountCents?: number;
 };
 export interface SelectionDoc {

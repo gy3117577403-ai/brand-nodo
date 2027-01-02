@@ -7,6 +7,7 @@ import json
 import uuid
 
 import accounts
+import quote_flow
 from workspace_common import encoded, need
 
 
@@ -193,12 +194,16 @@ def split_for_review(db, quote, doc, data, allocate_code, at):
     return True
 
 
-def related(db, quote, family):
+def related(db, quote, family, *, cache=None):
     """Limit navigation to the same company, customer and accessible sales records."""
     if not family or db.principal and db.principal.role not in ("sales", "admin"):
         return []
     if quote["owner"] != db.owner and not db.team_read:
         return []
+    # Request-local only. Never share one owner's siblings with another account.
+    key = (quote["company"], quote["owner"], family["id"], json.loads(quote["header"]).get("customerId"))
+    if cache is not None and key in cache:
+        return cache[key]
     rows = db.execute("""
         SELECT q.id,q.code,json_extract(q.header,'$.quoteFamily.number') AS seq,
           json_extract(q.header,'$.draftVersion') AS draft,
@@ -207,10 +212,11 @@ def related(db, quote, family):
            json_extract(l.seed,'$.quoteDisposition') IS NULL) AS available,
           (SELECT count(*) FROM lines l WHERE l.quote_id=q.id AND l.status='confirmed'
            AND json_extract(l.seed,'$.quoteDisposition') IS NULL) AS ready,
-          (SELECT r.submitted_at FROM quote_review_rounds r WHERE r.quote_id=q.id
-            ORDER BY r.round DESC LIMIT 1) AS submitted,
-          (SELECT r.version FROM quote_review_rounds r WHERE r.quote_id=q.id
-            ORDER BY r.round DESC LIMIT 1) AS review,
+          (SELECT count(*) FROM lines l WHERE l.quote_id=q.id AND
+           json_extract(l.seed,'$.quoteDisposition')='later') AS deferred,
+          r.submitted_at AS submitted, r.version AS review,
+          CASE WHEN r.submitted_at IS NOT NULL AND (v.id IS NULL OR json_extract(q.header,'$.draftVersion')=r.version)
+            THEN r.submitted_snapshot END AS pending,
           v.id AS version_id,v.number,json_extract(v.snapshot,'$.freightCents') AS freight,
           d.occurred_at, json_extract(v.snapshot,'$.amountCents') AS amount,
           (SELECT f.outcome FROM quote_followups f WHERE f.version_id=v.id AND f.company=q.company
@@ -219,25 +225,33 @@ def related(db, quote, family):
            AND NOT coalesce(json_extract(o.snapshot,'$.cancelled'),0) LIMIT 1) AS order_id
         FROM quotes q LEFT JOIN quote_versions v ON v.quote_id=q.id AND v.company=q.company AND
           v.number=(SELECT max(v2.number) FROM quote_versions v2 WHERE v2.quote_id=q.id)
+        LEFT JOIN quote_review_rounds r ON r.quote_id=q.id AND
+          r.round=(SELECT max(r2.round) FROM quote_review_rounds r2 WHERE r2.quote_id=q.id)
         LEFT JOIN quote_dispatches d ON d.version_id=v.id
         WHERE q.company=? AND q.owner=? AND json_extract(q.header,'$.quoteFamily.id')=?
          AND json_extract(q.header,'$.customerId') IS ?
          AND NOT EXISTS(SELECT 1 FROM quote_ledger_states l WHERE l.quote_id=q.id AND l.state='trash')
-        ORDER BY seq""", (quote["company"], quote["owner"], family["id"],
-                          json.loads(quote["header"]).get("customerId")))
+        ORDER BY seq""", key)
     result = []
     for r in rows:
         approved = r["number"] and not r["draft"]
         state = ("已转订单" if r["order_id"] else "已发出" if r["occurred_at"] else "已批准") if approved else (
             ("审核中" if r["submitted"] else "待修改") if r["review"] and r["review"] == (r["draft"] or "V1")
-            else "暂缓" if not r["available"] else "待报价" if r["ready"] else "待选型")
+            else "待报价" if r["ready"] else "待选型" if r["available"] else "暂缓" if r["deferred"] else "已取消")
         if approved and not r["order_id"]:
             state = {"won": "客户已确认", "lost": "输单", "hold": "已搁置"}.get(r["feedback"], state)
+        amount, freight = (r["amount"], r["freight"] or 0) if approved else (None, None)
+        if state == "审核中" and r["pending"]:
+            snapshot = json.loads(r["pending"])
+            freight = snapshot.get("freightCents", 0)
+            amount = quote_flow.review_total(snapshot["lines"], freight)
         result.append(dict(id=r["id"], code=r["code"], number=r["seq"], count=r["total"], state=state,
+                           deferred=r["deferred"], cancelled=r["total"] - r["available"] - r["deferred"],
                            version=("V" + str(r["number"])) if approved else None,
                            versionId=r["version_id"] if approved else None,
-                           amountCents=r["amount"] if approved else None,
-                           freightCents=(r["freight"] or 0) if approved else None))
+                           amountCents=amount, freightCents=freight))
+    if cache is not None:
+        cache[key] = result
     return result
 
 
@@ -251,10 +265,12 @@ def add_navigation(db, company, versions, *, details=False):
           AND id IN (SELECT value FROM json_each(?))
           AND json_type(header,'$.quoteFamily')='object'
           AND (owner=? OR ?)""", (company, encoded(sorted(wanted)), db.owner, db.team_read))}
+    cache = {}
     for version in versions:
         quote = families.get(version["quoteId"])
         if quote:
             family = json.loads(quote["header"])["quoteFamily"]
             version["quoteFamily"] = family
-            if details:
-                version["relatedQuotes"] = related(db, quote, family)
+            # List views need the same current project status, once per family.
+            if details or quote["owner"] == db.owner:
+                version["relatedQuotes"] = related(db, quote, family, cache=cache)

@@ -226,6 +226,7 @@
   &[data-desk-batch] .home-todo-table > div > div:has(> table) { padding-block-end: 72px; scroll-padding-block-end: 72px; }
 }
 
+@keyframes desk-batch-show { from { opacity: .4; } to { opacity: 1; } }
 #home-workbench[data-sales-home] [data-sales-desk] .home-todo-table {
   & th {
     --text-sm: 12px;
@@ -238,6 +239,76 @@
     & .home-todo-column-resizer:is(:hover, :focus-visible)::before { opacity: 1; }
   }
   & th[data-key="rowAction"] { padding-inline-end: 24px; }
+  & tr[data-group-heading] > td {
+    background: linear-gradient(104deg, var(--desk-well), var(--desk-glass));
+    border-block: 1px solid var(--desk-edge);
+    box-shadow: inset 3px 0 var(--desk-teal);
+    padding: 0;
+    text-align: start;
+    white-space: normal;
+  }
+  & .desk-project {
+    position: sticky; inset-inline-start: 0; width: min(100%, var(--desk-project-width, 100%));
+    text-align: start; color: var(--desk-ink); font: 500 14px/1.5 var(--desk-font);
+    font-variant-numeric: tabular-nums;
+  }
+  & .desk-project-bar, & .desk-project-toggle, & .desk-project-stats,
+  & .desk-project-resume, & .desk-project-history {
+    display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap;
+  }
+  & .desk-project-bar { padding: 6px 14px; gap: 4px 12px; }
+  & .desk-project-toggle {
+    flex: 1 1 320px; min-width: 0; min-height: 40px; padding: 4px; text-align: start;
+    background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer;
+    & strong { color: var(--desk-teal); font: 650 16px/22px var(--desk-numeric); }
+    & svg { color: var(--desk-teal); transform: rotate(-90deg); transition: transform 180ms ease-out; }
+    &[aria-expanded=true] svg { transform: none; }
+    &:hover .desk-project-customer { color: var(--desk-teal); }
+  }
+  & .desk-project-customer {
+    min-width: 0; max-width: min(100%, 30em); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    font: 600 15px/22px var(--desk-font); transition: color 120ms;
+  }
+  & .desk-project-stats {
+    color: var(--desk-muted); font-size: 13px; gap: 4px 14px;
+    & b { font: 650 15px/20px var(--desk-numeric); }
+    & [data-state="待报"], & [data-state="待修改"] { color: var(--desk-teal); }
+    & [data-state="审核中"] { color: var(--desk-warning); }
+    & [data-state="已报价"] { color: var(--desk-blue); }
+    & [data-state="已成交"] { color: var(--desk-green); }
+  }
+  & .desk-project-resume {
+    gap: 6px; margin-inline-start: auto; padding: 6px 12px; color: var(--desk-teal);
+    border-radius: 8px; text-decoration: none; font: 600 14px/20px var(--desk-font);
+    background: var(--desk-active); transition: background-color 120ms;
+    &:hover { background: var(--desk-edge); }
+  }
+  & .desk-project-history {
+    padding: 10px 18px 10px 42px; text-decoration: none; color: var(--desk-muted);
+    background: var(--desk-paper); border-top: 1px solid var(--desk-edge);
+    & span:last-child { margin-inline-start: auto; color: var(--desk-teal); }
+    &:hover { background: var(--desk-hover); }
+  }
+  & .desk-batch-size {
+    display: flex; gap: 8px; align-items: baseline; color: var(--desk-muted);
+    font: 500 13px/18px var(--desk-numeric); font-variant-numeric: tabular-nums;
+    & b { color: var(--desk-teal); }
+  }
+  & tbody tr:has(.desk-batch-size) .home-todo-order-line { flex-wrap: wrap; }
+  & .home-todo-item[data-batch] {
+    padding-inline-start: 10px; border-inline-start: 2px solid #cde4e8;
+    & .home-todo-identity { display: flex; flex-flow: row wrap; align-items: center; gap: 2px 8px; }
+    & .home-todo-order-line { width: 100%; }
+    & .desk-updated { font-size: 11px; }
+  }
+  & .desk-batch-size { flex-wrap: wrap; align-items: baseline; }
+  & .desk-batch-size > span { white-space: nowrap; }
+  @media (prefers-reduced-motion: no-preference) {
+    & tbody tr:has(.desk-batch-size) td, & .desk-project-history { animation: desk-batch-show 180ms ease-out; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & .desk-project-toggle svg, & .desk-project-customer, & .desk-project-resume { transition: none; }
+  }
   & tbody td:not([colspan]) {
     height: var(--desk-height);
     font: 500 13px/1.45 var(--desk-font);
