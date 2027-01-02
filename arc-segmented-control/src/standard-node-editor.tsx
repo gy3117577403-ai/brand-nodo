@@ -1,33 +1,20 @@
 import { useMemo, useState } from "react";
-import { Copy, Plus, Settings2, Trash2, X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import Button from "./arc/button/button";
-import { Checkbox } from "./arc/checkbox/checkbox";
-import { Combobox } from "./arc/combobox/combobox";
-import { Dialog, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
-import { Input } from "./arc/input/input";
 import { Select } from "./arc/select/select";
-import type { Condition, ConfigItem, ConfigNode, ConfigRule, Quantity } from "./standard-api";
-import profile from "./ae-linkage.json" with {type:"json"};
-import { aeKitPartName } from "./ae-kits";
+import type { Condition, ConfigBook, ConfigItem, ConfigNode, ConfigRule, Quantity } from "./standard-api";
+import {nodeKeys} from "./assembly-readout";
 import {Tiers} from "./assembly-rule-tiers";
-import {names as modes,byId,describeRule,tierAxis} from "./assembly-rule-text";
+import {byId,primary,role,ruleLabel,specName,tierAxis} from "./assembly-rule-text";
+import {doorPosition,innerCode,isAE,lift,lockCode,parentsFor,positionName} from "./assembly-rule-new";
 import "./standard-node-editor.css";
 
-type Props = {
-  hit?:number;
-  material:string;
-  tryMaterial:(value:string)=>void;
-  node: ConfigNode;
-  nodes: ConfigNode[];
-  items: ConfigItem[];
-  onChange: (node: ConfigNode) => void;
-  readOnly: boolean;
-};
-const quantities = { fixed: "固定数量", door: "按门数", follow: "随上级数量", length: "按实际长度", model: "技术模型用量" };
+type Props={book:ConfigBook;node:ConfigNode;nodes:ConfigNode[];onChange:(n:ConfigNode)=>void;readOnly:boolean};
+const quantities={fixed:"每台",door:"每扇门",follow:"每个主件",length:"按米",model:"按模型取量"};
 const fields: Record<string, string> = {
   width: "柜体宽度", height: "柜体高度", depth: "柜体深度", thickness: "板厚",
   doorWidth: "门板宽度", doorHeight: "门板高度", doors: "门板数量",
-  material: "柜体材质", door: "门型", hinge: "铰链方向", has: "已选配置", parentCode: "上级物料",
+  material: "柜体材质", door: "门型", hinge: "铰链方向", has: "已选配置", parentCode: "主件型号",
 };
 const enums: Record<string, Record<string, string>> = {
   material: { steel: "普钢", stainless: "不锈钢", galvanized: "镀锌板" },
@@ -42,45 +29,6 @@ const draftRule = (itemId: string, qty: Quantity): ConfigRule => ({
 });
 const replaceAt = <T,>(rows: T[], index: number, value: T) => rows.map((row, i) => i === index ? value : row);
 const removeAt = <T,>(rows: T[], index: number) => rows.filter((_, i) => i !== index);
-
-function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "items" | "node" | "readOnly"> & {
-  target: Pick<ConfigRule, "itemId" | "qty">;
-  update: (next: Partial<Pick<ConfigRule, "itemId" | "qty">>) => void;
-}) {
-  const { itemId, qty } = target;
-  const item = items.find(part => part.id === itemId);
-  const options = useMemo(() => items.map(part => ({
-    value: part.id, label: [...new Set([part.section, part.name, part.specification, part.code].filter(Boolean))].join(" · "),
-  })), [items]);
-  return <>
-    <div className="snde-item">
-      <Combobox label="关联物料" placeholder="搜索结构分类、名称、规格或编码" emptyMessage="无匹配物料"
-        disabled={readOnly} value={itemId} options={options} onValueChange={id => {
-          const process=items.find(p=>p.id===id)?.kind==="process";
-          update({itemId:id,...(process?{qty:{type:"length" as const,value:1}}:
-            item?.kind==="process"?{qty:{type:"fixed" as const,value:1}}:{})});
-        }} />
-      {itemId && !item && <small role="alert">原物料不可用，请重新选择</small>}
-      {item && !item.priced && <small>{item.kind==="accessory"?"请核对成本公式":"待补单价"}</small>}
-      {item?.parts && <details>
-        <summary>套件组成 · {item.parts.length} 件</summary>
-        {item.parts.map(part => <div key={part.id}><small title={part.code}>{aeKitPartName(part.code,part.name)}</small></div>)}
-      </details>}
-    </div>
-    {item?.kind==="process"?<div className="snde-qty"><span>每米单价 × 实际米数</span></div>:<div className="snde-qty">
-      <Select label="数量来源" value={qty.type} disabled={readOnly} popupClassName="arc-workbench-theme"
-        options={choices(quantities).map(o => ({ ...o, disabled:
-          o.value === "follow" && !node.parent || o.value === "length" && item?.measure === "piece" }))}
-        onValueChange={type => update({ qty: { type: type as Quantity["type"], value: 1 } })} />
-      <Input type="number" label={qty.type === "fixed" ? "数量" : "倍数"} disabled={readOnly}
-        step={item?.measure === "piece" ? 1 : "any"} min={item?.measure === "piece" ? 1 : .001}
-        max="10000" value={qty.value || ""}
-        error={qty.value < .001 || qty.value > 10000 ? "请核对用量" :
-          item?.measure === "piece" && !Number.isInteger(qty.value) ? "请填整数" : undefined}
-        onChange={e => update({ qty: { ...qty, value: Number(e.target.value) } })} />
-    </div>}
-  </>;
-}
 
 function Conditions({ groups, update, labels, readOnly }: {
   groups: Condition[][];
@@ -118,23 +66,39 @@ function Conditions({ groups, update, labels, readOnly }: {
           </div>;
         })}
         {!readOnly && <Button size="sm" variant="ghost" disabled={group.length >= 12} onClick={() =>
-          setGroup([...group, { field: "height", op: "<=", value: "" }])}><Plus size={14} />添加条件</Button>}
+          setGroup([...group, { field: "height", op: "<=", value: "" }])}><Plus size={14} />且</Button>}
       </div>;
     })}
     {!readOnly && <Button size="sm" variant="ghost" disabled={groups.length >= 10} onClick={() =>
-      update([...groups, [{ field: "height", op: ">=", value: "" }]])}><Plus size={14} />添加条件组（或）</Button>}
+      update([...groups, [{ field: "height", op: ">=", value: "" }]])}><Plus size={14} />或</Button>}
   </>;
 }
 
-function RuleDialog({ node, nodes, items, onChange, readOnly }: Props) {
-  const [open, setOpen] = useState(false);
-  const [rules, setRules] = useState(node.rules);
-  const [index, setIndex] = useState(0);
-  const [error, setError] = useState("");
-  const [discard, setDiscard] = useState(false);
+
+function Amount({value,item,parent,change,allowModel=true}:{value:Quantity;item?:ConfigItem;parent:boolean;
+  change:(q:Quantity)=>void;allowModel?:boolean}){
+  return <div className="sr-amount">
+    <select aria-label="数量规则" value={value.type}
+      onChange={e=>change({type:e.target.value as Quantity["type"],value:1})}>
+      {choices(quantities).filter(o=>o.value===value.type||
+        (o.value!=="follow"||parent)&&(o.value!=="length"||item?.measure==="metre")&&(o.value!=="model"||allowModel))
+        .map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+    {(value.type!=="model"||value.value!==1)&&<label className="sr-qty">
+      <input aria-label="用量" type="number" min={item?.measure==="piece"?1:0.001} max={10000}
+        step={item?.measure==="piece"?1:"any"} value={value.value||""}
+        onChange={e=>change({...value,value:Number(e.target.value)})}/>
+      {value.type==="length"||value.type==="model"?"倍":item?.unit||"件"}</label>}
+  </div>;
+}
+
+// Multi-field rules keep their AND/OR structure and item identities in this single dialog.
+function Clauses({node,nodes,items,readOnly,onChange}:Omit<Props,"book">&{items:ConfigItem[]}){
+  const [selected,select]=useState(0);
+  const rules=node.rules,index=Math.min(selected,rules.length-1);
   const labels = useMemo<Record<string, Record<string, string>>>(() => {
     const names = new Map(nodes.map(n => [n.id, n.name]));
-    const related = nodes.filter(n => n.id !== node.id && n.mode !== "group");
+    const related = nodes.filter(n => n.id !== node.id && n.mode !== "group" && !n.itemId.startsWith("inner:"));
     const has = Object.fromEntries(related.map(n => [n.id, [names.get(n.parent), n.name].filter(Boolean).join(" / ")]));
     const parent = nodes.find(n => n.id === node.parent);
     const ids = new Set(parent?.rules.length ? parent.rules.map(r => r.itemId) : [parent?.itemId]);
@@ -142,154 +106,109 @@ function RuleDialog({ node, nodes, items, onChange, readOnly }: Props) {
     return { ...enums, has, parentCode };
   }, [nodes, node.id, node.parent, items]);
   const rule = rules[index];
-  function edit(next: ConfigRule[], at = index) {
-    setRules(next);
-    setIndex(Math.min(at, next.length - 1));
-    setDiscard(false);
-    setError("");
-  }
-  function close() {
-    if (JSON.stringify(rules) === JSON.stringify(node.rules)) setOpen(false);
-    else setDiscard(true);
-  }
-  function apply() {
-    for (const [i, r] of rules.entries()) {
-      const item = items.find(part => part.id === r.itemId);
-      const missing = !item ? "请选择关联物料" : !(r.qty.value >= .001 && r.qty.value <= 10000) ? "请检查数量" :
-        item.measure === "piece" && !Number.isInteger(r.qty.value) ? "计件用量应为整数" :
-        item.measure === "piece" && r.qty.type === "length" ? "按长度需选择按米计价的物料" :
-        r.groups.some(g => g.some(c => c.value === "" || typeof c.value === "number" && c.value < 0)) ? "请补全条件" : "";
-      if (missing) { setIndex(i); setError(missing); return; }
-    }
-    onChange({ ...node, rules });
-    setOpen(false);
-  }
-  return <Dialog open={open} onOpenChange={next => {
-    if (next) { edit(node.rules.length ? node.rules : [draftRule(node.itemId, node.qty)], 0); setOpen(true); }
-    else close();
-  }}>
-    <DialogTrigger asChild>
-      <Button variant="secondary"><Settings2 size={15} />{readOnly ? "查看全部条件" : "高级条件"}（{node.rules.length}）</Button>
-    </DialogTrigger>
-    <DialogContent className="arc-workbench-theme snde-dialog" title="高级条件" description={node.name} closeLabel="关闭"
-      onEscapeKeyDown={e => {
-        if (e.target instanceof HTMLInputElement && e.target.getAttribute("aria-expanded") === "true") e.preventDefault();
-      }}>
-      <div className="snde-work">
-        <aside className="snde-rules" aria-label="搭配规则">
-          {rules.map((r, i) => {
-            const item = items.find(part => part.id === r.itemId);
-            const summary = r.groups.map(group => group.map(c => {
-              const value = labels[c.field] ? labels[c.field][c.value] || "待选择" : c.value === "" ? "待填写" : c.value;
-              return fields[c.field] + (c.op === "!=" ? "≠" : numbers[c.op]) + value;
-            }).join(" 且 ")).join(" 或 ");
-            return <button key={i} title={summary} type="button" aria-pressed={index === i}
-              onClick={() => edit(rules, i)}><strong>{i + 1}. {item?.name || "待选物料"}</strong>
-              <small>{summary}</small></button>;
-          })}
-          {!readOnly && <Button variant="secondary" size="sm" disabled={rules.length >= 50}
-            onClick={() => edit([...rules, draftRule(rule.itemId, rule.qty)], rules.length)}><Plus size={14} />添加规则</Button>}
-        </aside>
-        {rule && <section className="snde-branch" key={index}>
-          <div className="snde-row">
-            <strong>规则 {index + 1}</strong>
-            {!readOnly && <>
-              <Button size="sm" variant="ghost" disabled={rules.length >= 50}
-                onClick={() => edit([...rules, rule], rules.length)}><Copy size={14} />复制</Button>
-              <Button size="sm" variant="ghost" disabled={rules.length === 1}
-                onClick={() => edit(removeAt(rules, index))}><Trash2 size={14} />移除</Button>
-            </>}
-          </div>
-          <MaterialFields {...{ node, readOnly, items }} target={rule}
-            update={delta => edit(replaceAt(rules, index, { ...rule, ...delta }))} />
-          <Conditions groups={rule.groups} labels={labels} readOnly={readOnly}
-            update={groups => edit(replaceAt(rules, index, { ...rule, groups }))} />
-        </section>}
-      </div>
-      <div className="snde-actions">
-        {discard ? <>
-          <span role="alert">放弃未应用的规则修改？</span>
-          <Button variant="secondary" size="sm" onClick={() => setDiscard(false)}>继续编辑</Button>
-          <Button variant="danger" size="sm" onClick={() => setOpen(false)}>放弃修改</Button>
-        </> : <>
-          {error && <span role="alert">{error}</span>}
-          <Button variant="secondary" size="sm" onClick={close}>{readOnly ? "关闭" : "取消"}</Button>
-          {!readOnly && <Button size="sm" onClick={apply}>应用规则</Button>}
-        </>}
-      </div>
-    </DialogContent>
-  </Dialog>;
+
+  const id=rule.itemId||node.itemId;
+  const option=items.find(i=>i.id===id);
+  const update=(patch:Partial<ConfigRule>)=>onChange({...node,rules:replaceAt(rules,index,{...rule,...patch})});
+  return <div className="sr-clauses">
+    <div className="sr-choose">
+      {rules.length>1&&<select aria-label="选择条件" value={index} onChange={e=>select(Number(e.target.value))}>
+        {rules.map((_,i)=><option key={i} value={i}>条件 {i+1}</option>)}</select>}
+      {!readOnly&&<div className="sr-row-actions">
+        <button type="button" aria-label="新增条件" title="新增条件" disabled={rules.length>=50} onClick={()=>{
+          select(rules.length);onChange({...node,rules:[...rules,draftRule(id,rule.qty)]});
+        }}><Plus/></button>
+        {rules.length>1&&<button type="button" title="删除条件" aria-label="删除条件"
+          onClick={()=>{select(0);onChange({...node,rules:removeAt(rules,index)});}}><Trash2/></button>}
+      </div>}
+    </div>
+    <Conditions groups={rule.groups} update={groups=>update({groups})} labels={labels} readOnly={readOnly}/>
+    <div className="sr-field"><span>对应物料</span>
+      <select aria-label="对应物料" value={id} disabled={readOnly} onChange={e=>update({itemId:e.target.value})}>
+        {!option&&<option value={id}>选择物料</option>}
+        {items.map(i=><option key={i.id} value={i.id}>{specName(i)}</option>)}
+      </select></div>
+    <fieldset className="sr-field" disabled={readOnly}><span>数量</span>
+      <Amount value={rule.qty} item={option} parent={!!primary(node,nodes)} change={qty=>update({qty})}/></fieldset>
+  </div>;
 }
 
-export function StandardNodeEditor(props: Props) {
-  const { node, nodes, items, onChange, readOnly } = props;
-  const [pending, setPending] = useState<ConfigNode>();
-  const update = (delta: Partial<ConfigNode>) => {
-    setPending(undefined);
-    onChange({ ...node, ...delta });
-  };
-  function setMode(mode: ConfigNode["mode"], withRules: boolean) {
-    const first = node.rules[0];
-    const itemId = first?.itemId || node.itemId;
-    const qty = first?.qty || node.qty;
-    const next = { ...node, mode, itemId: mode === "group" || withRules ? "" : itemId, qty,
-      replaceable: mode !== "group" && node.replaceable,
-      rules: withRules ? first ? node.rules : [draftRule(itemId, qty)] : [] };
-    if (first && !withRules) setPending(next);
-    else update(next);
+export function StandardNodeEditor({node,nodes,book,onChange,readOnly}:Props){
+  const [custom,customize]=useState(false);
+  const [pending,request]=useState<ConfigNode>();
+  const items=book.items,catalog=byId(items),ids=nodeKeys(node);
+  const item=catalog.get(ids[0]);
+  const choices=items.filter(i=>!book.references?.[i.id]?.plate&&!["kit","process","inner"].includes(i.kind));
+  const parent=primary(node,nodes);
+  const update=(patch:Partial<ConfigNode>)=>{request(undefined);onChange({...node,...patch});};
+  const ae=isAE(book);
+  const ring=ae&&item?.code===lift.code,plate=ae&&item?.code===lift.plate;
+  const foam=item?.kind==="process",kit=item?.kind==="kit",inner=item?.kind==="inner";
+  const rod=item?.id==="kit:ae:rods";
+  const axis=tierAxis(node),linked=role(node)==="linked";
+  const specific=plate?lift.code:rod?lockCode:kit||inner||foam?innerCode:undefined;
+  const parents=parentsFor(node,nodes,items,specific);
+  const ownerName=parent?ruleLabel(parent,catalog):"";
+  const location=positionName(node,nodes,item);
+  const fixed=ring||plate||foam||kit||inner;
+  const type=node.mode==="optional"&&node.rules.length?"tiered":linked?"linked":node.mode;
+  const hasTiers=node.rules.length>0;
+  const retainParent=!!parent&&node.mode!=="linked";
+  function choose(mode:string){
+    request(undefined);
+    if(mode==="off"){update({enabled:false});return;}
+    if(mode===type){update({enabled:true});return;}
+    if(!item)return;
+    const ruled=mode==="tiered"||mode==="conditional";
+    const follow=mode==="linked";
+    const qty:Quantity=follow?{type:"follow",value:1}:node.qty.type==="follow"?{type:"fixed",value:1}:node.qty;
+    const next:ConfigNode={...node,enabled:true,
+      mode:mode==="tiered"?"optional":mode as ConfigNode["mode"],
+      parent:follow?(parent?.id||""):parent&&!retainParent?"":node.parent,
+      itemId:ruled?node.itemId:item.id,qty,
+      rules:ruled?(hasTiers?node.rules:[draftRule(item.id,qty)]):[]};
+    if(hasTiers&&!ruled)request(next);
+    else onChange(next);
   }
-  const position = items.find(item => item.id === node.itemId && item.kind === "inner");
-  if (position) {
-    const auto = position.id === "inner:hinges" && profile.innerDoor.postRule.panel.defaultHinges;
-    return <section className="snde-editor" aria-label="内门选配位置">
-      <div className="snde-row"><h3>{position.name}</h3>
-        <Checkbox label="启用" disabled={readOnly} checked={node.enabled} onCheckedChange={enabled => update({enabled: !!enabled})} />
+  const modeLabels={standard:"固定标配",conditional:"条件标配",optional:"选配",tiered:"按条件选配",linked:"随主件"};
+  const branchLabel=ring?"选配":modeLabels[type as keyof typeof modeLabels];
+  const movable=foam&&parents.length>0;
+  const unbound=linked&&!fixed;
+  const allowLink=!ae||!ids.some(id=>book.references?.[id]?.present);
+  return <div className="sr-settings">
+    <fieldset disabled={readOnly} className="sr-fields">
+      <div className="sr-field">
+        <span>{linked&&!foam?"跟随主件":"装配位置"}</span>
+        {movable?<select aria-label="装配位置" value={parent?.id||""} onChange={e=>update(doorPosition(node,nodes,e.target.value))}>
+          <option value="">外门板</option>
+          {parents.map(p=><option key={p.id} value={p.id}>内门板</option>)}
+        </select>:unbound?<select aria-label="跟随主件" value={parent?.id||""} onChange={e=>update({parent:e.target.value})}>
+          <option value="">选择主件</option>
+          {parents.map(p=><option key={p.id} value={p.id}>{ruleLabel(p,catalog)}</option>)}
+        </select>:<strong>{rod?items.find(i=>i.code===lockCode)?.name||"MS821 大锁":linked&&!foam?ownerName||"未绑定":location}</strong>}
       </div>
-      <span>{auto ? "随内门板默认选中，可取消" :
-        position.id === "inner:strip" ? "选配时自动带入弯角件" : "随内门板选配"}</span>
-    </section>;
-  }
-  const singleKit=items.find(i=>i.kind==="kit"&&(node.itemId===i.id||node.rules.length===1&&node.rules[0].itemId===i.id));
-  const parent = nodes.find(n => n.id === node.parent);
-  const onInner = items.some(item => item.id === parent?.itemId && item.code === profile.innerDoor.codes.leaf);
-  const positions = new Set(items.filter(i => i.kind === "inner").map(i => i.id));
-  const available = items.filter(i => !positions.has(i.id) || onInner && !nodes.some(n => n.itemId === i.id));
-  const ruled = node.mode === "conditional" || node.mode === "optional" && node.rules.length > 0;
-  return <section className="snde-editor" aria-label="装配设置">
-    <div className="snde-row"><h3>装配设置</h3>
-      <Checkbox label="启用" disabled={readOnly} checked={node.enabled} onCheckedChange={enabled => update({ enabled: !!enabled })} />
-    </div>
-    <Input label="规则名称" value={node.name} disabled={readOnly} maxLength={120} onChange={e => update({ name: e.target.value })} />
-    <Select label="装配方式" value={node.mode} disabled={readOnly} popupClassName="arc-workbench-theme"
-      options={choices(modes).map(o => ({ ...o, disabled: o.value === "linked" && !node.parent }))}
-      onValueChange={value => setMode(value as ConfigNode["mode"], value === "conditional" || value === "optional" && ruled)} />
-    {node.mode === "optional" && <Checkbox label="根据条件选择物料和用量" checked={ruled} disabled={readOnly}
-      onCheckedChange={checked => setMode("optional", !!checked)} />}
-    {pending && <div className="snde-confirm" role="alert">
-      <span>切换后将清除现有规则，继续吗？</span>
-      <Button variant="secondary" size="sm" onClick={() => setPending(undefined)}>取消</Button>
-      <Button variant="danger" size="sm" disabled={readOnly} onClick={() => update(pending)}>确认切换</Button>
-    </div>}
-    {singleKit&&<small>{singleKit.name} · 每套 {singleKit.parts?.length||0} 件 · {singleKit.parts?.map(p=>p.name).join("、")}</small>}
-    {node.mode !== "group" && <>
-      {ruled ? <>
-        {tierAxis(node)?<Tiers {...props}/>:<div className="ar-terms">
-          {node.rules.map((r,i)=><div key={i} data-hit={i===props.hit}>{describeRule(r,node,nodes,byId(items))}</div>)}
-        </div>}
-        <RuleDialog {...props} items={items.filter(i => !positions.has(i.id))}
-          nodes={nodes.filter(n => !positions.has(n.itemId))} /></> :
-        <MaterialFields node={node} readOnly={readOnly} items={available} target={node} update={delta => {
-          const item = items.find(p => p.id === delta.itemId);
-          if (item?.kind === "inner") {
-            update({itemId:item.id, name:item.name, mode:"optional", replaceable:false, rules:[], qty:{type:"fixed", value:1}});
-            return;
-          }
-          const name = item?.name;
-          const autoName = !node.name || node.name === "新配置" || node.name === items.find(p => p.id === node.itemId)?.name;
-          update(name && autoName ? { ...delta, name } : delta);
-        }} />}
-      <Checkbox label="允许替换" checked={node.replaceable} disabled={readOnly}
-        onCheckedChange={enabled => update({ replaceable: !!enabled })} />
-    </>}
-  </section>;
+      <div className="sr-field"><span>装配方式</span>
+        <select aria-label="装配方式" value={node.enabled?type:"off"} onChange={e=>choose(e.target.value)}>
+          {fixed?<option value={type}>{branchLabel}</option>:Object.entries(modeLabels).map(([k,v])=>
+            k!=="linked"||linked||allowLink&&parents.length?<option key={k} value={k}>{v}</option>:null)}
+          <option value="off">停用</option>
+        </select>
+      </div>
+      {pending&&<div className="sr-replace" role="alert">切换将移除分段条件。
+        <button type="button" onClick={()=>request(undefined)}>取消</button>
+        <button type="button" onClick={()=>update(pending)}>切换</button>
+      </div>}
+      {node.enabled&&(foam||kit||inner||plate?
+        <div className="sr-field"><span>数量</span><strong>{foam?"按实际密封路径长度":inner?"按模型取量":
+          rod?"1 套":"每个主件 "+node.qty.value+" "+(item?.unit||"件")}</strong></div>:
+        !hasTiers?<div className="sr-field"><span>数量</span>
+          <Amount value={node.qty} item={item} parent={!!parent} allowModel={!!item&&!!book.references?.[item.id]?.present}
+            change={qty=>update({qty})}/></div>:null)}
+    </fieldset>
+    {node.enabled&&hasTiers&&!kit&&<fieldset className="sr-conditions">
+      {axis&&!custom?<Tiers node={node} items={choices} onChange={onChange} readOnly={readOnly} axis={axis}
+        registered={ring} custom={()=>customize(true)}/>:
+        <Clauses node={node} nodes={nodes} items={choices} readOnly={readOnly} onChange={onChange}/>}
+    </fieldset>}
+  </div>;
 }

@@ -2,7 +2,7 @@
   container: std-lib / inline-size;
   overflow:hidden;border-radius:14px;border:1px solid #d7e7eb;box-shadow:0 6px 22px #18445208;
 }
-.std-head, .std-actions, .std-manage, .std-search, .std-manage label {
+.std-head, .std-actions, .std-search {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -32,7 +32,7 @@
 .std-search input { background: transparent; border: 0; width: 100%; height: 34px; min-width: 0; font: inherit; color: inherit; }
 .std-search:focus-within { border-color: var(--focus); }
 .std-search input:focus-visible { outline: none; }
-.std-targets button, .std-icon, .std-manage button, .std-table button {
+.std-targets button, .std-icon, .std-table button {
   appearance: none;
   border: 0;
   background: transparent;
@@ -52,18 +52,14 @@
 }
 .std-targets button:hover:not([aria-current=true]) { background: var(--surface); }
 .std-table button:hover { background: var(--surface-muted); }
-.std-icon:hover, .std-manage button:enabled:hover, .std-ok { color: var(--green-ink); }
-.std-icon, .std-manage button { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 30px; padding: 0; }
+.std-icon:hover, .std-ok { color: var(--green-ink); }
+.std-icon { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 30px; padding: 0; }
 
-.std-manage { border-top: 1px solid var(--border); padding-top: 11px; gap: 4px; }
-.std-manage label { white-space: nowrap; flex: 1; font-size: 13px; }
-.std-manage button:disabled { opacity: .35; cursor: default; }
-.std-manage select, .std-dims :is(input,select) {
+.std-dims :is(input,select) {
   height: 34px; width: 100%; min-width: 0; box-sizing: border-box; border-radius: 8px; padding: 0 8px;
   border: 1px solid var(--border); background: var(--surface); color: var(--foreground); font: inherit;
 }
 .std-empty { margin: auto; padding-block: 36px; color: var(--text-secondary); text-align: center; }
-.std-dialog.std-wide { width: min(800px,calc(100vw - 32px)); }
 .std-dialog fieldset { margin: 0; border: 0; padding: 0; min-width: 0; }
 .std-dims { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 12px; }
 .std-dims label { min-width: 0; display: grid; gap: 5px; font-size: 13px; color: var(--text-secondary); }

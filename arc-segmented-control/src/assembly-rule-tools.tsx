@@ -1,13 +1,9 @@
-import {byId,dependencies,describeRule,formula,localIssues,names,role,specName} from "./assembly-rule-text";
+import {byId,describeRule,formula,names,specName} from "./assembly-rule-text";
 import {useEffect,useRef,useState} from "react";
 import Button from "./arc/button/button";
 import {loadBook, previewBook, type ConfigBook, type ConfigSpec, type ConfigNode} from "./standard-api";
-import {condition, failed, forDoor, nodeKeys} from "./assembly-readout";
+import {condition, failed, forDoor} from "./assembly-readout";
 
-export function dependents(nodes:ConfigNode[],removed:Set<string>){
-  return nodes.filter(n=>!removed.has(n.id)&&n.rules.some(r=>r.groups.some(g=>g.some(
-    c=>c.field==="has"&&removed.has(String(c.value))))));
-}
 const labels={name:"名称",enabled:"启停",parent:"上级",mode:"配置方式",itemId:"物料",replaceable:"允许替换",
   qty:"数量",rules:"匹配条件或用量"};
 const compare=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -17,9 +13,9 @@ export function ruleDiff(from:ConfigNode[],to:ConfigNode[],items:ConfigBook["ite
   function lines(n:ConfigNode,list:ConfigNode[]){
     const parent=list.find(p=>p.id===n.parent);
     const item=catalog.get(n.itemId);
-    const value=[n.enabled?"启用":"停用",names[n.mode],parent?.name||"顶层",n.replaceable?"允许替换":"不替换"];
+    const value=[n.enabled?"启用":"停用",names[n.mode],parent?.name||"",n.replaceable?"允许替换":"不替换"];
     if(n.mode!=="group"&&!n.rules.length)value.push(specName(item),item?.code||n.itemId,formula(n,list,catalog).amount);
-    return [value.join(" · "),...n.rules.map(r=>describeRule(r,n,list,catalog)+" · "+(catalog.get(r.itemId||n.itemId)?.code||r.itemId))];
+    return [value.filter(Boolean).join(" · "),...n.rules.map(r=>describeRule(r,n,list,catalog)+" · "+(catalog.get(r.itemId||n.itemId)?.code||r.itemId))];
   }
   for(const n of to){
     const prev=old.get(n.id);
@@ -53,82 +49,6 @@ export function CompareRevision({book,revision}:{book:ConfigBook;revision:number
   },[book,revision]);
   return items?<Diff from={book.liveNodes} to={items} items={book.items}/>:<p>{error||"读取版本…"}</p>;
 }
-export function Reuse({book,nodes,apply}:{book:ConfigBook;nodes:ConfigNode[];apply:(n:ConfigNode[])=>void}) {
-  const [source,setSource]=useState(""),[other,load]=useState<ConfigBook>(),[error,fail]=useState("");
-  useEffect(()=>{
-    if(!source)return;
-    const controller=new AbortController();
-    loadBook(source,controller.signal).then(b=>{if(!controller.signal.aborted)load(b);})
-      .catch(e=>{if(!controller.signal.aborted)fail(failed(e));});
-    return ()=>controller.abort();
-  },[source]);
-  const missing=new Set<string>();
-  const catalog=new Map(book.items.map(i=>[i.id,i]));
-  for(const n of other?.liveNodes??[]){
-    for(const k of nodeKeys(n).filter(Boolean)){
-      const item=catalog.get(k);
-      if(!item||book.references?.[k]?.plate||item.kind==="kit"&&item.parts?.length!==2)missing.add(n.id);
-    }
-  }
-  for(let n=0;n<(other?.liveNodes.length??0);n++){
-    const before=missing.size;
-    for(const row of other?.liveNodes??[])if(missing.has(row.parent))missing.add(row.id);
-    for(const row of dependents(other?.liveNodes??[],missing))missing.add(row.id);
-    if(before===missing.size)break;
-  }
-  const available=other?.liveNodes.filter(n=>!missing.has(n.id))??[];
-  const skip=other?.liveNodes.filter(n=>missing.has(n.id))??[];
-  const [checked,pick]=useState<string[]>([]);
-  const all=other?.liveNodes||[];
-  const required=new Set(checked);
-  const local=new Map(nodes.map(n=>[n.id,n]));
-  const imported=new Map(all.map(n=>[n.id,n]));
-  for(const k of required){
-    const n=imported.get(k);
-    if(!n)continue;
-    for(const id of dependencies(n))if(!local.has(id))required.add(id);
-    if(n.mode!=="group")for(const child of all)if(child.parent===k&&child.mode!=="optional")required.add(child.id);
-  }
-  const collisions:string[]=[];
-  for(const n of all) {
-    if(!required.has(n.id))continue;
-    const prev=local.get(n.id);
-    if(prev&&(prev.name!==n.name||prev.parent!==n.parent))collisions.push(n.name+" 与已有规则标识冲突");
-    for(const id of dependencies(n)){
-      const a=imported.get(id),b=local.get(id);
-      if(!a||!b&&!required.has(id))collisions.push(n.name+" 缺少依赖");
-      else if(b&&!required.has(id)&&(b.name!==a.name||b.mode!==a.mode||b.parent!==a.parent))collisions.push(n.name+" 上级或关联规则不一致");
-    }
-    if(missing.has(n.id))collisions.push(n.name+" 不适用当前柜型");
-    if(!prev&&nodes.some(p=>p.parent===n.parent&&(p.name===n.name||
-      nodeKeys(n).some(k=>k&&nodeKeys(p).includes(k)))))collisions.push(n.name+" 同一位置已有规则");
-  }
-  const next=nodes.map(n=>required.has(n.id)?imported.get(n.id)??n:n).concat(all.filter(n=>required.has(n.id)&&!local.has(n.id)));
-  const conflicts=localIssues(next,book);
-  const changes=ruleDiff(nodes,next,book.items);
-  return <>
-    <div className="std-dims"><label>从生效版本复用<select value={source} onChange={e=>{pick([]);load(undefined);fail("");setSource(e.target.value);}}>
-      <option value="">选择来源柜型</option>{book.targets.filter(t=>t.code!==book.target).map(t=>
-        <option value={t.code} key={t.code}>{t.name} · {t.code}</option>)}</select></label></div>
-    <p>仅合并勾选的规则及必需的主随件。目标柜型仍沿用自己的模型、价格与安装位置。</p>
-    {error&&<p role="alert">{error}</p>}
-    {source&&!other&&!error&&<p role="status">读取生效规则…</p>}
-    {other&&<>
-      {!!skip.length&&<div className="std-warn">物料或依赖不适用 · {skip.map(n=>n.name).join("、")}</div>}
-      {available.length?<><div className="ar-reuse">{available.map(n=><label key={n.id}>
-        <input type="checkbox" checked={required.has(n.id)} disabled={required.has(n.id)&&!checked.includes(n.id)}
-          onChange={e=>pick(e.target.checked?[...checked,n.id]:checked.filter(k=>k!==n.id))}/>
-        {n.name} · {names[role(n)]}
-        <small>{required.has(n.id)&&!checked.includes(n.id)?"关联带入 · ":""}{local.has(n.id)?"同名位置更新":"新增"}</small>
-      </label>)}</div>
-        {!!checked.length&&<><Diff from={nodes} to={next} items={book.items} draft/>
-          {[...new Set([...collisions,...conflicts.values()])].map(v=><p key={v} className="std-warn">{v}</p>)}</>}
-        <Button size="sm" disabled={!changes.length||!!collisions.length||!!conflicts.size||!checked.length}
-          onClick={()=>apply(next)}>合并到编辑区 · {changes.length} 处变更</Button></>:<p>没有可复用的生效规则</p>}
-    </>}
-  </>;
-}
-
 type Sample={value:number;text:string;warn:boolean};
 export function Boundaries({nodes,spec,target}:{nodes:ConfigNode[];spec:ConfigSpec;target:string}) {
   const [current,choose]=useState(""),[busy,wait]=useState(false),[samples,set]=useState<Sample[]>([]);

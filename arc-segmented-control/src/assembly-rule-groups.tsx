@@ -1,7 +1,7 @@
 import {useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from "react";
 import type {arranged} from "./assembly-rule-text";
 
-type View={filter:string;text:string;collapsed:string[];scroll:number};
+type View={text:string;collapsed:string[];scroll:number};
 const views=new Map<string,View>();
 
 function layoutKey(target:string,door:string){
@@ -23,33 +23,32 @@ function readFolds(key:string):string[]{
   return [];
 }
 
-// The board remounts with the visible door. A trial may use another hinge.
+// Search folds are transient. Each visible door keeps its own unfiltered layout.
 export function useRuleView(target:string,door:string){
   const [{key,persist}]=useState(()=>layoutKey(target,door));
   const [view,update]=useState<View>(()=>views.get(key)??{
-    filter:"",text:"",collapsed:persist?readFolds(key):[],scroll:0
+    text:"",collapsed:persist?readFolds(key):[],scroll:0
   });
   const [temporary,foldSearch]=useState<string[]>([]);
   const scroll=useRef<HTMLDivElement>(null);
   const position=useRef(view.scroll);
   const term=view.text.trim().toLowerCase();
-  const activeFilter=!!(term||view.filter);
   useLayoutEffect(()=>{
     if(scroll.current)scroll.current.scrollTop=position.current;
   },[]);
   useLayoutEffect(()=>()=>{views.set(key,{...view,scroll:position.current});},[view,key]);
-  function change(patch:Partial<Pick<View,"text"|"filter">>){
+  function change(text:string){
     if(scroll.current)scroll.current.scrollTop=0;
     position.current=0;
     foldSearch([]);
-    update({...view,...patch});
+    update({...view,text});
   }
   function fold(next:string[]){
-    if(activeFilter){foldSearch(next);return;}
+    if(term){foldSearch(next);return;}
     update({...view,collapsed:next});
     if(persist)try{localStorage.setItem(key,JSON.stringify(next));}catch{/* Keep session memory. */}
   }
-  return {view,change,scroll,position,term,activeFilter,fold,collapsed:activeFilter?temporary:view.collapsed};
+  return {view,change,scroll,position,term,fold,collapsed:term?temporary:view.collapsed};
 }
 
 type RuleRow=ReturnType<typeof arranged>[number][1]["rows"][number];

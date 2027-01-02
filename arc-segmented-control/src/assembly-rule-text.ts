@@ -1,5 +1,5 @@
 import type {Condition,ConfigBook,ConfigNode,ConfigRule,ConfigItem,Quantity,ConfigSpec} from "./standard-api";
-import {condition,doors,family,nodeKeys} from "./assembly-readout";
+import {condition,family,nodeKeys} from "./assembly-readout";
 
 export const axes={height:"柜高",doorHeight:"门板高",depth:"柜深",width:"柜宽",doorWidth:"门板宽",thickness:"板厚"};
 export type Axis=keyof typeof axes;
@@ -107,8 +107,29 @@ export function formula(n:ConfigNode,nodes:ConfigNode[],items:Index) {
   return {when,amount};
 }
 
+// Keep a rule-family name only when it resolves to several different materials.
+export function ruleLabel(n:ConfigNode,items:Index){
+  const labels=distinct(nodeKeys(n).map(k=>items.get(k)?.name||""));
+  return labels.length===1?labels[0]:n.name;
+}
+
+export function ruleSentence(n:ConfigNode,nodes:ConfigNode[],items:Index){
+  const source=items.get(n.itemId),owner=primary(n,nodes);
+  const label=owner?ruleLabel(owner,items):"";
+  const shown=ruleLabel(n,items);
+  if(source?.kind==="inner")return n.itemId==="inner:strip"?"随内门板选用，带入弯角件":"随内门板选用，按模型取量";
+  if(n.rules.length){
+    const {when,amount}=formula({...n,name:shown},nodes,items);
+    return tierAxis(n)||n.rules.length>1?when:when+"，"+amount;
+  }
+  if(n.qty.type==="length"&&source?.kind==="process")return "按"+(label||"外门板")+"密封路径取量";
+  const amount=perUnit(n.qty,source);
+  if(n.qty.type==="follow"&&label)return "每个"+label+" "+n.qty.value+" "+(source?.unit||"件");
+  return (label?"选用"+label+"后，":"")+amount;
+}
+
 export function arranged(nodes:ConfigNode[],items:Index){
-  const groups=new Map<string,{rank:number;rows:{n:ConfigNode;depth:number;off:boolean}[];folders:ConfigNode[]}>();
+  const groups=new Map<string,{rank:number;rows:{n:ConfigNode;depth:number;off:boolean}[]}>();
   const visited=new Set<string>();
   function visit(n:ConfigNode,owner?:string,depth=0,off=false,section=""){
     if(visited.has(n.id))return;
@@ -118,10 +139,9 @@ export function arranged(nodes:ConfigNode[],items:Index){
     const i=items.get(nodeKeys(n)[0]);
     const name=owner||place||i?.section||(folder&&children.length?items.get(nodeKeys(children[0])[0])?.section:"")||"其他组件";
     const rank=i?.section===name?i.sectionRank:undefined;
-    if(!groups.has(name))groups.set(name,{rank:rank??[...items.values()].find(s=>s.section===name)?.sectionRank??100,rows:[],folders:[]});
+    if(!groups.has(name))groups.set(name,{rank:rank??[...items.values()].find(s=>s.section===name)?.sectionRank??100,rows:[]});
     const group=groups.get(name)!;
-    if(folder)group.folders.push(n);
-    else group.rows.push({n,depth,off:off||!n.enabled});
+    if(!folder)group.rows.push({n,depth,off:off||!n.enabled});
     for(const p of children)visit(p,folder?owner:name,folder?depth:depth+1,off||!n.enabled,place);
   }
   for(const n of nodes)if(!n.parent)visit(n);
@@ -170,4 +190,3 @@ export function errorOwners(error:string,nodes:ConfigNode[],catalog:Index){
   return nodes.filter(n=>prefix.includes(n.name||"未命名")||error.startsWith(n.name+" ")||
     nodeKeys(n).some(k=>{const i=catalog.get(k);return i&&error.startsWith(i.name+" ");}));
 }
-export const sampleName=(s:ConfigSpec)=>[doors[s.hinge as keyof typeof doors],family[s.material],s.width+" × "+s.height+" × "+s.depth+" mm"].join(" · ");

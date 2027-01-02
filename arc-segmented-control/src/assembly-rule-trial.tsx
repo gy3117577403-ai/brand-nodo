@@ -1,101 +1,95 @@
-import {useEffect,useMemo,useState} from "react";
-import {ArrowUpRight,RotateCw} from "lucide-react";
-import {previewBook,type ConfigBook,type ConfigNode,type ConfigSpec,type ConfigResult} from "./standard-api";
-import {family,failed,forDoor,nodeKeys} from "./assembly-readout";
-import {axes,byId,errorOwners,localIssues,primary,sampling,specName,tierAxis,type Axis} from "./assembly-rule-text";
-import profile from "./ae-linkage.json" with {type:"json"};
+import type {ConfigBook,ConfigNode,ConfigSpec} from "./standard-api";
+import {previewBook} from "./standard-api";
+import {nodeKeys,forDoor} from "./assembly-readout";
+import {errorOwners,byId,primary,localIssues,sampling,ruleLabel} from "./assembly-rule-text";
+import {isAE,lift} from "./assembly-rule-new";
 
-export function useRuleTrial(book:ConfigBook,nodes:ConfigNode[],spec:ConfigSpec,current?:ConfigNode,paused=false){
-  const [tick,reload]=useState(0);
-  const query=useMemo(()=>({book,nodes,spec:sampling(current,nodes,spec),tick}),[book,nodes,spec,current,tick]);
-  const [response,finish]=useState<{query:typeof query;result?:ConfigResult;failure?:string}>();
-  useEffect(()=>{
-    if(paused||response?.query===query)return;
-    const request=new AbortController();
-    let stop:number|undefined;
-    const wait=window.setTimeout(()=>{
-      stop=window.setTimeout(()=>{
-        request.abort();
-        finish({query,failure:"试算超时，修改仍保留"});
-      },12000);
-      previewBook(book.target,nodes,query.spec,request.signal).then(result=>{
-        if(!request.signal.aborted)finish({query,result});
-      }).catch(e=>{
-        if(!request.signal.aborted)finish({query,failure:failed(e)});
-      }).finally(()=>window.clearTimeout(stop));
-    },320);
-    return ()=>{window.clearTimeout(wait);window.clearTimeout(stop);request.abort();};
-  },[query,paused,response]);
-  const reply=response?.query===query?response:undefined,result=reply?.result;
-  const errors=useMemo(()=>{
-    const map=localIssues(nodes,book),catalog=byId(book.items);
-    for(const msg of result?.errors||[])for(const n of errorOwners(msg,nodes,catalog)){
-      if(!map.has(n.id))map.set(n.id,msg);
+function ruleError(node:ConfigNode,book:ConfigBook,nodes:ConfigNode[]){
+  const catalog=byId(book.items),owner=primary(node,nodes);
+  const issue=localIssues(nodes,book).get(node.id);
+  if(issue)return issue;
+  if(!node.enabled)return "";
+  if(node.mode==="linked"&&!owner)return "请选择跟随的主件";
+  if(node.mode==="conditional"&&!node.rules.length)return "请填写装配条件";
+  for(const [i,row] of (node.rules.length?node.rules:[node]).entries()){
+    const item=catalog.get(row.itemId||node.itemId);
+    if(!item||book.references?.[item.id]?.plate)return "请选择当前柜型的物料";
+    const prefix=node.rules.length>1?"第 "+(i+1)+" 条规则，":"";
+    const q=row.qty;
+    if(!(q.value>=.001&&q.value<=10000))return prefix+"用量应大于零且不超过 10000";
+    if(item.measure==="piece"&&!Number.isInteger(q.value))return prefix+"计件数量必须是整数";
+    if(q.type==="follow"&&!owner)return "请指定跟随的主件";
+    if(q.type==="length"&&item.measure==="piece")return "计件物料不能按长度计量";
+    const groups=node.rules[i]?.groups;
+    if(groups&&(!groups.length||groups.some(g=>!g.length||g.some(c=>c.value===""||
+        typeof c.value==="number"&&(!Number.isFinite(c.value)||c.value<0)))))
+      return prefix+"请补全条件";
+  }
+  return "";
+}
+
+// Match the registered AE fitting before accepting a new rule. These quantities also
+// drive technical hole placement, so they cannot be overridden by a price-only edit.
+function fittingError(nodes:ConfigNode[],book:ConfigBook){
+  if(!isAE(book))return "";
+  const catalog=byId(book.items);
+  const has=(n:ConfigNode,code:string)=>nodeKeys(n).some(id=>catalog.get(id)?.code===code);
+  const fitting=(list:ConfigNode[])=>list.filter(n=>has(n,lift.code)||has(n,lift.plate));
+  if(JSON.stringify(fitting(nodes))===JSON.stringify(fitting(book.liveNodes)))return "";
+  const active=(n:ConfigNode):boolean=>{
+    let current:ConfigNode|undefined=n;
+    const seen=new Set<string>();
+    while(current){
+      if(!current.enabled||seen.has(current.id))return false;
+      seen.add(current.id);
+      const parent:string=current.parent;
+      current=nodes.find(p=>p.id===parent);
     }
-    return map;
-  },[result,nodes,book]);
-  return {errors,result,loading:!reply,failure:reply?.failure,retry:()=>reload(tick+1),sample:query.spec};
+    return true;
+  };
+  const enabled=nodes.filter(active);
+  for(const n of enabled){
+    if(has(n,lift.code)){
+      const paired=enabled.filter(p=>p.parent===n.id&&has(p,lift.plate));
+      if(paired.length!==1)return "吊环需配套一条加强板规则";
+      if(n.mode!=="optional"||!n.rules.length||n.rules.some(r=>{
+        const bounds=r.groups.flat().filter(c=>c.field==="depth");
+        const op=bounds[0]?.op;
+        return r.groups.length!==1||bounds.length!==1||Number(bounds[0].value)!==lift.fourFromDepth||
+          (op!=="<"&&op!==">=")||r.qty.type!=="fixed"||r.qty.value!==(op==="<"?lift.quantity:lift.deepQuantity);
+      }))return "吊环用量与技术装配的柜深分段不一致";
+    }
+    if(has(n,lift.plate)&&(!enabled.some(p=>p.id===n.parent&&has(p,lift.code))||
+        n.mode!=="linked"||n.qty.type!=="follow"||n.qty.value!==1))return "每个吊环应随装一块吊环加强板";
+  }
+  return "";
 }
 
-function resize(spec:ConfigSpec,axis:Axis,value:number,ae:boolean){
-  const next={...spec,[axis]:value,measurements:{}};
-  if(!ae)return next;
-  if(axis==="doorHeight")next.height=value+2*profile.outerDoorRule.endGap;
-  if(axis==="doorWidth")next.width=value*spec.doors+2*profile.outerDoorRule.sideGap+(spec.doors===2?profile.outerDoorRule.middleGap:0);
-  return {...forDoor(next,spec.hinge),selected:spec.selected};
+export async function validateRules(book:ConfigBook,nodes:ConfigNode[],spec:ConfigSpec,signal:AbortSignal,edited?:ConfigNode){
+  const issue=edited?ruleError(edited,book,nodes):localIssues(nodes,book).values().next().value||fittingError(nodes,book);
+  if(issue)return [issue];
+  const sample=edited?sampling(edited,nodes,spec):spec;
+  const specs=[sample];
+  if(book.target==="AE-101"){
+    const other=forDoor(sample,sample.hinge==="left"?"right":"left");
+    specs.push({...other,selected:sample.selected});
+  }
+  const answers=await Promise.all(specs.map(s=>previewBook(book.target,nodes,s,signal)));
+  const messages=new Set<string>(),catalog=byId(book.items);
+  answers.forEach(({errors},i)=>{
+    for(const error of errors){
+      const owners=errorOwners(error,nodes,catalog);
+      if(edited&&owners.length&&!owners.some(o=>o.id===edited.id||o.parent===edited.id))continue;
+      if(i&&answers[0].errors.includes(error))continue;
+      const label=i?(specs[i].hinge==="left"?"左单门":"右单门")+" · ":"";
+      messages.add(label+error);
+    }
+  });
+  return [...messages];
 }
 
-type Props={book:ConfigBook;nodes:ConfigNode[];node:ConfigNode;spec:ConfigSpec;update:(s:ConfigSpec)=>void;
-  trial:ReturnType<typeof useRuleTrial>;open:()=>void;price:()=>void;review:boolean};
-export function Readout({book,nodes,node,spec,update,trial,open,price,review}:Props){
-  const items=byId(book.items),hit=trial.result?.rows.find(r=>r.id===node.id);
-  const axis=tierAxis(node);
-  const ae=book.target==="AE-101"||book.target==="AE-202";
-  const keys=nodeKeys(node),stock=keys.map(id=>items.get(id)).filter(i=>!!i);
-  const foam=stock.some(i=>i.kind==="process"),ring=ae&&stock.some(i=>i.code===profile.liftingRule.code);
-  const owner=primary(node,nodes);
-  const attached=nodes.filter(n=>n.parent===node.id&&n.enabled&&n.mode!=="optional");
-  const chosen=trial.sample.selected.filter(id=>!spec.selected.includes(id)).map(id=>nodes.find(n=>n.id===id)?.name);
-  const conflict=trial.errors.get(node.id);
-  const active=hit?items.get(hit.itemId):undefined;
-  const scope=book.target==="AE-101"?book.target+":"+spec.hinge:book.target;
-  const match=book.references?.[hit?.itemId||keys[0]]?.scopes[scope];
-  const cuts=axis?[...new Set(node.rules.flatMap(r=>r.groups[0].filter(c=>c.field===axis&&Number(c.value)>0).map(c=>Number(c.value))))].sort((a,b)=>a-b):[];
-  const dims:Axis[]=axis?[axis]:["width","height","depth"];
-  const step=axis==="thickness" ? 0.1 : 1;
-  const result=trial.result;
-  const ref=hit?.itemId||keys[0];
-  const related=result?.rows.filter(r=>r.id===owner?.id||attached.some(n=>n.id===r.id))||[];
-  return <section className="ar-live">
-    <div className="ar-flex"><b>实时试算</b><button onClick={open}>完整试算</button></div>
-    <div className="ar-params">
-      {dims.map(key=><label key={key}>{axes[key]} (mm)
-        <input type="number" min=".01" step="any" value={spec[key]||""}
-          onChange={e=>update(resize(spec,key,Number(e.target.value),ae))}/></label>)}
-      <label>材质<select value={spec.material} onChange={e=>update({...spec,material:e.target.value,measurements:{}})}>
-        {Object.entries(family).map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
-    </div>
-    {axis&&cuts.length>0&&<div className="ar-cuts"><span>临界值</span>
-      {cuts.map(c=><span key={c}>{[-step,0,step].map(d=>Number((c+d).toFixed(4))).filter(v=>v>0).map(v=>
-        <button key={v} aria-pressed={spec[axis]===v} onClick={()=>update(resize(spec,axis,v,ae))}>{v}</button>)}</span>)}</div>}
-    {chosen.length>0&&<small>本次模拟选用 {chosen.join("、")}</small>}
-    <div aria-live="polite" className="ar-answer">
-      {trial.loading?"试算中…":trial.failure?<button onClick={trial.retry}><RotateCw/> {trial.failure} · 重试</button>:
-        conflict?<strong className="ar-error">{conflict}</strong>:
-        hit?<><b>{specName(active)}　{hit.quantity==null?"待模型取量":hit.quantity+" "+hit.unit}</b>
-          {hit.costStatus&&<span className="ar-error"> · {hit.costStatus}</span>}</>:
-        !node.enabled?"规则已停用":node.mode==="group"?("当前命中 "+related.length+" 项直接下级"):
-        owner&&!result?.rows.some(r=>r.id===owner.id)?owner.name+" 未带入，当前项不装配":"当前条件不带入该物料"}
-      {related.map(r=><small key={r.id}>{r.id===owner?.id?"主件":"随件"} · {r.name}　{r.quantity==null?"待取量":r.quantity+" "+r.unit}</small>)}
-      {!conflict&&!!result?.errors.length&&<small className="ar-error">另有规则冲突，暂不可发布</small>}
-    </div>
-    {foam&&<div className="ar-flex"><span>随门发泡 · 每米单价 × 实际米数</span>
-      {book.canSetRate&&<button onClick={price}>标配单价</button>}</div>}
-    {ring&&<small>与{profile.liftingRule.exclude.map(code=>book.items.find(i=>i.code===code)?.name||code).join("、")}互斥，位置由三维装配规则控制。</small>}
-    {active?.parts&&<small>整套带入 · {active.parts.map(p=>p.name).join("、")}，按套计一次</small>}
-    {(match||review&&ae&&book.references?.[ref])&&<div className="ar-flex">
-      <span>{match?.label}{match?.guard?" · "+match.guard:""}</span>
-      {review&&<a href={"?view=prices&library=mount-rules&mountItem="+encodeURIComponent(ref)+"&mountScope="+encodeURIComponent(scope)}
-        target="_blank" rel="noopener">三维装配规则 <ArrowUpRight/></a>}</div>}
-  </section>;
+export function commitDraft(book:ConfigBook,nodes:ConfigNode[],draft:ConfigNode){
+  // Existing rules retain their original names and keys for history and downstream references.
+  if(nodes.some(n=>n.id===draft.id))return nodes.map(n=>n.id===draft.id?draft:n);
+  return [...nodes,{...draft,name:ruleLabel(draft,byId(book.items))}];
 }
