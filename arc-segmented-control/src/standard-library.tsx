@@ -426,7 +426,7 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
       {ae&&<AssemblyOverview book={book} spec={liveSpec} page={page} go={go} entry={entry} locate={locate}
         review={review&&book.review} manage={book.review&&!busy&&!dirty&&!changed} reload={()=>ask(()=>read(target))}
         setSpec={s=>{setLiveSpec(s);setSpec(s);}} reveal={reveal}/>}
-      {rules&&<RuleBoard key={target+"/"+liveSpec.hinge} {...{book,nodes,spec,setSpec,dirty,edit,reveal,duplicate,add}}
+      {rules&&<RuleBoard key={target+"/"+liveSpec.hinge} door={liveSpec.hinge} {...{book,nodes,spec,setSpec,dirty,edit,reveal,duplicate,add}}
         review={review&&book.review} busy={!!busy} paused={!!panel||!!busy} current={properties?current:undefined} close={finish}
         undo={past.length?undoStep:undefined} remove={n=>{setFocused(n.id);inspect(false);begin(undefined);show("delete");}}
         other={ae&&targets.some(t=>t.code==="AE")?()=>ask(()=>read("AE")):

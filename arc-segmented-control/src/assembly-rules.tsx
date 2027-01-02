@@ -1,6 +1,6 @@
 import {useLayoutEffect,useMemo,useRef,useState,type ReactNode} from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import {ArrowLeft,ChevronRight,Calculator,Check,Ellipsis,GitCompare,Plus,Search,Undo2,X,CornerDownRight,PenLine,CircleAlert} from "lucide-react";
+import {ArrowLeft,ChevronsDownUp,ChevronsUpDown,ChevronRight,Calculator,Check,Ellipsis,GitCompare,Plus,Search,Undo2,X,CornerDownRight,PenLine,CircleAlert} from "lucide-react";
 import Button from "./arc/button/button";
 import {StandardNodeEditor} from "./standard-node-editor";
 import {AssemblyRates} from "./assembly-rates";
@@ -8,15 +8,15 @@ import {Readout,useRuleTrial} from "./assembly-rule-trial";
 import {arranged,byId,formula,primary,names,role,scope} from "./assembly-rule-text";
 import {nodeKeys,type Hand} from "./assembly-readout";
 import {directory} from "./assembly-directory";
+import {RuleFamilies,useRuleView} from "./assembly-rule-groups";
 import {ruleDiff} from "./assembly-rule-tools";
 import type {ConfigBook,ConfigNode,ConfigSpec} from "./standard-api";
 import "./assembly-rules.css";
 
 type Row=ConfigNode;
-type View={filter:string;text:string;collapsed:string[];scroll:number};
-const views=new Map<string,View>();
 const filters=[["","全部"],["standard","固定标配"],["conditional","条件标配"],["optional","选配"],["linked","随主件"],["off","已停用"],["issue","有冲突"]];
 type Props={
+  door:string;
   paused:boolean;book:ConfigBook;nodes:Row[];spec:ConfigSpec;setSpec:(s:ConfigSpec)=>void;review:boolean;busy:boolean;dirty:boolean;
   current?:Row;reveal:(id:string)=>void;edit:(next:Row[])=>void;close:(cancel?:boolean)=>void;
   add:(parent:string)=>void;remove:(node:Row)=>void;duplicate:(node:Row)=>void;undo?:()=>void;
@@ -34,13 +34,10 @@ export function RuleBoard(props:Props) {
   const count=trial.result?.errors.length||trial.errors.size;
   const enabled=book.editable&&!busy;
   const [rate,openRate]=useState("");
-  const key=book.target+"/"+spec.hinge;
-  const [view,update]=useState<View>(()=>views.get(key)||{filter:"",text:"",collapsed:[],scroll:0});
-  const scroll=useRef<HTMLDivElement>(null);
+  const {view,scroll,position,term,activeFilter,collapsed,change,fold}=useRuleView(book.target,props.door);
   const content=useRef<HTMLDivElement>(null);
   const last=useRef("");
-  const position=useRef(view.scroll);
-  const term=view.text.trim().toLowerCase();
+  const [hiddenEditor,hideEditor]=useState("");
   // A structural plate already belongs to the cabinet. Never put it into the paid rule tree.
   const plate=useMemo(()=>book.structure?directory(book,spec.hinge as Hand).find(r=>r.id==="@mount"):undefined,[book,spec.hinge]);
   const sections=useMemo(()=>{
@@ -51,7 +48,6 @@ export function RuleBoard(props:Props) {
     }
     return places;
   },[nodes,catalog,plate]);
-  const activeFilter=!!(term||view.filter);
   const display=sections.map(([place,section])=>{
     const rows=section.rows.filter(({n,off})=>{
       if(current?.id===n.id)return true;
@@ -64,19 +60,35 @@ export function RuleBoard(props:Props) {
       [place,plate.name,...plate.items.map(i=>i.code)].join(" ").toLowerCase().includes(term)?plate:undefined;
     return {place,rows,folders:section.folders,builtIn};
   }).filter(s=>s.rows.length||s.builtIn||s.folders.length&&!activeFilter);
-  const change=(patch:Partial<View>)=>{
-    if(scroll.current&&!("collapsed" in patch))scroll.current.scrollTop=0;
-    update({...view,...patch});
-  };
+  const places=display.map(s=>s.place);
+  const editing=current&&display.find(g=>g.rows.some(r=>r.n.id===current.id)||g.folders.some(f=>f.id===current.id))?.place;
+  // Jumping to a rule reveals its section without changing the saved layout.
+  // Explicitly folding the section must leave the editor and undo stack intact.
+  const folded=(place:string)=>collapsed.includes(place)&&(place!==editing||hiddenEditor===current?.id);
+  function foldAll(value:boolean){
+    hideEditor(value&&current?current.id:"");
+    fold(value?places:[]);
+    if(scroll.current)scroll.current.scrollTop=0;
+    position.current=0;
+  }
+  function toggle(place:string,button:HTMLButtonElement){
+    const opening=folded(place);
+    if(place===editing)hideEditor(!opening&&current?current.id:"");
+    if(!opening&&scroll.current){
+      const title=button.parentElement,section=title?.parentElement;
+      // Keep a pinned heading under the pointer as its rows close.
+      if(section&&title)scroll.current.scrollTop-=Math.max(0,title.getBoundingClientRect().top-section.getBoundingClientRect().top);
+    }
+    fold(opening?collapsed.filter(k=>k!==place):[...new Set([...collapsed,place])]);
+  }
   useLayoutEffect(()=>{
-    if(scroll.current)scroll.current.scrollTop=position.current;
-  },[]);
-  useLayoutEffect(()=>{
-    return ()=>{views.set(key,{...view,scroll:position.current});};
-  },[view,key]);
-  useLayoutEffect(()=>{
+    hideEditor("");
     if(!current){
-      if(last.current)document.getElementById("std-"+last.current)?.querySelector("button")?.focus({preventScroll:true});
+      const row=last.current&&document.getElementById("std-"+last.current);
+      if(row){
+        const target=row.closest("[inert]")?row.closest(".ar-section")?.querySelector<HTMLButtonElement>(".ar-toggle"):row.querySelector("button");
+        target?.focus({preventScroll:true});
+      }
       last.current="";return;
     }
     last.current=current.id;
@@ -122,56 +134,65 @@ export function RuleBoard(props:Props) {
         <div className="ar-query">
           <div className="ar-segments">{filters.map(([value,name])=>
             <button key={value} aria-pressed={view.filter===value} onClick={()=>change({filter:value})}>{name}</button>)}</div>
+          <div className="ar-fold-tools" role="group" aria-label="组件收放">
+            <button aria-label="全部展开" title="全部展开" disabled={!places.some(folded)}
+              onClick={()=>foldAll(false)}><ChevronsUpDown/><span>全部展开</span></button>
+            <button aria-label="全部收起" title="全部收起" disabled={places.every(folded)}
+              onClick={()=>foldAll(true)}><ChevronsDownUp/><span>全部收起</span></button>
+          </div>
           <label><Search/><input type="search" placeholder="物料、型号或编码" aria-label="查找装配规则" value={view.text}
             onChange={e=>change({text:e.target.value})}/></label>
         </div>
         <div className="ar-scroller" ref={scroll} onScroll={e=>{position.current=e.currentTarget.scrollTop;}}>
           <div className="ar-grid ar-columns"><span>物料名称</span><span>装配方式</span><span>生效条件</span><span>每台用量</span><span>操作</span></div>
           {display.map(({place,rows,folders,builtIn})=>{
-            const folded=view.collapsed.includes(place)&&!activeFilter&&!rows.some(r=>r.n.id===current?.id);
-            return <section key={place} className="ar-section">
+            const closed=folded(place);
+            const label=book.editable?"编辑分组":"查看分组";
+            return <section key={place} className="ar-section" data-closed={closed} data-revealing={!closed&&collapsed.includes(place)||undefined}>
               <div className="ar-group">
-                <button aria-expanded={!folded} disabled={activeFilter} onClick={()=>{
-                  if(!folded&&rows.some(r=>r.n.id===current?.id))close();
-                  change({collapsed:folded?view.collapsed.filter(k=>k!==place):[...new Set([...view.collapsed,place])]});
-                }}><ChevronRight/>{place}<small>{rows.length+Number(!!builtIn)}</small></button>
-                {folders.map(f=><button key={f.id} onClick={()=>reveal(f.id)} title="查看分组和下级"
-                  data-error={!f.enabled}>{f.name}{!f.enabled?" · 已停用":""}<PenLine/></button>)}
+                <button className="ar-toggle" aria-expanded={!closed} onClick={e=>toggle(place,e.currentTarget)}>
+                  <ChevronRight/><span>{place}</span><small>{rows.length+Number(!!builtIn)} 项</small>
+                </button>
+                {folders.map(f=><button key={f.id} className="ar-group-edit" aria-pressed={current?.id===f.id} disabled={disabled}
+                  onClick={()=>reveal(f.id)} title={label+" · "+f.name} aria-label={label+" · "+f.name}
+                  data-error={!f.enabled}><PenLine/>{folders.length===1?label:f.name}{!f.enabled?" · 已停用":""}</button>)}
               </div>
-              {!folded&&builtIn&&<div className="ar-grid ar-line">
-                <b>{builtIn.name}</b><span className="ar-badge" data-kind="standard">固定标配</span>
-                <span>{builtIn.why}{builtIn.errors.map(msg=><small key={msg} className="ar-error">{msg}</small>)}</span>
-                <span className="ar-count">{builtIn.qty}</span><small className="ar-controls">柜体自带</small>
-              </div>}
-              {!folded&&rows.map(({n,depth,off})=>{
-                const {when,amount}=formula(n,nodes,catalog);
-                const issue=trial.errors.get(n.id);
-                const kind=role(n);
-                const fixed=catalog.get(n.itemId)?.kind==="inner";
-                const kit=nodeKeys(n).some(k=>catalog.get(k)?.kind==="kit");
-                return <div key={n.id} id={"std-"+n.id} className="ar-grid ar-line" data-active={n.id===current?.id}
-                  data-off={off} data-edited={changed.has(n.id)}>
-                  <button className="ar-title" style={{paddingInlineStart:Math.min(depth,3)*12}} disabled={disabled} onClick={()=>reveal(n.id)}>
-                    {!!depth&&<CornerDownRight/>}<span>{n.name||"未命名"}</span></button>
-                  <span className="ar-badge" data-kind={off?"off":kind}>{off?n.enabled?"上级停用":"已停用":names[kind]}</span>
-                  <button className="ar-description" title={when} onClick={()=>reveal(n.id)}>
-                    <span>{when}</span>{issue&&<strong className="ar-error">{issue}</strong>}</button>
-                  <span className="ar-count">{fixed?"随技术装配":amount}</span>
-                  <div className="ar-controls"><button disabled={disabled} onClick={()=>reveal(n.id)} aria-label={(book.editable?"编辑":"查看")+n.name}>
-                    {book.editable?"编辑":"查看"}</button>
-                    {book.editable&&<Menu.Root modal={false}><Menu.Trigger disabled={disabled} aria-label={n.name+"更多操作"}><Ellipsis/></Menu.Trigger>
-                      <Menu.Portal><Menu.Content className="ad-menu" sideOffset={5} align="end">
-                        {!fixed&&<Menu.Item onSelect={()=>add(n.id)}>添加随件</Menu.Item>}
-                        <Menu.Item onSelect={()=>{
-                          if(current&&current!==n)close();
-                          edit(nodes.map(r=>n===r?{...r,enabled:!n.enabled}:r));
-                        }}>{n.enabled?"停用":"启用"}规则</Menu.Item>
-                        {!fixed&&!kit&&<Menu.Item onSelect={()=>duplicate(n)}>复制规则和随件</Menu.Item>}
-                        <Menu.Item onSelect={()=>remove(n)}>删除规则</Menu.Item>
-                      </Menu.Content></Menu.Portal></Menu.Root>}
-                  </div>
-                </div>;
-              })}
+              <div className="ar-panel" inert={closed}><div>
+                {builtIn&&<div className="ar-grid ar-line">
+                  <b className="ar-built-in">{builtIn.name}</b><span className="ar-badge" data-kind="standard">固定标配</span>
+                  <span className="ar-description">{builtIn.why}{builtIn.errors.map(msg=><small key={msg} className="ar-error">{msg}</small>)}</span>
+                  <span className="ar-count">{builtIn.qty}</span><small className="ar-controls">柜体自带</small>
+                </div>}
+                <RuleFamilies rows={rows}>{({n,off})=>{
+                  const {when,amount}=formula(n,nodes,catalog);
+                  const issue=trial.errors.get(n.id);
+                  const kind=role(n);
+                  const fixed=catalog.get(n.itemId)?.kind==="inner";
+                  const kit=nodeKeys(n).some(k=>catalog.get(k)?.kind==="kit");
+                  return <div key={n.id} id={"std-"+n.id} className="ar-grid ar-line" data-active={n.id===current?.id}
+                    data-off={off} data-edited={changed.has(n.id)}>
+                    <button className="ar-title" disabled={disabled} onClick={()=>reveal(n.id)}>
+                      <span>{n.name||"未命名"}</span></button>
+                    <span className="ar-badge" data-kind={off?"off":kind}>{off?n.enabled?"上级停用":"已停用":names[kind]}</span>
+                    <button className="ar-description" disabled={disabled} title={when} onClick={()=>reveal(n.id)}>
+                      <span>{when}</span>{issue&&<strong className="ar-error">{issue}</strong>}</button>
+                    <span className="ar-count">{fixed?"随技术装配":amount}</span>
+                    <div className="ar-controls"><button disabled={disabled} onClick={()=>reveal(n.id)} aria-label={(book.editable?"编辑":"查看")+n.name}>
+                      {book.editable?"编辑":"查看"}</button>
+                      {book.editable&&<Menu.Root modal={false}><Menu.Trigger disabled={disabled} aria-label={n.name+"更多操作"}><Ellipsis/></Menu.Trigger>
+                        <Menu.Portal><Menu.Content className="ad-menu" sideOffset={5} align="end">
+                          {!fixed&&<Menu.Item onSelect={()=>add(n.id)}>添加随件</Menu.Item>}
+                          <Menu.Item onSelect={()=>{
+                            if(current&&current!==n)close();
+                            edit(nodes.map(r=>n===r?{...r,enabled:!n.enabled}:r));
+                          }}>{n.enabled?"停用":"启用"}规则</Menu.Item>
+                          {!fixed&&!kit&&<Menu.Item onSelect={()=>duplicate(n)}>复制规则和随件</Menu.Item>}
+                          <Menu.Item onSelect={()=>remove(n)}>删除规则</Menu.Item>
+                        </Menu.Content></Menu.Portal></Menu.Root>}
+                    </div>
+                  </div>;
+                }}</RuleFamilies>
+              </div></div>
             </section>;
           })}
           {!groupCount&&<div className="ar-empty">{activeFilter?<button onClick={()=>change({text:"",filter:""})}>没有匹配的规则 · 清空筛选</button>:
