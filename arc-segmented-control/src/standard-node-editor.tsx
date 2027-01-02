@@ -51,15 +51,19 @@ function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "
   return <>
     <div className="snde-item">
       <Combobox label="关联物料" placeholder="搜索结构分类、名称、规格或编码" emptyMessage="无匹配物料"
-        disabled={readOnly} value={itemId} options={options} onValueChange={id => update({ itemId: id })} />
+        disabled={readOnly} value={itemId} options={options} onValueChange={id => {
+          const process=items.find(p=>p.id===id)?.kind==="process";
+          update({itemId:id,...(process?{qty:{type:"length" as const,value:1}}:
+            item?.kind==="process"?{qty:{type:"fixed" as const,value:1}}:{})});
+        }} />
       {itemId && !item && <small role="alert">原物料不可用，请重新选择</small>}
-      {item && !item.priced && <small>待补价</small>}
+      {item && !item.priced && <small>{item.kind==="accessory"?"请核对成本公式":"待补单价"}</small>}
       {item?.parts && <details>
         <summary>套件组成 · {item.parts.length} 件</summary>
         {item.parts.map(part => <div key={part.id}><small title={part.code}>{aeKitPartName(part.code,part.name)}</small></div>)}
       </details>}
     </div>
-    <div className="snde-qty">
+    {item?.kind==="process"?<div className="snde-qty"><span>每米单价 × 实际米数</span></div>:<div className="snde-qty">
       <Select label="数量来源" value={qty.type} disabled={readOnly} popupClassName="arc-workbench-theme"
         options={choices(quantities).map(o => ({ ...o, disabled:
           o.value === "follow" && !node.parent || o.value === "length" && item?.measure === "piece" }))}
@@ -70,7 +74,7 @@ function MaterialFields({ target, update, items, node, readOnly }: Pick<Props, "
         error={qty.value < .001 || qty.value > 10000 ? "请核对用量" :
           item?.measure === "piece" && !Number.isInteger(qty.value) ? "请填整数" : undefined}
         onChange={e => update({ qty: { ...qty, value: Number(e.target.value) } })} />
-    </div>
+    </div>}
   </>;
 }
 

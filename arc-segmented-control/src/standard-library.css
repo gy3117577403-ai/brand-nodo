@@ -181,6 +181,9 @@
 .ad-line .ad-method[data-role=linked]{color:#394f7b}
 .ad-line .ad-model{margin-inline-start:8px;justify-content:center;width:30px;color:#00717b;background:#edf7f8}
 .ad-line .ad-model[data-missing=true]{color:#935307;background:#fff4e4}
+.ad-line .ad-cost.ar-link{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-self:start}
+.ad-line .ar-link small{text-decoration:underline;text-underline-offset:3px}
+.ad-tools .ar-missing{color:#87430c;background:#fff0da;padding:1px 6px;border-radius:6px;font-size:12px}
 .ad-line .ad-cost small,.ad-impact [data-warning=true]{color:#904b0a;font-size:12px}
 .ad-end{justify-content:flex-end;gap:3px}
 .ad-end button,.ad-view .ad-part button:not(:first-child){justify-content:center;width:29px;flex:none}

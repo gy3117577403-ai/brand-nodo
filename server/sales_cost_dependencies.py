@@ -125,7 +125,7 @@ class _Catalogue:
             self.coating = sales_coating._rates(db, company)
             for item, kind, raw, price, basis, rev in db.execute(
                     """SELECT id,kind,metadata,price,basis,revision FROM price_catalog WHERE company=?
-                       AND archived=0 AND kind IN ('accessory','auxiliary') ORDER BY id""", (company,)):
+                       AND archived=0 AND kind IN ('accessory','auxiliary','assemblyRate') ORDER BY id""", (company,)):
                 meta = json.loads(raw)
                 effective = (meta.pop("effectiveFrom", "") or "") <= today
                 for field in ("salesPrice", "thumbnail", "modelNote", "supplySource"):

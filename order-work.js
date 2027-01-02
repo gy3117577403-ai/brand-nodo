@@ -1157,12 +1157,13 @@
       amount.toLocaleString("zh-CN",{style:"currency",currency:"CNY"});
     const entry = item => `<li>
       <span>${esc(item.name)}${item.position?` · ${esc(item.position)}`:""}
-      ${item.quantity!=null?`<small>${esc(item.quantity)} ${esc(item.unit)}</small>`:""}
+      ${item.quantity!=null?`<small>${item.unitPrice!=null&&item.unit==="米"?esc(item.unitPrice)+" 元/米 × ":""}${esc(item.quantity)} ${esc(item.unit)}</small>`:""}
+      ${item.paths?.length?`<small>${item.paths.map(p=>esc(p.name)+" "+esc(p.mm)+" mm").join(" · ")}</small>`:""}
       ${item.fittedSpec?`<small>${esc(item.fittedSpec)}</small>`:""}
       ${item.stockKind?`<small>${item.stockKind==="accessory"?"自制件":"采购件"}${item.costComponents?.length
         ?" · 每"+esc(item.unit)+" "+item.costComponents.map(c=>esc(c.name)+" "+yuan(c.amount)).join(" · "):""}</small>`:""}
-      ${item.issue?`<small>${esc(item.issue)}</small>`:""}</span>
-      <span>${yuan(item.amount)}</span></li>`;
+      ${item.issue&&item.issue!=="待补单价"?`<small>${esc(item.issue)}</small>`:""}</span>
+      <span>${item.issue==="待补单价"?"待补单价":yuan(item.amount)}</span></li>`;
     const group = (name,items,amount) => items.length ?
       `<details data-breakdown="${esc(name)}"><summary>${esc(name)}<b>${esc(amount)}</b></summary>
         <ul>${items.map(entry).join("")}</ul></details>` : "";
@@ -1181,12 +1182,12 @@
     openForm(order,"engineeringCost",`<div class="ow-wide ow-stack ow-effective">
       <details ${active.canCost?"":"open"}><summary>装配清单 · ${esc(label)}</summary>
         ${technicalConfiguration(active)}</details>
-      ${active.canCost?`<section data-cost></section><small data-clock role="status"></small>`:""}</div>`,
+      ${active.canCost?`<section data-cost></section><small data-clock role="status"></small><button type="button" data-recost hidden>重新核算</button>`:""}</div>`,
       {title:active.canCost?"生效配置与成本":"生效配置",subtitle:order.id+"　"+project.name,readOnly:true});
     const state=formState;
     if (!active.canCost || state?.action!=="engineeringCost") return;
     const controller=new AbortController(), body=state.form.querySelector("[data-cost]");
-    const clock=state.form.querySelector("[data-clock]");
+    const clock=state.form.querySelector("[data-clock]"), again=state.form.querySelector("[data-recost]");
     let timer, repeat, start=performance.now();
     const elapsed=()=>clock.textContent="正在核算 · "+((performance.now()-start)/1000).toFixed(1)+" 秒";
     const load=async()=>{
@@ -1203,15 +1204,23 @@
         }
         clearInterval(timer);
         clock.textContent=result.loading?"板件仍在核算，稍后可重新查看。":"";
+        again.hidden=false;
       } catch(error) {
         clearInterval(timer);
-        if (!controller.signal.aborted) clock.textContent=error.message;
+        if (!controller.signal.aborted) { clock.textContent=error.message;again.hidden=false; }
       }
     };
     state.viewer={destroy(){ controller.abort();clearInterval(timer);clearTimeout(repeat); }};
-    elapsed();
-    timer=setInterval(elapsed,250);
-    void load();
+    const recost=()=>{
+      if (formState!==state || controller.signal.aborted) return;
+      again.hidden=true;
+      start=performance.now();
+      elapsed();
+      timer=setInterval(elapsed,250);
+      void load();
+    };
+    again.onclick=recost;
+    recost();
   }
 
   function canDecideEngineering(order,task,project) {

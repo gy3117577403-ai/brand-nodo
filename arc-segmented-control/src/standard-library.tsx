@@ -89,9 +89,9 @@ function Trial({spec, nodes, target, change}:{spec:ConfigSpec; nodes:ConfigNode[
       </select></label>
       {nodes.filter(n=>!hidden.has(n.id)).map(n=>{
         const unit = [n.qty, ...n.rules.map(r=>r.qty)].find(q=>q.type==="length" || q.type==="model");
-        if (!unit) return null;
+        if (!unit||n.itemId===foamId||n.rules.some(r=>r.itemId===foamId)) return null;
         return <label key={n.id}>{trialName(nodes,n.id,n.name)}（{unit.type==="length"?"米":"模型量"}）
-          <input type="number" min="0.0001" step="any" placeholder={n.itemId===foamId?"自动取量":"待补用量"} value={spec.measurements[n.id]??""}
+          <input type="number" min="0.0001" step="any" placeholder="待补用量" value={spec.measurements[n.id]??""}
             onChange={e=>{
               const measurements={...spec.measurements};
               if (e.target.value) measurements[n.id]=Number(e.target.value);
@@ -455,7 +455,7 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
             {result.rows.map((r,i)=><button key={r.id+i} onClick={()=>reveal(r.id)} title={"定位到"+labels.get(r.id)}>
               <span>{trialName(nodes,r.id,r.name)}<small>{catalog.get(r.itemId)?.code}</small></span>
               <span>{catalog.get(r.itemId)?.kind==="inner"?"随技术装配":r.quantity==null?"待取量":r.quantity+" "+r.unit}</span>
-              <span>{r.reason} <ChevronRight size={14}/></span>
+              <span>{r.reason}{r.costStatus&&" · "+r.costStatus} <ChevronRight size={14}/></span>
             </button>)}</div>:!result.errors.length&&<p>当前条件未匹配到配件</p>)}
         </>}
         {panel==="history"&&<>

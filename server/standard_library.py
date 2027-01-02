@@ -93,7 +93,7 @@ def _items(db, company, target, info, *, inventory=None, book=None):
         # A registered process can be configured before a supplier has supplied its rate.
         rule = ae_linkage.PROFILE["foamRule"]
         items[FOAM] = dict(id=FOAM, name=rule["name"], code=rule["code"], kind="process",
-                           unit="米", specification="门板发泡工艺", measure="metre",
+                           unit="米", specification=rule["code"], measure="metre",
                            priced=bool(foam_rate(db, company, rule)))
     if target == "AE-101":
         for key, name in INNER_OPTIONS.items():
@@ -270,7 +270,9 @@ def describe_assembly(db, company, result, roots):
     models = evidence.get("modelIndex", {})
     states = evidence.get("materialAssembly", {})
     directory = material_catalog.directory.read_items(db, company)
+    import assembly_rates
     stock = sales_supplies.current_catalog(db, company)
+    result["rates"] = assembly_rates.listing(db, company, catalog=stock)
     _, bindings = sales_material_parts.cost_book(db, company)
     # Project hand restrictions using the exact same OR/AND predicate as the material library.
     # Dimensions, stock and mounting measurements are deliberately left unresolved.
@@ -317,8 +319,10 @@ def _trial_lengths(nodes, spec, items, rule):
     lookup = {node["id"]: node for node in nodes}
     inner = ae_linkage.PROFILE["innerDoor"]
     for node in nodes:
-        if node.get("itemId") != FOAM or node["id"] in measurements:
+        if FOAM not in _keys(node):
             continue
+        # A preview cannot override the actual drawing path with a ring count.
+        measurements.pop(node["id"], None)
         parent = lookup.get(node.get("parent"), {})
         owner = items.get(parent.get("itemId"), {})
         count = spec["doors"]
@@ -613,8 +617,11 @@ def resolve_tree(items, spec, selected, changes, binding, show_price):
             if inner in processes:
                 warnings.append("同一门板的发泡密封条重复配置。")
                 continue
+            measured = context.get("measurements", {}).get(node["id"])
+            if not measured or qty != round(measured, 6):
+                qty = None
             processes[inner] = dict(id=node["id"], parentItemId=direct, inner=inner, code=catalog[key]["code"],
-                                    name=row["name"], unit=row["unit"], perUnit=qty, price=binding["rate"])
+                                    name=catalog[key]["name"], unit=row["unit"], perUnit=qty, price=binding["rate"])
             continue
         if qty is None:
             warnings.append(row["name"] + "：待技术取量")
@@ -744,7 +751,12 @@ def preview(db, company, data):
     if linked:
         spec = dict(spec, selected=sorted(selected | linked))
     result = configuration_rules.evaluate(nodes, spec, items)
+    foam_positions = set()
     for row in result["rows"]:
+        if row["itemId"] == FOAM:
+            if not items[FOAM]["priced"]:
+                row["costStatus"] = "待补单价"
+            row["name"] = items[FOAM]["name"]
         if row["id"] in linked - selected:
             row["reason"] = "随安装条联动"
         if row["itemId"] == "inner:strip" and not linked:
@@ -761,6 +773,17 @@ def preview(db, company, data):
                 t.get("field") == "has" and isinstance(t.get("value"), str) and t["value"] in slots
                 for r in node["rules"] for g in r["groups"] if isinstance(g, list) for t in g if isinstance(t, dict)):
             result["errors"].append(node["name"] + " 不能依赖内门专用位置。")
+        if FOAM in keys:
+            parent = indexed.get(node.get("parent"))
+            inside = bool(parent and items.get(parent["itemId"], {}).get("code") == INNER["leaf"])
+            if parent and not inside and parent["mode"] != "group":
+                result["errors"].append("发泡条需按外门或内门板轨迹配置。")
+            if inside in foam_positions:
+                result["errors"].append("同一门板的发泡密封条只能配置一次。")
+            foam_positions.add(inside)
+            if any(q.get("qty") != dict(type="length", value=1) for q in node["rules"] or [node]
+                   if (q.get("itemId") or node["itemId"]) == FOAM):
+                result["errors"].append("发泡条按实际米数计价，长度倍率应为 1。")
         for key in keys & INNER_OPTIONS.keys():
             parent = indexed.get(node["parent"])
             owners = {items.get(k, {}).get("code") for k in _keys(parent)} if parent else set()
@@ -921,7 +944,7 @@ def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
     import material_structure
     import sales_assembly
     from ae_bom_integrity import has_assembly_owner
-    from sales_supplies import MOUNT_CODES
+    from sales_supplies import MOUNT_CODES, foam_paths, foam_rate
     unit = sales_assembly.unit_scope(sheet)
     costs, option_method = _cost_destinations(db, company, sheet, picks)
     evidence = ae_model_index.project(db, company, cabinet.book, roots, active_only=True)
@@ -976,13 +999,16 @@ def _installation_report(db, company, cabinet, sheet, safe, roots, picks):
                            costs=["材料成本"] if code in MOUNT_CODES else costs.get(key, []),
                            version=row.get("modelVersion"), route=route))
     foam = (safe.get("linkage") or {}).get("foam") or {}
+    rated = bool(foam_rate(db, company, ae_linkage.PROFILE["foamRule"]))
     processes = []
     for entry in config.get("processes", []):
         inner = entry.get("inner")
         ready = bool(entry.get("perUnit")) and (bool((safe.get("fixingPlan") or {}).get("innerDoor"))
                 if inner else not foam.get("issue") and bool(foam.get("perUnit") or foam.get("loops") or "left" in foam))
         processes.append(dict(id=entry["id"], name=entry["name"], code=entry["code"], inner=inner,
-                              parent=entry.get("parentItemId"), qty=1 if inner else unit["doors"], ready=ready))
+                              parent=entry.get("parentItemId"), qty=1 if inner else unit["doors"], ready=ready,
+                              priced=rated, metres=entry.get("perUnit") if ready else None,
+                              paths=foam_paths(foam, inner, round(entry["perUnit"] * 1000, 2)) if ready else []))
     # A matching structural plate belongs to the cabinet. Never inject it as a sales option or a bill row.
     plate = unit["plate"]
     inner = sales_assembly.inner_snapshot(db, company, sheet).get("innerEquipment") or {}

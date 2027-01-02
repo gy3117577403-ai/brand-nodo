@@ -25,7 +25,9 @@ export type StockRef = {
   scopes:Record<string,{kind:string;label:string;why:string;technical:boolean;nameIssue:boolean;
     configured:boolean;sales:boolean;usage:string;guard?:string}>;
 };
+export type RateState={key:"foam"|"stud"|"earth";name:string;specification:string;unit:string;ready:boolean;issue:string};
 export type ConfigBook = {
+  canSetRate?:boolean; rates?:RateState[];
   structure?:ConfigItem[];references?:Record<string,StockRef>; branches?:Record<string,Record<string,number[]>>;
   targets: { code: string; name: string; parent: string; displayCode?: string; selectionPaused?: boolean }[];
   target: string; items: ConfigItem[]; editable: boolean; nodes: ConfigNode[];
@@ -36,7 +38,7 @@ export type ConfigBook = {
 export type ConfigResult = {
   errors: string[]; warnings: string[];
   rows: { id: string; itemId: string; name: string; quantity: number | null;
-    unit: string; reason: string; ruleIndex?: number }[];
+    unit: string; reason: string; costStatus?:string; ruleIndex?: number }[];
 };
 
 export function loadBook(target?: string, signal?: AbortSignal, revision?: number) {

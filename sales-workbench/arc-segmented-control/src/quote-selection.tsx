@@ -2375,6 +2375,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const selectedSource = (marginLine ? doc.lines.find(row => row.key === marginLine)
     : displayLines.length === 1 ? calculationLines[0] : undefined)?.sourceOrder;
   const metrics = summary?.rows.find(row => row.line.id === marginLine) ?? summary;
+  const pendingSupplies = costReport.rows.some(row => (!selectedProduct || row.line.id === marginLine)
+    && row.material?.supplies?.complete === false);
   function selectPricingProduct(key?: string) {
     if (busy || calculating) return;
     if (key && key !== line.key) choose(key);
@@ -2515,6 +2517,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             {aeOnly?<section className="bound-bom-card">
               <strong>AE 箱 · 物料核对</strong>
               <small>本单包含 AE 箱，暂不计算整单报价。</small>
+              {pendingSupplies && <small>辅材成本有缺项，仅汇总已核算金额。</small>}
               <Button type="button" size="sm" variant="secondary" onClick={()=>setWorkspaceTab("configuration")}>返回选型配置</Button>
             </section>:<>
             <div className="quote-check-panel">
@@ -2554,6 +2557,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                   <div><dt>自制件重量</dt><dd>{quoteWeight(displayLines, materialView)}</dd></div>
                 </dl>
               </div>
+              {pendingSupplies && <small className="sel-muted">辅材成本尚未核全，利润率待核算。</small>}
               {(includedLines.length > 1 || review || coating) && <div className="quote-check-product">
                 {includedLines.length > 1 && <Select label="当前产品" value={line.key} disabled={busy || calculating}
                   onValueChange={selectPricingProduct} options={includedLines.map(item => ({

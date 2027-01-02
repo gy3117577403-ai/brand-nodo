@@ -29,7 +29,7 @@ export function supplyGroups(result?: SupplyBreakdown) {
 export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCostRow; usageLabel?: string }) {
   const byLength = row.measure === "metre";
   const count = row.quantity == null ? "待核对" : row.quantity + " " + (byLength && /^(米|m)$/.test(row.unit) ? "件" : row.unit);
-  const usage = byLength && row.metres != null ? row.metres + " 米" : count;
+  const usage = byLength ? row.metres == null ? "待取量" : row.metres + " 米" : count;
   const rate = row.unitPrice != null && !row.included ? row.unitPrice + " 元/" + (byLength ? "米" : row.unit) : "";
   const revision = row.priceRevision ? " · 第 " + row.priceRevision + " 版" : "";
   const priceSource = row.priceSource;
@@ -37,13 +37,13 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
     <summary>
       <span><strong>{aeKitPartName(row.code,row.name)}</strong>
         {row.specification && <small>{row.specification}</small>}
-        {pending(row) && row.issue && row.issue !== "待补公式" && <small className="supply-issue">{row.issue}</small>}
+        {pending(row) && row.issue && row.issue !== "待补公式" && row.issue !== "待补单价" && <small className="supply-issue">{row.issue}</small>}
       </span>
       <span>{usage}</span>
       <span>{rate}</span>
       {row.included ? <strong className="supply-included">已含</strong> : row.amount == null
         ? <strong className="supply-issue">{row.issue?.includes("待补公式") ? "待补公式"
-          : /价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补价" : "待补"}</strong>
+          : /价|未绑定自制件成本公式/.test(row.issue ?? "") ? "待补单价" : "待补"}</strong>
         : <strong>{money(row.amount)}</strong>}
       <ChevronDown size={15} aria-hidden />
     </summary>
@@ -52,15 +52,18 @@ export function SupplyItem({ row, usageLabel = "每台用量" }: { row: SupplyCo
       {row.stockKind && <><dt>附件类型</dt><dd>{row.stockKind === "accessory" ? "自制件" : "采购件"}</dd></>}
       <dt>用量来源</dt><dd>{row.source}</dd>
       {row.companions && <><dt>随件配套</dt><dd>{row.companions}</dd></>}
-      {byLength && <><dt>{usageLabel}</dt><dd>{count}</dd>
-        {row.lengthMm != null && <><dt>单件长度</dt><dd>{row.lengthMm} mm</dd></>}
+      {byLength && <>
+        {row.paths?.length ? row.paths.map(part=><Fragment key={part.name}>
+          <dt>{part.name}轨迹</dt><dd>{part.mm} mm</dd></Fragment>) :
+          <><dt>{usageLabel}</dt><dd>{count}</dd>
+          {row.lengthMm != null && <><dt>单件长度</dt><dd>{row.lengthMm} mm</dd></>}</>}
         {row.metres != null && <><dt>计价长度</dt><dd>{row.metres} 米</dd></>}</>}
       {row.included && <><dt>计价方式</dt><dd>随组件联动，不单计</dd></>}
       {priceSource && !row.included && <><dt>单价来源</dt><dd>{priceSource}{revision}</dd></>}
       {row.costComponents?.map(part => <Fragment key={part.name}>
         <dt>{part.name}</dt><dd>{part.formula}</dd>
       </Fragment>)}
-      {row.formula && row.amount != null && <><dt>计算公式</dt><dd>{row.formula}</dd></>}
+      {row.formula && (row.amount != null || byLength) && <><dt>计算公式</dt><dd>{row.formula}</dd></>}
       {row.baseAmount != null && (row.sprayAmount != null || row.sprayFormula || row.issue) &&
         <><dt>基础金额</dt><dd>{money(row.baseAmount)}</dd></>}
       {row.sprayFormula && <><dt>喷塑公式</dt><dd>{row.sprayFormula}</dd></>}
@@ -84,7 +87,7 @@ export function SupplyEntries({ entries, usageLabel }: {
           ? Math.round(amount * 100) / entry.quantity / 100 + " 元/套" : ""}</span>
         {included ? <strong className="supply-included">已含</strong> : amount == null
           ? <strong className="supply-issue">{entry.members.some(row => row.issue?.includes("待补公式"))
-            ? "待补公式" : "待补价"}</strong> : <strong>{money(amount)}</strong>}
+            ? "待补公式" : "待补单价"}</strong> : <strong>{money(amount)}</strong>}
         <ChevronDown size={15} aria-hidden />
       </summary>
       {entry.members.map(row => <SupplyItem key={row.key} row={row} usageLabel={usageLabel} />)}
@@ -130,6 +133,7 @@ export function SupplyDetails({ result, groups, group, unit, purchase }: DetailP
       {!group && <h3><span>{item.name}</span>{(!purchase || visible.length > 1) && <strong>{money(item.cost)}</strong>}</h3>}
       <SupplyEntries entries={item.entries} usageLabel={usageLabel} />
     </section>)}
+    {!purchase && partial && <div className="mat-basis">仅汇总已核算金额。补齐单价后重新核算，缺项不按零元计。</div>}
     {!purchase && result.source && <div className="mat-basis">{result.source}</div>}
   </>;
 }

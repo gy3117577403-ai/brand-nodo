@@ -121,20 +121,42 @@ def _group(pick):
     return pick.get("group") or "其他标配"
 
 
+def foam_paths(foam, inner, length):
+    """Display components of the measured path. The un-split length owns rounding."""
+    if inner:
+        return [dict(name="内门", mm=length)]
+    if "left" in foam:
+        return [dict(name=label, mm=foam.get(k)) for k, label in
+                (("left", "左门"), ("right", "右门"), ("strip", "搭边"))]
+    if foam.get("loops") == 2:
+        return [dict(name=name, mm=foam.get("perDoor")) for name in ("左门", "右门")]
+    return [dict(name="外门", mm=length)]
+
+
 def _processes(configuration, linkage):
-    """The rule engine has already measured one cabinet, including any double-door seam."""
+    """Use one signed measurement per installation, never the order-length or ring count."""
+    foam = linkage.get("foam") or {}
+    seen = set()
     for process in configuration.get("processes", ()):
-        inner = process.get("inner", False)
+        inner = bool(process.get("inner"))
         name = process["name"]
         if inner and not name.startswith("内门"):
             name = "内门 " + name
         run = dict(key="process:" + process["id"], group="内门配套" if inner else "密封件",
                    name=name, inner=inner, code="", specification=process["code"],
-                   measure="metre", unit="套", perUnit=1, source="标准配置库 · 技术工作台发泡轨迹")
+                   measure="metre", unit="套", perUnit=1, source="装配库 · 门板发泡轨迹")
         try:
-            if not inner and (linkage.get("foam") or {}).get("issue"):
+            if inner in seen:
+                raise parts.Incomplete("同一门板发泡轨迹重复，已暂停重复计价")
+            seen.add(inner)
+            if not inner and foam.get("issue"):
                 raise parts.Incomplete("请核对发泡轨迹和长度")
-            run["lengthMm"] = float(_positive(process.get("perUnit"), "请核对发泡轨迹和长度") * 1000)
+            length = _positive(process.get("perUnit"), "请核对发泡轨迹和长度") * 1000
+            if not inner and foam.get("perUnit") is not None and abs(
+                    length - _positive(foam["perUnit"], "请核对发泡轨迹和长度")) > Decimal(".01"):
+                raise parts.Incomplete("发泡取量与装配轨迹不一致，请核对")
+            run["lengthMm"] = float(length)
+            run["paths"] = foam_paths(foam, inner, float(length))
         except parts.Incomplete as exc:
             run.update(issue=str(exc), perUnit=None)
         yield run
@@ -204,15 +226,17 @@ def _kits(sheet):
                    specification=rule.get("code", ""), perUnit=None, measure="metre", unit="圈",
                    source="技术工作台 · 门板发泡轨迹")
         return
-    # A double door can have unequal runs and a separate lap strip.
-    runs = ([(key, label, 1, foam.get(key)) for key, label in
-             (("left", "左门"), ("right", "右门"), ("strip", "搭边纵条"))]
-            if "left" in foam else [("loop", "", foam.get("loops"), foam.get("perDoor"))])
-    for key, label, count, length in runs:
-        if count:
-            yield dict(key="foam:" + key, group="密封件", name=rule["name"], code="",
-                       specification=rule.get("code", ""), perUnit=count, lengthMm=length, measure="metre",
-                       unit="条" if label else "圈", source="技术工作台 · 门板发泡轨迹" + label)
+    # Older sheets may have only the individual runs. Sum before rounding a cabinet.
+    length = foam.get("perUnit")
+    if length is None:
+        if "left" in foam and all(foam.get(k) for k in ("left", "right", "strip")):
+            length = sum(Decimal(str(foam[k])) for k in ("left", "right", "strip"))
+        elif "left" not in foam and foam.get("loops") and foam.get("perDoor"):
+            length = Decimal(str(foam["perDoor"])) * foam["loops"]
+    yield dict(key="foam:loop", group="密封件", name=rule["name"], code="",
+               specification=rule.get("code", ""), perUnit=1, lengthMm=float(length) if length else None,
+               paths=foam_paths(foam, False, float(length)) if length else [], measure="metre",
+               unit="套", source="技术工作台 · 门板发泡轨迹")
 
 
 def _match(pick, catalog, *, rate_only=False):
@@ -224,6 +248,10 @@ def _match(pick, catalog, *, rate_only=False):
     for item in catalog.values():
         if any(pick.get(a) and pick[a] != item.get(b) for a, b in (
                 ("modelCode", "modelCode"), ("modelVersion", "version"), ("modelAsset", "asset"))):
+            continue
+        if item.get("kind") == "assemblyRate" and (
+                code or not spec or item["measure"] != pick["measure"]
+                or item["name"] != name or item["specification"] != spec):
             continue
         if code:
             if code != item.get("code"):
@@ -252,6 +280,8 @@ def _match(pick, catalog, *, rate_only=False):
 def _purchase_rate(item, measure, today):
     if (item.get("effectiveFrom") or "") > today:
         raise parts.Incomplete("单价尚未生效")
+    if item.get("price") in (None, ""):
+        raise parts.Incomplete("待补单价")
     if item.get("basis") not in price_library.BASIS or not price_library.MONEY.fullmatch(str(item.get("price"))):
         raise parts.Incomplete("缺少每米单价" if measure == "metre" else "缺少单价")
     return _positive(item["price"], "缺少有效单价")
@@ -261,13 +291,13 @@ def foam_rate(db, company, rule):
     """Use the same active, unambiguous per-metre rate in the tree, BOM and cost ledger."""
     selector = dict(name=rule["name"], code="", specification=rule["code"], measure="metre")
     rows = db.execute("""SELECT id,kind,metadata,price,basis FROM price_catalog
-                         WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')
+                         WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory','assemblyRate')
                          AND json_extract(metadata,'$.name') IN (?,?)""",
                       (company, rule["name"], rule["name"] + " " + rule["code"]))
     catalog = {key: dict(json.loads(meta), kind=kind, price=price, basis=price_library.price_changes.unit_basis(kind, price, basis))
                for key, kind, meta, price, basis in rows}
     matches = _match(selector, catalog, rate_only=True)
-    if len(matches) != 1 or matches[0]["kind"] != "auxiliary":
+    if len(matches) != 1 or matches[0]["kind"] not in ("auxiliary", "assemblyRate"):
         return None
     try:
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
@@ -329,6 +359,8 @@ def _picks(sheet, selected, catalog):
             # Those are separate installations even when the catalogue IDs match.
             if item.get("name") == "安装板" or item["id"] in installed and not (kit.get("inner") or kit.get("owner")):
                 continue
+            if kit["measure"] == "metre" and item["kind"] not in ("auxiliary", "assemblyRate"):
+                kit["issue"] = "发泡条需使用每米单价，请核对价档"
             kit.update(id=item["id"], code=item.get("code", ""), measure=item.get("measure") or "piece")
             yield kit, item
         else:
@@ -362,10 +394,15 @@ def _price(pick, item, sheet, fields, library, bindings, today):
                     ("modelAsset", "asset"), ("measure", "measure"))):
                 raise parts.Incomplete("当前价档与装配规格不符")
             row.update(priceRevision=item["revision"])
+            if item["kind"] == "assemblyRate":
+                row["rateOnly"] = True
         usage, operands = _usage(row, pick, sheet["spec"])
         row["formula"] = operands + (" × 每米单价" if row["measure"] == "metre" else " × 单价")
+        if pick.get("paths"):
+            row["paths"] = pick["paths"]
+            row["formula"] = f'每米单价 × {_text(usage)} 米'
         if not item:
-            raise parts.Incomplete("未匹配每米单价" if row["measure"] == "metre" else "未匹配价格档案")
+            raise parts.Incomplete("待补单价")
         if item["kind"] == "accessory" and pick["key"].startswith("purchase:"):
             identity = dict(perUnit=pick["perUnit"], modelVersion=pick.get("modelVersion"))
             unit, breakdown, basis = parts.finished_unit(identity, item, library, bindings.get(item["id"]), fields)
@@ -394,12 +431,13 @@ def _price(pick, item, sheet, fields, library, bindings, today):
                     f'{result["sprayFormula"]}，{operands} × {_text(result["sprayUnit"])} = {spray:.2f} 元'))
         else:
             basis = item.get("basis")
-            row["priceSource"] = "价格库 · 采购件"
+            row["priceSource"] = ("装配库 · 标配单价" if item["kind"] == "assemblyRate" else "价格库 · 采购件")
             unit = _purchase_rate(item, row["measure"], today)
             base = _money(unit * usage)
-            row["priceSource"] += " · " + basis
+            formula = (f'{_text(unit)} 元/米 × {_text(usage)} 米 = {base:.2f} 元'
+                       if row["measure"] == "metre" else f'{operands} × {_text(unit)} = {base:.2f} 元')
             row.update(reference=basis != "业务价", unitPrice=float(unit), baseAmount=float(base),
-                       formula=f'{operands} × {_text(unit)} = {base:.2f} 元', amount=float(base))
+                       formula=formula, amount=float(base))
     except parts.Incomplete as exc:
         row["issue"] = str(exc)
     return row
@@ -412,7 +450,7 @@ def companion_parts(ledger):
     linked kit may move from purchasing to in-house production independently.
     """
     for row in ledger["rows"]:
-        if row.get("id") and not row["key"].startswith("bom:"):
+        if row.get("id") and not row.get("rateOnly") and not row["key"].startswith("bom:"):
             amount = row.get("metres") if row["measure"] == "metre" else row["quantity"]
             if amount:
                 source = {"installation": row["key"], "label": row["name"]} if row["key"].startswith("inner:") else {}
@@ -423,7 +461,7 @@ def current_catalog(db, company, *, item=None):
     # Standalone lines only need their one stable catalogue ID. For a cabinet
     # the assembly kits also need to be matched by code and specification.
     sql = ("SELECT id,kind,metadata,price,basis,revision FROM price_catalog "
-           "WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory')")
+           "WHERE company=? AND archived=0 AND kind IN ('auxiliary','accessory','assemblyRate')")
     rows = db.execute(sql + " AND id=?", (company, item)) if item else db.execute(sql, (company,))
     return {key: dict(json.loads(meta), id=key, kind=kind, price=price, basis=price_library.price_changes.unit_basis(kind, price, basis), revision=version)
             for key, kind, meta, price, basis, version in rows}

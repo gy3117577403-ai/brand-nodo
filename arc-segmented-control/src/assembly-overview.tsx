@@ -4,6 +4,7 @@ import {ArrowUpRight,Box,ChevronDown,ChevronRight,Download,Ellipsis,Network,Pack
   SlidersHorizontal,X,Search,CircleAlert,ShieldCheck,CornerDownRight} from "lucide-react";
 import Button from "./arc/button/button";
 import {Dialog,DialogContent} from "./arc/dialog/dialog";
+import {AssemblyRates} from "./assembly-rates";
 import {AssemblyViewer} from "./assembly-viewer";
 import {DoorMatrix} from "./assembly-comparison";
 import {Boundaries} from "./assembly-rule-tools";
@@ -42,7 +43,11 @@ function Why({row,book,hand,review,trial,edit}:{row:Line;book:ConfigBook;hand:Ha
         {book.nodes.some(v=>v.id===n.id)&&<Button size="sm" variant="secondary" onClick={()=>edit(n.id)}>查看{row.paths.length>1?n.name:""}装配规则</Button>}
       </div>)}
     </section>
-    <section className="ab-cost-note"><strong>成本归属 · {row.cost}</strong><p>{costBasis(row)}</p></section>
+    <section className="ab-cost-note"><strong>成本归属 · {row.cost}</strong><p>{costBasis(row)}</p>
+      {row.metres!=null&&<><strong>每台计价长度　{row.metres} 米</strong>
+        <p>{row.trace?.map(t=>t.name+" "+t.mm+" mm").join("　")}</p></>}
+      {row.metres==null&&row.mount==="工艺轨迹"&&<p>参数试算后可查看每台路径长度。</p>}
+    </section>
     {!!row.stock.length&&<section><strong>物料引用</strong>
       <p>适用柜型　{links.join("、")||"未关联"}</p>
       <p>AE 装配规则　{references.map(h=>doors[h]).join("、")||"暂无"}</p>
@@ -68,6 +73,9 @@ function findings(book:ConfigBook,report:Report,rows:UnitRow[],trial?:ConfigResu
     if(!all.some(v=>v.id===id||!!part&&v.part===part&&v.issue===issue))all.push({name,issue,id,node,part});
   };
   for(const issue of [...report.issues,...report.drawingIssues,...trial?.errors??[]])put("装配检查",issue);
+  for(const r of book.rates??[]){
+    if(r.key!=="foam"&&!r.ready)put(r.name+" · "+r.specification,r.issue||"待补单价");
+  }
   const covered=new Set(rows.flatMap(r=>r.parts.map(p=>p.id)));
   for(const r of rows)for(const e of r.errors)put(r.name,e,r.node,r.parts[0]?.id);
   for(const m of report.records){
@@ -99,6 +107,8 @@ const empty:Fitting={picks:[],active:""};
 export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,manage,review,reload}:Props){
   const [draft,params]=useState<ConfigSpec>(),[measured,measure]=useState(false);
   const [search,find]=useState(""),[detail,show]=useState("");
+  const [ratePanel,rates]=useState("");
+  const due=book.rates?.filter(r=>!r.ready).length??0;
   const [fold,collapse]=useState<Set<string>>(new Set(["可选附件"]));
   const [refresh,bump]=useState(0);
   const [saved,store]=useState<Partial<Record<Hand,Fitting>>>({});
@@ -199,6 +209,8 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
         {move.options(selected)}</Menu.Content></Menu.Portal></Menu.Root><button className="ab-action" onClick={()=>check([])}>取消</button></>}
       {move.banner}
       <div className="ad-tools">
+        {(list||checking)&&book.canSetRate&&<button className="ab-action" onClick={()=>rates("all")}
+          title="发泡条与种焊螺柱 · 单价及调价记录">标配单价{due>0&&<small className="ar-missing">待补 {due}</small>}</button>}
         <button className="ab-spec" onClick={()=>params(spec)}><SlidersHorizontal/>
           <span>{needed?(stage?"预览参数　":"试算　")+caption(spec):"参数试算"}</span><ChevronDown/></button>
         {measured&&!checking&&!stage&&<button className="ab-action" onClick={()=>measure(false)}>退出试算</button>}
@@ -244,7 +256,8 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
                   return status?.technical&&status.configured&&!status.nameIssue&&status.kind!=="issue";
                 });
                 const icon=r.stock.find(s=>s.image)?.image;
-                const label=r.id==="@foam"||r.id==="@innerFoam"?"工艺轨迹":ready?"有装配规则":r.id.startsWith("@inner/")||r.items[0]?.kind==="inner"?"随内门":"需核对三维规则";
+                const foam=r.id==="@foam"||r.id==="@innerFoam";
+                const label=foam?"工艺轨迹":ready?"有装配规则":r.id.startsWith("@inner/")||r.items[0]?.kind==="inner"?"随内门":"需核对三维规则";
                 const select=()=>{focus(detailKey(r));show(r.id);};
                 const preview=()=>locate(hand,detailKey(r));
                 return <div className="ad-grid ad-line" key={r.id} data-current={mark||active===detailKey(r)||active===r.id}>
@@ -264,12 +277,15 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
                   <button data-role={r.role} className="ad-method" onClick={select}>{r.owner&&r.role==="linked"?"随主件":modes[r.role]}</button>
                   <button className="ad-model" data-missing={label==="需核对三维规则"} onClick={select} aria-label={label} title={label}>
                     {label==="需核对三维规则"?<CircleAlert/>:ready?<Box/>:<Network/>}</button>
-                  <span className="ad-cost" title={costBasis(r)}>{r.cost}{r.costStatus?.startsWith("待")&&<small>{r.costStatus}</small>}</span>
+                  {foam&&book.canSetRate?<button className="ad-cost ar-link" title="查看或修改 R6 每米单价" onClick={()=>rates("foam")}>
+                    {r.cost}<small>{r.costStatus||"查看单价"}</small></button>:
+                    <span className="ad-cost" title={costBasis(r)}>{r.cost}{r.costStatus?.startsWith("待")&&<small>{r.costStatus}</small>}</span>}
                   <div className="ad-end">
                     {r.temporary&&<button className="ad-try" onClick={()=>change(r.temporary)}>{r.installed?"移除":"试装"}</button>}
                     <Menu.Root modal={false}><Menu.Trigger aria-label={r.name+" · 更多操作"}><Ellipsis/></Menu.Trigger>
                       <Menu.Portal><Menu.Content className="ad-menu" align="end" sideOffset={4}>
                         <Menu.Item onSelect={select}>查看装配依据</Menu.Item>
+                        {foam&&book.canSetRate&&<Menu.Item onSelect={()=>rates("foam")}>维护每米单价</Menu.Item>}
                         {!!r.node&&book.nodes.some(n=>n.id===r.node)&&<Menu.Item onSelect={()=>reveal(r.node!)}>定位规则</Menu.Item>}
                         {book.previewModels&&(r.installed||r.rule&&!r.extra)&&<Menu.Item onSelect={preview}>三维定位</Menu.Item>}
                         {optional&&r.role==="optional"&&!measured&&book.previewModels&&<Menu.Item onSelect={()=>{setRequest({name:r.name,keys:r.items.map(i=>i.id)});go("stage");}}>预览试装</Menu.Item>}
@@ -285,6 +301,7 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
       </>}
     </>}
     {move.dialog}
+    {book.canSetRate&&<AssemblyRates start={ratePanel} close={()=>rates("")}/>}
     <Dialog open={!!info} onOpenChange={v=>{if(!v)show("");}}>
       <DialogContent className="arc-workbench-theme std-dialog ab-dialog" title={info?.name||"装配依据"} closeLabel="关闭" aria-describedby={undefined}>
         {info&&<Why {...{book,hand,review}} trial={measured?trial:undefined} row={info} edit={id=>{show("");reveal(id);}}/>}

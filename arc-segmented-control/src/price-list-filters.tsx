@@ -7,6 +7,7 @@ import { Checkbox } from "./arc/checkbox/checkbox";
 import { SearchField } from "./arc/search-field/search-field";
 import Segments from "./arc/segmented-control/segmented-control";
 import { Menu } from "./mount-directory-filters";
+import { AssemblyRates } from "./assembly-rates";
 import { ModelAudit } from "./model-audit";
 import type { useMaterials } from "./material-management";
 import { progressOptions } from "./material-zone";
@@ -111,8 +112,10 @@ function Columns({layout,arrange,hidden,manage,kind}:Props){
 }
 function Operations({manager:m,canMaintain,manage,rows,kind,query:q}:Props){
   const [audit, showAudit] = useState(false);
+  const [rates, showRates] = useState(false);
   return <><Menu title="更多操作" trigger="更多" align="end">
     {manage&&(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(undefined,false,q.hand)}><FileStack/>装配规则库</Command>}
+    {canMaintain&&(!m.active||isAE(m.filter))&&<Command onClick={()=>showRates(true)}><Tag/>AE 标配单价</Command>}
     {canMaintain&&<Command disabled={!rows.some(p=>p.editable&&p.selectable!==false)} onClick={m.rates}><Tag/>批量录价</Command>}
     {manage&&<Command onClick={()=>m.batchMode(!m.batch)}><ListChecks/>{m.batch?"退出批量":"批量管理"}</Command>}
     <Command onClick={m.standard}><Boxes/>标配预览</Command>
@@ -125,6 +128,7 @@ function Operations({manager:m,canMaintain,manage,rows,kind,query:q}:Props){
       <Command onClick={e=>m.openDirectory(e.currentTarget)}><Settings2/>目录管理</Command>
     </>}
   </Menu>
+    {canMaintain&&<AssemblyRates start={rates?"all":""} close={()=>showRates(false)}/>}
     {manage&&audit&&<ModelAudit close={()=>showAudit(false)}/>}
   </>;
 }

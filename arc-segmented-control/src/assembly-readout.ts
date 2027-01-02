@@ -25,7 +25,7 @@ type Part={id:string; name:string; code:string; qty:number; unit:string; standar
   spec:string;parents:string[];version:number;route:string[];costs:string[]};
 export type Choice={id:string;perUnit:number;fittedSpec?:string;parentItemId?:string;conflicts?:string[]};
 export type Report={scope:string;doors:number; source:string; revision:number; configured:boolean; records:Match[];
-  actual:Part[];processes:{id:string;code:string;name:string;inner:boolean;parent:string;qty:number;ready:boolean}[];
+  actual:Part[];processes:{id:string;code:string;name:string;inner:boolean;parent:string;qty:number;ready:boolean;priced:boolean;metres?:number;paths:Trace[]}[];
   drawings:Record<string,string>; drawingIssues:string[]; issues:string[]; plate:boolean; stamp:string;
   parents: Record<string,string>; innerId?:string;
   positions:{name:string;code:string;perUnit:number;unit:string;kind:string;costs:string[]}[]};
@@ -49,7 +49,9 @@ export async function inspect<T>(inspection:"report"|"choices"|"model",input:Inp
 }
 export const modes = {standard:"随柜标配",conditional:"条件标配",optional:"选配",linked:"跟随主件"};
 export type Role=keyof typeof modes;
+type Trace={name:string;mm:number};
 export type UnitRow = {
+  metres?:number;trace?:Trace[];
   id:string;name:string;qty:string;role:Role;section:string;rank:number;node?:string;spec:string;
   parts:Match[];modelKeys:string[];parents:string[];why:string;route:string[];errors:string[];
   cost:string; costStatus?:string; sales:string;mount:string;drawing:string;installed:boolean;extra:boolean;temporary?:string;
@@ -141,7 +143,8 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
     result.push({cost:"辅材成本",id:inner?"@innerFoam":"@foam",node:process.id,name:process.name,qty:qty(process.qty,"圈"),
       section:inner?"内门组件":"外门组件",rank:inner?2:1,spec:process.code,role:inner?"linked":"standard",
       parts:[],parents:process.parent?[process.parent]:[],modelKeys:inner?[process.parent]:["@foam"],
-      why:inner?"随内门板带入，按内门轨迹取量":"按门板轨迹取量，沿用原工艺计价",
+      why:inner?"随内门板带入，按内门轨迹取量":"按外门板轨迹取量",
+      metres:process.metres,trace:process.paths,costStatus:process.priced?undefined:"待补单价",
       errors:process.ready?[]:["发泡轨迹未确认"],route:process.ready?["发泡轨迹"]:[],sales:inner?"跟随带入":"自动带入",
       mount:process.ready?"工艺轨迹":"待核对",drawing:process.ready&&!r.drawingIssues.length?"随门板":"待复核",
       installed:true,extra:!unit});
@@ -173,6 +176,9 @@ export function rowsFor(book:ConfigBook,r:Report,picks:string[],choices?:Choice[
 }
 
 export function costBasis(r:UnitRow) {
+  if(r.id==="@foam"||r.id==="@innerFoam")return "每米单价 × 实际米数。"+
+    (r.id==="@innerFoam"?"内门单独取量，共用 R6 单价。":"双门取左右门和搭边的合计长度。")+
+    (r.costStatus==="待补单价"?"缺价保留装配，未计入已核算小计。":"");
   if(r.costStatus==="待补单价")return "采购价未维护，保留装配，核算缺项不按零元计。";
   if(r.cost==="附件成本"){
     const prefix=r.installed?"":"尚未选用，不计入当前成本。";
@@ -190,7 +196,6 @@ export function costBasis(r:UnitRow) {
   if(r.cost==="按规格核算"||r.cost==="按配套明细")return "按实际带入的规格和配套明细归集，主件与分件不重复计算。";
   if(r.cost.includes("待核对"))return "计价路径不完整，需核对物料绑定和装配明细。";
   if(r.id==="@mount"||r.parts.some(p=>p.plate))return "按安装板材质、厚度和展开尺寸计入柜体板料，附件不再加一块。";
-  if(r.id==="@foam"||r.id==="@innerFoam")return "按门板显示圈数，核算沿用实际发泡轨迹长度。";
   if(r.cost.includes("、"))return "按计价明细分别归集各分项，不再叠加整件单价。";
   if(r.cost==="材料成本")return "按自制件的实际用量归集材料成本。";
   if(r.parts.length===2||r.id==="@inner/rods")return "整套显示一次，按两个分件的实际用量计入辅材，不另加套价。";

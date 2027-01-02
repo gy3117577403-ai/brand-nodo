@@ -304,6 +304,7 @@ export interface MaterialCostRow {
   priceSource?: string; priceRevision?: number; formula?: string; weightFormula?: string;
 }
 export interface SupplyCostRow {
+  paths?: { name: string; mm: number }[];
   stockKind?: "accessory" | "auxiliary";
   costComponents?: { name: string; amount: number; formula: string }[];
   key: string; id?: string; group: string; code?: string; name: string; specification?: string;

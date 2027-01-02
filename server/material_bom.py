@@ -401,7 +401,9 @@ def calculate(info, items, spec, units, edits, base=None, *, rail_light=None, co
             if total is None or decimal(process.get("price") or 0) <= 0:
                 missing.add(("process", process["id"]))
             else:
-                known += decimal(amount(decimal(per_unit)*decimal(process["price"])*units))
+                # The sales and engineering ledgers round a path per cabinet, then apply units.
+                per_cabinet = (decimal(per_unit) * decimal(process["price"])).quantize(Decimal(".01"), ROUND_HALF_UP)
+                known += per_cabinet * units
             processes.append(process)
         metadata["configuration"] = dict(details, processes=processes)
     total = None if missing or warnings else amount(known)

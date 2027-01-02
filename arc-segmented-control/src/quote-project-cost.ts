@@ -256,7 +256,9 @@ export function projectCost(lines: QuoteDetailLine[], costs: QuoteCostLine[],
     }
     const recordedParts = parts.map(part => recorded(part.costCents)).filter(value => value !== undefined);
     const knownParts = !items.length && recordedParts.length < parts.length ? sum(recordedParts) : undefined;
-    const unit = savedUnit ?? (stored !== undefined && qty ? Math.round(stored / qty) : breakdown ?? standaloneCost);
+    const incompleteSupplies = !!material && !material.standalone && !material.supplies?.complete;
+    const unit = incompleteSupplies ? undefined :
+      savedUnit ?? (stored !== undefined && qty ? Math.round(stored / qty) : breakdown ?? standaloneCost);
     const conflict = stored !== undefined && savedUnit !== undefined && times(unit) !== stored;
     const cost = conflict || !qty ? undefined : stored ?? times(unit);
     const fees = sum([amounts.get("管理费用"), amounts.get("税费")]);

@@ -5002,12 +5002,19 @@ class Handler(BaseHTTPRequestHandler):
                 db.execute("BEGIN")
                 result = standard_library.read(db, COMPANY, query, edit_tree)
                 result["review"] = manager
+                result["canSetRate"] = "auxiliary" in allowed
                 result["previewModels"] = price_library.can_preview_models(self.role, office=office)
                 standard_library.describe_assembly(db, COMPANY, result, self.catalog_assets)
             elif self.command == "GET" and action == "bom":
                 result = material_bom.read(db, COMPANY, self.owner, query, self.role != "engineering")
             elif self.command == "GET" and action == "rates":
-                result = price_library.price_changes.history(db, COMPANY, query.get("id", [""])[0], allowed)
+                if query.get("scope") == ["assembly"]:
+                    import assembly_rates
+                    need("auxiliary" in allowed, "当前岗位无权查看标配单价。", 403)
+                    db.execute("BEGIN")
+                    result = assembly_rates.listing(db, COMPANY, details=True)
+                else:
+                    result = price_library.price_changes.history(db, COMPANY, query.get("id", [""])[0], allowed)
             elif self.command == "GET" and action == "standards":
                 result = price_library.standards.history(db, COMPANY, query.get("id", [""])[0])
             elif self.command == "GET" and action == "directory":
@@ -5076,6 +5083,7 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == "configuration":
                         result = standard_library.save(db, COMPANY, data, actor, now())
                         result["review"] = manager
+                        result["canSetRate"] = "auxiliary" in allowed
                         result["previewModels"] = price_library.can_preview_models(self.role, office=office)
                         standard_library.describe_assembly(db, COMPANY, result, self.catalog_assets)
                     elif action == "configuration-preview":
@@ -5111,7 +5119,12 @@ class Handler(BaseHTTPRequestHandler):
                     elif action == "simulate":
                         result = price_library.standards.preview(db, COMPANY, data, self.role != "engineering")
                     elif action == "rates":
-                        result = price_library.price_changes.apply(db, COMPANY, data, actor, allowed)
+                        if "assemblyRate" in data:
+                            import assembly_rates
+                            need("auxiliary" in allowed, "当前岗位无权维护标配单价。", 403)
+                            result = assembly_rates.save(db, COMPANY, data, actor)
+                        else:
+                            result = price_library.price_changes.apply(db, COMPANY, data, actor, allowed)
                     elif action == "linkage":
                         result = ae_linkage.save(db, COMPANY, data, actor, now())
                     elif action == "fitting":

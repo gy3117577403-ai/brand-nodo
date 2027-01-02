@@ -1,0 +1,30 @@
+.arc-workbench-theme.ar-dialog{
+  width:min(540px,calc(100vw - 28px));max-height:90dvh;color:#123743;
+  background:linear-gradient(135deg,#fffffff7,#f1f9fbf7);border:1px solid #cee3e9;
+  box-shadow:0 16px 55px #0d455426;backdrop-filter:blur(14px);
+  font:500 14px/1.55 "Noto Serif SC","Noto Serif CJK SC",SimSun,serif;font-variant-numeric:tabular-nums
+}
+.ar-body{display:grid;gap:14px;min-width:0}
+.ar-list{display:grid;gap:5px}
+.ar-list button,.ar-revision,.ar-body summary,.ar-body [role=status],.ar-edit,.ar-edit>div{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap
+}
+.ar-list button,.ar-revision{justify-content:space-between}
+.ar-list button{border:1px solid transparent;border-radius:9px;background:#ffffff96;font:inherit;color:#183c49;
+  padding:9px 12px;text-align:left;cursor:pointer;transition:background 140ms,border-color 140ms}
+.ar-list button:hover{background:#eef7f9}
+.ar-list button[aria-pressed=true]{background:#dff2f2;color:#005962;box-shadow:inset 3px 0 #047884;border-color:#a5d2d7;font-weight:650}
+.ar-list small,.ar-body p,.ar-revision{font-size:13px;color:#44616f}
+.ar-body p{margin:7px 0 0}
+.ar-list strong{font-size:13px;color:#00636d}
+.ar-list [data-missing=true],.ar-body [role=alert]{color:#8b4808}
+.ar-body [role=alert] button{margin-inline-start:8px;color:#00636d;text-decoration:underline}
+.ar-edit{border-top:1px solid #d2e5e9;padding-block:14px 6px}
+.ar-edit label{flex:1;min-width:9em;font-weight:650}
+.ar-edit>div{background:white;border-radius:8px;border:1px solid #b9d1db;padding-inline:10px;font-size:13px;color:#486472}
+.ar-edit>div:focus-within{border-color:#027883;box-shadow:0 0 0 3px #007b8815}
+.ar-edit input{border:0;outline:0;background:none;color:#143641;font:600 15px/34px "Segoe UI",sans-serif;width:100px;padding:0}
+.ar-body summary,.ar-body [role=status]{color:#00636d;font-weight:600}
+.ar-body summary{cursor:pointer;margin-top:12px;padding-top:10px;border-top:1px solid #d7e6ea}
+.ar-revision{margin-top:6px;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:reduce){.ar-list button{transition:none}}

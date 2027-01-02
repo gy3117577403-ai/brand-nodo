@@ -2,7 +2,7 @@ import type {ConfigBook, ConfigItem, ConfigNode, Quantity, StockRef} from "./sta
 import {nodeKeys, problems, type Hand, type Match, type UnitRow} from "./assembly-readout";
 
 export const kindTitle=(k:string)=>k==="auxiliary"?"采购件":k==="accessory"?"自制件":
-  k==="process"?"工艺":k==="kit"?"套件":k==="inner"?"配套件":"结构件";
+  k==="process"?"工艺辅材":k==="kit"?"套件":k==="inner"?"配套件":"结构件";
 export const scopeOf=(hand:Hand)=>hand==="both"?"AE-202":"AE-101:"+hand;
 export const unique=<T,>(values:T[])=>[...new Set(values)];
 export type Line=UnitRow & {items:ConfigItem[]; stock:StockRef[]; paths:ConfigNode[]; owner?:string; rule?:boolean};
@@ -38,7 +38,9 @@ export function actualLines(book:ConfigBook,rows:UnitRow[]):Line[]{
     const products=item?[item]:[];
     const stock=refs(book,products);
     const missing=stock.filter(s=>s.kind==="auxiliary"&&!s.priceReady&&!s.plate);
-    const costStatus=missing.length?"待补单价":r.costStatus;
+    const missingRate=item?.kind==="process"&&!item.priced;
+    const formula=stock.some(s=>!s.plate&&s.kind==="accessory"&&!s.fixed&&!s.bound);
+    const costStatus=missing.length||missingRate?"待补单价":r.costStatus||(formula?"待补公式":undefined);
     const errors=unique([...r.errors,...(costStatus?.startsWith("待")?[costStatus]:[])]);
     return {...r,items:products,stock,paths,costStatus,errors,owner:r.parents[0]};
   });
@@ -88,7 +90,7 @@ export function directory(book:ConfigBook,hand:Hand):Line[] {
       ...parts.filter(p=>p.technical&&!p.configured).map(p=>p.why||"当前门型未配置装配规则"),
       ...keys.filter(k=>!index.has(k)).map(()=>"物料已失效或未绑定"),
       ...(primary?.kind==="kit"&&primary.parts?.length!==2?["套件缺少分件"]:[]),
-      ...(process&&!primary.priced?["待补工艺费率"]:[])]);
+      ...(process&&!primary.priced?["待补单价"]:[])]);
     const unit=primary?.unit||"件";
     const counts=unique((path.rules.length?path.rules:[path]).map(c=>quantity(c.qty,doors,unit)));
     const nums=counts.map(t=>Number(t.split(" ")[0])).sort((a,b)=>a-b);

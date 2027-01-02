@@ -174,7 +174,7 @@ def calculate(db, company, sheet, selected, catalog, *, standalone=False, revisi
     for kit in (supplies or {}).get("rows", ()):
         key = kit["key"]
         inner = key.startswith("inner:")
-        if key.startswith("bom:") or key in seen or (not kit.get("id") and not inner):
+        if kit.get("rateOnly") or key.startswith("bom:") or key in seen or (not kit.get("id") and not inner):
             continue
         seen.add(key)
         part = dict(kit, path=key, perUnit=kit["quantity"])

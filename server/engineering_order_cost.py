@@ -191,6 +191,12 @@ def _display_items(entries):
         else:
             item = {k: entry[k] for k in ("name", "quantity", "unit", "amount", "issue", "code", "reference",
                                           "stockKind", "fittedSpec") if k in entry}
+            if entry.get("measure") == "metre" and entry.get("metres") is not None:
+                item.update(quantity=entry["metres"], unit="米")
+                if entry.get("unitPrice") is not None:
+                    item["unitPrice"] = entry["unitPrice"]
+                if entry.get("paths"):
+                    item["paths"] = entry["paths"]
             if entry.get("costComponents"):
                 item["costComponents"] = [dict(name=part["name"], amount=part["amount"])
                                           for part in entry["costComponents"]]
