@@ -18,7 +18,7 @@ function RuleSource({entry,rule}:{entry:CabinetEntry;rule:RoofRules}){
   return <Dialog>
     <DialogTrigger asChild><button className="cpr-source" type="button"><BookOpen/>查看装配规则</button></DialogTrigger>
     <DialogContent title="焊接式防雨顶 · 装配规则" className="arc-workbench-theme eng-theme cpr-dialog"
-      description={"装配规则库 / PDF 试装规则 / 第 "+record.revision+" 版"} closeLabel="关闭装配规则">
+      description={"三维装配规则 / PDF 试装规则 / 第 "+record.revision+" 版"} closeLabel="关闭装配规则">
       <div className="cpr-reference">
         <p>{entry.p.code}　·　{scope.replace(":left"," 左开").replace(":right"," 右开")}　·　{dims.width} × {dims.height} × {dims.depth} mm</p>
         <h4>本次计算采用的规则</h4>
@@ -37,7 +37,7 @@ function RuleSource({entry,rule}:{entry:CabinetEntry;rule:RoofRules}){
           ["固定板槽孔","横向 "+v.slotX+" × 纵向 "+v.slotY+" mm"],
           ["配套",params.kit+" × "+params.quantity+" 套"]
         ]}/>
-        <p>{entry.roofMode==="fitted"?"当前工程已引用此版规则。":"应用后由当前工程引用此版规则。"}修改规则请到装配规则库另存版本。</p>
+        <p>{entry.roofMode==="fitted"?"当前工程已引用此版规则。":"应用后由当前工程引用此版规则。"}修改规则请到三维装配规则另存版本。</p>
       </div>
     </DialogContent>
   </Dialog>;

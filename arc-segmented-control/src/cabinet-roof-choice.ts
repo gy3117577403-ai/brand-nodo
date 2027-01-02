@@ -25,7 +25,7 @@ export function roofScope(d:CabinetDraft){
 
 export function requireRoofRule(book:{history?:{revision:number}[];scopes?:string[]},scope:string){
   if(!book.scopes?.includes(scope)||!book.history?.some(r=>r.revision===2))
-    throw Error("未找到适用于本柜的防雨顶 R2，请在装配规则库核对试装版本。");
+    throw Error("未找到适用于本柜的防雨顶 R2，请在三维装配规则核对试装版本。");
 }
 
 type TrialRoof=OutfitPart & {roofRevision?:number;roofSeat?:{drop:number}};

@@ -9,16 +9,20 @@ import { Select } from "./arc/select/select";
 import type { Condition, ConfigItem, ConfigNode, ConfigRule, Quantity } from "./standard-api";
 import profile from "./ae-linkage.json" with {type:"json"};
 import { aeKitPartName } from "./ae-kits";
+import {Tiers} from "./assembly-rule-tiers";
+import {names as modes,byId,describeRule,tierAxis} from "./assembly-rule-text";
 import "./standard-node-editor.css";
 
 type Props = {
+  hit?:number;
+  material:string;
+  tryMaterial:(value:string)=>void;
   node: ConfigNode;
   nodes: ConfigNode[];
   items: ConfigItem[];
   onChange: (node: ConfigNode) => void;
   readOnly: boolean;
 };
-const modes = { group: "分组", standard: "标配", optional: "选配", conditional: "规则搭配", linked: "自动联动" };
 const quantities = { fixed: "固定数量", door: "按门数", follow: "随上级数量", length: "按实际长度", model: "技术模型用量" };
 const fields: Record<string, string> = {
   width: "柜体宽度", height: "柜体高度", depth: "柜体深度", thickness: "板厚",
@@ -165,9 +169,9 @@ function RuleDialog({ node, nodes, items, onChange, readOnly }: Props) {
     else close();
   }}>
     <DialogTrigger asChild>
-      <Button variant="secondary"><Settings2 size={15} />{readOnly ? "查看规则" : "编辑规则"}（{node.rules.length}）</Button>
+      <Button variant="secondary"><Settings2 size={15} />{readOnly ? "查看全部条件" : "高级条件"}（{node.rules.length}）</Button>
     </DialogTrigger>
-    <DialogContent className="arc-workbench-theme snde-dialog" title="规则搭配" description={node.name} closeLabel="关闭"
+    <DialogContent className="arc-workbench-theme snde-dialog" title="高级条件" description={node.name} closeLabel="关闭"
       onEscapeKeyDown={e => {
         if (e.target instanceof HTMLInputElement && e.target.getAttribute("aria-expanded") === "true") e.preventDefault();
       }}>
@@ -245,29 +249,35 @@ export function StandardNodeEditor(props: Props) {
         position.id === "inner:strip" ? "选配时自动带入弯角件" : "随内门板选配"}</span>
     </section>;
   }
+  const singleKit=items.find(i=>i.kind==="kit"&&(node.itemId===i.id||node.rules.length===1&&node.rules[0].itemId===i.id));
   const parent = nodes.find(n => n.id === node.parent);
   const onInner = items.some(item => item.id === parent?.itemId && item.code === profile.innerDoor.codes.leaf);
   const positions = new Set(items.filter(i => i.kind === "inner").map(i => i.id));
   const available = items.filter(i => !positions.has(i.id) || onInner && !nodes.some(n => n.itemId === i.id));
   const ruled = node.mode === "conditional" || node.mode === "optional" && node.rules.length > 0;
-  return <section className="snde-editor" aria-label="配置属性">
-    <div className="snde-row"><h3>配置属性</h3>
+  return <section className="snde-editor" aria-label="装配设置">
+    <div className="snde-row"><h3>装配设置</h3>
       <Checkbox label="启用" disabled={readOnly} checked={node.enabled} onCheckedChange={enabled => update({ enabled: !!enabled })} />
     </div>
-    <Input label="节点名称" value={node.name} disabled={readOnly} maxLength={120} onChange={e => update({ name: e.target.value })} />
-    <Select label="配置方式" value={node.mode} disabled={readOnly} popupClassName="arc-workbench-theme"
+    <Input label="规则名称" value={node.name} disabled={readOnly} maxLength={120} onChange={e => update({ name: e.target.value })} />
+    <Select label="装配方式" value={node.mode} disabled={readOnly} popupClassName="arc-workbench-theme"
       options={choices(modes).map(o => ({ ...o, disabled: o.value === "linked" && !node.parent }))}
       onValueChange={value => setMode(value as ConfigNode["mode"], value === "conditional" || value === "optional" && ruled)} />
-    {node.mode === "optional" && <Checkbox label="按规则搭配" checked={ruled} disabled={readOnly}
+    {node.mode === "optional" && <Checkbox label="根据条件选择物料和用量" checked={ruled} disabled={readOnly}
       onCheckedChange={checked => setMode("optional", !!checked)} />}
     {pending && <div className="snde-confirm" role="alert">
       <span>切换后将清除现有规则，继续吗？</span>
       <Button variant="secondary" size="sm" onClick={() => setPending(undefined)}>取消</Button>
       <Button variant="danger" size="sm" disabled={readOnly} onClick={() => update(pending)}>确认切换</Button>
     </div>}
+    {singleKit&&<small>{singleKit.name} · 每套 {singleKit.parts?.length||0} 件 · {singleKit.parts?.map(p=>p.name).join("、")}</small>}
     {node.mode !== "group" && <>
-      {ruled ? <RuleDialog {...props} items={items.filter(i => !positions.has(i.id))}
-          nodes={nodes.filter(n => !positions.has(n.itemId))} /> :
+      {ruled ? <>
+        {tierAxis(node)?<Tiers {...props}/>:<div className="ar-terms">
+          {node.rules.map((r,i)=><div key={i} data-hit={i===props.hit}>{describeRule(r,node,nodes,byId(items))}</div>)}
+        </div>}
+        <RuleDialog {...props} items={items.filter(i => !positions.has(i.id))}
+          nodes={nodes.filter(n => !positions.has(n.itemId))} /></> :
         <MaterialFields node={node} readOnly={readOnly} items={available} target={node} update={delta => {
           const item = items.find(p => p.id === delta.itemId);
           if (item?.kind === "inner") {

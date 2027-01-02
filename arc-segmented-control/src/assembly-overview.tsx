@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import {ArrowUpRight,Box,ChevronDown,ChevronRight,Download,Ellipsis,Network,Package,RotateCcw,
   SlidersHorizontal,X,Search,CircleAlert,ShieldCheck,CornerDownRight} from "lucide-react";
@@ -90,7 +90,7 @@ function InspectPanel({book,spec,findings,report,review,reveal,trial}:{book:Conf
   findings:Finding[];report:Report;review:boolean;reveal:(key:string)=>void;trial?:ConfigResult}){
   return <div className="ab-scroll ab-audit">
     <div className="std-head"><h3>当前门型 · {findings.length} 项待核对</h3>
-      {review&&<a href={libraryLink()} target="_blank" rel="noopener">装配规则库 <ArrowUpRight size={14}/></a>}</div>
+      {review&&<a href={libraryLink()} target="_blank" rel="noopener">三维装配规则 <ArrowUpRight size={14}/></a>}</div>
     {!findings.length&&<p className="ab-pass"><ShieldCheck/>{trial?"当前配置与模型关联未发现冲突":"核对生效规则中…"}</p>}
     {findings.map(f=><div className="ab-fault" key={f.id}>
       <b>{f.name}</b><span>{f.issue}</span>
@@ -124,6 +124,12 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
   }
   const focus=(id:string)=>fit({active:id});
   const checking=page==="checks",list=page==="summary",stage=page==="stage",matrix=page==="compare";
+  const listPosition=useRef<Record<string,number>>({});
+  const listArea=useRef<HTMLDivElement>(null);
+  const place=book.target+"/"+hand+"/"+String(measured);
+  useLayoutEffect(()=>{
+    if(list&&listArea.current)listArea.current.scrollTop=listPosition.current[place]||0;
+  },[list,place]);
   const needed=measured||stage||checking;
   const input=useMemo(()=>({spec,target:book.target,picks}),[spec,book,picks,refresh]);
   const report=input===current?.input?current.data:undefined;
@@ -236,7 +242,7 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
         {measured&&(picks.length>0||undo)&&<div className="ad-chips">
           {undo&&<button onClick={revert}><RotateCcw/>撤销试装</button>}
           {!!picks.length&&<button onClick={()=>change()}>清除试装</button>}</div>}
-        <div className="ab-scroll ab-list">
+        <div className="ab-scroll ab-list" ref={listArea} onScroll={e=>{listPosition.current[place]=e.currentTarget.scrollTop;}}>
           <div className="ad-grid ad-label"><span>物料 / 套件</span><span>物料类型</span><span>每台用量</span>
             <span>装配方式</span><span>三维规则</span><span>成本归属</span><span>操作</span></div>
           {sections.map(({name,entries})=>{
@@ -260,6 +266,8 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
                 const label=foam?"工艺轨迹":ready?"有装配规则":r.id.startsWith("@inner/")||r.items[0]?.kind==="inner"?"随内门":"需核对三维规则";
                 const select=()=>{focus(detailKey(r));show(r.id);};
                 const preview=()=>locate(hand,detailKey(r));
+                const ruleId=r.node||r.paths[0]?.id;
+                const editableRule=ruleId&&book.nodes.some(n=>n.id===ruleId)?ruleId:undefined;
                 return <div className="ad-grid ad-line" key={r.id} data-current={mark||active===detailKey(r)||active===r.id}>
                   <div className="ad-title">
                     {book.review&&<span className="ad-tick">{movable&&<input type="checkbox" checked={mark} disabled={!manage}
@@ -274,7 +282,8 @@ export function AssemblyOverview({book,spec,setSpec,reveal,page,go,entry,locate,
                     {typeName(r)}<ChevronDown/></Menu.Trigger><Menu.Portal><Menu.Content className="ad-menu" sideOffset={4}>{move.options([r])}</Menu.Content></Menu.Portal></Menu.Root>:
                     <span>{typeName(r)}</span>}
                   <button className="ad-qty" onClick={select} title={r.why}>{r.qty}</button>
-                  <button data-role={r.role} className="ad-method" onClick={select}>{r.owner&&r.role==="linked"?"随主件":modes[r.role]}</button>
+                  <button data-role={r.role} className="ad-method" title={editableRule?"定位装配规则":"查看装配依据"}
+                    onClick={()=>{if(editableRule){focus(detailKey(r));reveal(editableRule);}else select();}}>{r.owner&&r.role==="linked"?"随主件":modes[r.role]}</button>
                   <button className="ad-model" data-missing={label==="需核对三维规则"} onClick={select} aria-label={label} title={label}>
                     {label==="需核对三维规则"?<CircleAlert/>:ready?<Box/>:<Network/>}</button>
                   {foam&&book.canSetRate?<button className="ad-cost ar-link" title="查看或修改 R6 每米单价" onClick={()=>rates("foam")}>

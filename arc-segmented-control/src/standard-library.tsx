@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Calculator, ChevronDown, ChevronRight, CircleAlert, Copy, FolderTree, History, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, CircleAlert, Copy, History, Plus, Search, Trash2 } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
-import { StandardNodeEditor } from "./standard-node-editor";
+import {RuleBoard} from "./assembly-rules";
+import {NewRule} from "./assembly-rule-new";
+import {errorOwners,localIssues,sampleName,sampling} from "./assembly-rule-text";
 import { materialsChanged, notifyMaterialsChanged } from "./material-events";
 import { loadBook, previewBook, saveBook, type ConfigBook, type ConfigNode, type ConfigResult, type ConfigSpec } from "./standard-api";
 import profile from "./ae-linkage.json" with {type:"json"};
-import { PanelLeft, GitCompare, ClipboardCheck, Network, ListTree, Box, Columns3, Check, X } from "lucide-react";
+import { PanelLeft, ClipboardCheck, Network, ListTree, Box, Columns3, Check, X } from "lucide-react";
 import {AssemblyOverview, type AssemblyPage} from "./assembly-overview";
-import {hands, doors, forDoor, modelOf, type Hand} from "./assembly-readout";
+import {hands, doors, forDoor, modelOf, nodeKeys, type Hand} from "./assembly-readout";
 import {Boundaries, CompareRevision, dependents, Diff, Reuse} from "./assembly-rule-tools";
 import "./standard-library.css";
 
@@ -17,7 +19,6 @@ function leafWidth(width:number,doors:number) {
   return Math.max(0, (width-outerDoorRule.sideGap*2-(doors===2 ? outerDoorRule.middleGap : 0))/doors);
 }
 
-const modes = {group:"分组", standard:"标配", conditional:"条件标配", linked:"跟随主件", optional:"选配"};
 const failure = (error:unknown) => error instanceof Error ? error.message : "请求失败，请重试";
 const newId = () => "n" + Array.from(crypto.getRandomValues(new Uint32Array(3)), i => i.toString(36)).join("");
 function initialSpec(target:string):ConfigSpec {
@@ -116,13 +117,20 @@ function Trial({spec, nodes, target, change}:{spec:ConfigSpec; nodes:ConfigNode[
   </>;
 }
 
-type Panel = "reuse"|"trial"|"history"|"publish"|"delete"|"leave"|"restore"|"check";
+type Snapshot={nodes:ConfigNode[];focus:string;spec:ConfigSpec};
+type Panel = "new"|"changes"|"reuse"|"trial"|"history"|"publish"|"delete"|"leave"|"restore"|"check";
 type Guard = { current: ((leave:()=>void)=>void) | null };
 export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean;start?:{target:string;item:string}}) {
   const [book,setBook] = useState<ConfigBook>();
   const [nodes,setNodes] = useState<ConfigNode[]>([]);
   const [focused,setFocused] = useState("");
-  const [fold,setFold] = useState<Set<string>>(new Set());
+  const [past,remember]=useState<Snapshot[]>([]);
+  const [base,begin]=useState<Snapshot>();
+  const [back,fromList]=useState(false);
+  const [parentId,parentFor]=useState("");
+  const [notice,announce]=useState("");
+  const [attempt,tryAgain]=useState(0);
+  const [paired,setPaired]=useState<ConfigResult>();
   const [filter,setFilter] = useState("");
   const [panel,show] = useState<Panel>();
   const [busy,setBusy] = useState("读取配置");
@@ -153,7 +161,7 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
   const current = nodes.find(n=>n.id===focused);
   const [changed,markChanged] = useState(false);
   const publishing = useRef(false);
-  const dirty = !!book && nodes !== book.nodes;
+  const dirty = !!book && nodes !== book.nodes && JSON.stringify(nodes)!==JSON.stringify(book.nodes);
   const editable = !!book?.editable && !busy;
   const ask = (action:()=>void) => {
     if (busy) return;
@@ -174,8 +182,9 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     const direction=hand??(next.target==="AE-202"?"both":liveSpec.hinge==="right"?"right":"left");
     const context=ae?forDoor(liveSpec,direction):initialSpec(next.target);
     if(ae)setLiveSpec(context);
-    setFocused("");inspect(false);setFold(new Set());setSpec(context);
-    if(!ae||historical)go("rules");
+    setFocused("");inspect(false);remember([]);begin(undefined);fromList(false);setSpec(context);announce("");
+    const opening=new URLSearchParams(location.search);
+    if(!ae||historical||page==="rules"||!book&&opening.get("assembly")==="rules")go("rules");
     else if(!hand||page==="stage"&&!next.previewModels)go("summary");
     compare(0);
     setResult(undefined);show(undefined);
@@ -189,20 +198,44 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
       const next=await loadBook(target,controller.signal,revision);
       if(!controller.signal.aborted) {
         if(book?.target===next.target&&!revision&&!hand&&!dirty){
-          markChanged(false);setBook(next);setNodes(next.nodes);setResult(undefined);
+          markChanged(false);setBook(next);setNodes(next.nodes);setResult(undefined);remember([]);begin(undefined);
           if(!next.previewModels&&page==="stage")go("summary");
         }else adopt(next,revision!==undefined,hand);
         if(hand&&position&&next.previewModels){go("stage");setEntry({key:position,hand});}
         if(!book && start?.item) {
           const item=next.items.find(i=>i.parts?.some(part=>part.id===start.item))?.id ?? start.item;
           const node=next.nodes.find(n=>n.itemId===item || n.rules.some(r=>r.itemId===item));
-          if(node) reveal(node.id);
+          if(node){go("rules");setFocused(node.id);inspect(true);}
         }
       }
     } catch(e) {if(!controller.signal.aborted) setError(failure(e));}
     finally {if(!controller.signal.aborted) setBusy("");}
   }
-  useEffect(()=>{void read(start?.target);return ()=>token.current?.abort();},[]);
+  useEffect(()=>{
+    const url=new URLSearchParams(location.search);
+    const requested=url.get("assembly")==="rules"&&url.get("cabinet")==="AE";
+    const direction=requested?"left":undefined;
+    void read(start?.target||(requested?"AE-101":undefined),undefined,start?.target?undefined:direction);
+    return ()=>token.current?.abort();
+  },[]);
+  useEffect(()=>{
+    if(!notice)return;
+    const timer=window.setTimeout(()=>announce(""),3200);
+    return ()=>clearTimeout(timer);
+  },[notice]);
+  useEffect(()=>{
+    if(panel!=="trial"||!book)return;
+    const controller=new AbortController();
+    let timeout:number|undefined;
+    setResult(undefined);setError("");
+    const wait=window.setTimeout(()=>{
+      timeout=window.setTimeout(()=>{controller.abort();setError("试算超时，请重试");},12000);
+      previewBook(book.target,nodes,spec,controller.signal).then(value=>{
+        if(!controller.signal.aborted)setResult(value);
+      }).catch(e=>{if(!controller.signal.aborted)setError(failure(e));}).finally(()=>clearTimeout(timeout));
+    },300);
+    return ()=>{clearTimeout(timeout);clearTimeout(wait);controller.abort();};
+  },[panel,book,nodes,spec,attempt]);
 
   useEffect(()=>{
     const update=()=>{if(!publishing.current)markChanged(true);};
@@ -216,20 +249,38 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     }
   },[changed,book,dirty,busy,panel]);
   function edit(next:ConfigNode[],active=focused) {
-    setNodes(next);setFocused(active);setResult(undefined);setError("");
+    if(properties&&!base&&active===focused)begin(checkpoint());
+    remember(old=>[...old.slice(-39),{nodes,focus:focused,spec}]);
+    setNodes(next);setFocused(active);setResult(undefined);setError("");announce("");
     const ids=new Set(next.map(n=>n.id));
     setSpec({...spec,selected:spec.selected.filter(id=>next.some(n=>n.id===id && n.mode==="optional")),
       measurements:Object.fromEntries(Object.entries(spec.measurements).filter(([key])=>ids.has(key)))});
   }
-  function add(parent="") {
-    const id = newId();
-    const node:ConfigNode={id,parent,name:"新配置",mode:"standard",itemId:"",qty:{type:"fixed",value:1},
-      enabled:true,replaceable:false,rules:[]};
-    const next=new Set(fold);next.delete(parent);setFold(next);edit([...nodes,node],id);
-    inspect(true);scrollToNode(id);
+  function checkpoint(){return {nodes,spec,focus:focused};}
+  function undoStep(){
+    const prior=past[past.length-1];
+    if(!prior||busy)return;
+    remember(past.slice(0,-1));
+    setNodes(prior.nodes);setSpec(book?.target==="AE-101"?{...prior.spec,hinge:spec.hinge}:prior.spec);setFocused(prior.focus);
+    inspect(false);begin(undefined);setResult(undefined);setError("");announce("已撤销上一步");
   }
-  function duplicate() {
-    if(!current)return;
+  function finish(cancel=false){
+    if(busy)return;
+    if(cancel&&base&&base.nodes!==nodes){
+      const at=past.findIndex(h=>h.nodes===base.nodes);
+      remember(at<0?[]:past.slice(0,at));
+      setNodes(base.nodes);setSpec(base.spec);setResult(undefined);setError("");
+      announce("已取消本次编辑");
+    }else if(base&&base.nodes!==nodes)announce("已加入编辑区，尚未发布");
+    inspect(false);begin(undefined);
+  }
+  function add(parent:string){parentFor(parent);show("new");}
+  function create(value:Omit<ConfigNode,"id">){
+    const id=newId();
+    begin(checkpoint());edit([...nodes,{...value,id}],id);inspect(true);show(undefined);
+  }
+  function duplicate(current:ConfigNode) {
+    begin(checkpoint());
     const ids = new Map([...branch(nodes,current.id)].map(id=>[id,newId()]));
     const cloned=nodes.filter(n=>ids.has(n.id)).map(n=>({...n,id:ids.get(n.id)!,parent:ids.get(n.parent)??n.parent,
       name:n.id===current.id ? n.name+" 副本" : n.name,
@@ -237,15 +288,12 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
         {...c,value:ids.get(String(c.value))??c.value}:c))}))}));
     const id=ids.get(current.id)!;
     edit([...nodes,...cloned],id);
-    inspect(true);scrollToNode(id);
+    inspect(true);
   }
-  function scrollToNode(id:string) {
-    window.requestAnimationFrame(()=>document.getElementById("std-"+id)?.scrollIntoView({block:"nearest"}));
-  }
-  function reveal(id:string) {
-    go("rules");
-    setFold(new Set());setFocused(id);show(undefined);
-    inspect(true);scrollToNode(id);
+  function reveal(id:string){
+    if(page==="summary"&&book)fromList(true);
+    if(id!==focused||!properties||!base)begin(checkpoint());
+    go("rules");setFocused(id);show(undefined);setError("");inspect(true);
   }
   if (!book) return <div className="std-actions">{busy ? <Loading label={busy}/> : <>
     <span role="alert">{error}</span><Button size="sm" onClick={()=>read()}>重试</Button></>}</div>;
@@ -257,7 +305,10 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     if(hand===liveSpec.hinge||busy)return;
     const next=modelOf(hand);
     if(next!==target)ask(()=>read(next,undefined,hand));
-    else {setLiveSpec(forDoor(liveSpec,hand));setSpec(forDoor(spec,hand));}
+    else {
+      setLiveSpec(forDoor(liveSpec,hand));setSpec({...forDoor(spec,hand),selected:spec.selected});
+      if(base)begin({...base,spec:{...forDoor(base.spec,hand),selected:base.spec.selected}});
+    }
   };
   const locate=(hand:Hand,key:string)=>{
     if(busy||!book.previewModels)return;
@@ -274,6 +325,7 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     published ? "已发布 V"+published : book.source ? "默认配置" : "未配置";
   const versions = revision && revision!==published ? "草稿 V"+revision+" · "+live : live;
   const catalog = new Map(items.map(p=>[p.id,p]));
+  const kit = (n:ConfigNode) => nodeKeys(n).some(id=>catalog.get(id)?.kind==="kit");
   const innerSlot = (n:ConfigNode) => catalog.get(n.itemId)?.kind === "inner";
   const matches = (t:ConfigBook["targets"][number]) => [t.name,t.code,t.displayCode,t.parent].join(" ").toLowerCase().includes(filter.trim().toLowerCase());
   const groups = targets.filter(t=>!t.parent || !targets.some(p=>p.code===t.parent)).map(t=>{
@@ -287,51 +339,43 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
     [next[a],next[b]]=[next[b],next[a]];
     edit(next);
   }
-  function walk(parent:string, depth=0):React.ReactNode {
-    return nodes.filter(n=>n.parent===parent).map(n=>{
-      const leaf = !nodes.some(child=>child.parent===n.id);
-      const folded=fold.has(n.id);
-      return <li key={n.id}>
-        <div id={"std-"+n.id} className="std-node" data-current={properties&&focused===n.id} style={{paddingInlineStart:6+Math.min(depth,5)*14}}>
-          {!leaf ? <button className="std-icon" aria-label={(folded?"展开":"收起")+n.name} aria-expanded={!folded}
-            onClick={()=>{const next=new Set(fold);if(folded)next.delete(n.id);else next.add(n.id);setFold(next);}}>
-            {folded?<ChevronRight size={15}/>:<ChevronDown size={15}/>}</button> : <span className="std-tick"/>}
-          <button className="std-name" aria-pressed={properties&&focused===n.id} onClick={()=>{setFocused(n.id);inspect(true);}}>
-            <span>{n.name||"未命名"}</span>
-            <small data-kind={n.enabled?n.mode:"off"}>{n.enabled?modes[n.mode]:"已停用"}</small>
-          </button>
-          {book?.editable&&!innerSlot(n)&&<button className="std-icon" aria-label={"给"+n.name+"添加下级"} title="添加下级"
-            disabled={!!busy} onClick={()=>add(n.id)}><Plus size={16}/></button>}
-        </div>
-        {!leaf&&!folded&&<ul>{walk(n.id,depth+1)}</ul>}
-      </li>;
-    });
-  }
   async function check(intent:"trial"|"publish"|"check") {
-    setBusy(intent==="trial"?"正在试算":"检查配置");setError("");setResult(undefined);show(intent);
-    setPrior(undefined);
-    try {
-      const [after,before]=await Promise.all([previewBook(target,nodes,spec),
-        intent==="publish"&&book?.liveNodes.length?previewBook(target,book.liveNodes,spec).catch(()=>undefined):undefined]);
-      setPrior(before);setResult(after);
+    setError("");setResult(undefined);show(intent);
+    if(intent==="trial"){
+      if(properties&&current)setSpec(sampling(current,nodes,spec));
+      return;
     }
-    catch(e){setError(failure(e));}
-    finally{setBusy("");}
+    setBusy("检查配置");
+    setPrior(undefined);setPaired(undefined);
+    const controller=new AbortController();
+    const timer=window.setTimeout(()=>controller.abort(),16000);
+    try {
+      const [after,before,mirror]=await Promise.all([previewBook(target,nodes,spec,controller.signal),
+        intent==="publish"&&book?.liveNodes.length?previewBook(target,book.liveNodes,spec,controller.signal).catch(()=>undefined):undefined,
+        target==="AE-101"&&intent==="publish"?previewBook(target,nodes,{...spec,hinge:spec.hinge==="left"?"right":"left"},controller.signal):undefined]);
+      setPaired(mirror);setPrior(before);setResult(after);
+    }
+    catch(e){setError(controller.signal.aborted?"检查超时，请重新检查。":failure(e));}
+    finally{window.clearTimeout(timer);setBusy("");}
   }
   async function save(publish:boolean) {
+    if(busy||!book?.editable||publishing.current)return false;
+    publishing.current=true;
     setBusy(publish?"正在发布":"保存草稿");setError("");
     try {
       const next=await saveBook(target,revision,nodes,spec,publish);
       setBook(next);setNodes(next.nodes);setResult(undefined);show(undefined);
-      if(publish){
-        publishing.current=true;
-        try{notifyMaterialsChanged();}finally{publishing.current=false;}
-      }
+      remember([]);begin(undefined);inspect(false);markChanged(false);
+      announce((publish?"已发布":"草稿已保存")+" · V"+next.revision);
+      if(publish)notifyMaterialsChanged();
+      return true;
     } catch(e){setError(failure(e));}
-    finally{setBusy("");}
+    finally{publishing.current=false;setBusy("");}
   }
   const close=()=>{if(!busy){show(undefined);setError("");}};
-  const title = {reuse:"复用柜型规则",trial:"配置试算",history:"版本记录",publish:"发布配置",check:"配置检查",delete:"删除配置",leave:"放弃未保存的更改？",restore:"载入历史版本"};
+  const title = {new:"新增装配规则",changes:"对比生效规则",reuse:"复用柜型规则",trial:"实时试算",history:"版本记录",publish:"发布装配规则",check:"配置检查",delete:"删除配置",leave:"放弃未保存的更改？",restore:"载入历史版本"};
+  const conflicts=localIssues(nodes,book);
+  const scopeHint=ae?"柜体自带的安装板由板件规则生成，单独列在装配清单。":"";
   return <section className="std-lib" aria-label="装配库">
     <header className="std-head ab-top">
       <div className="std-actions">
@@ -350,12 +394,13 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
         {ae&&<div className="ab-tabs" aria-label="装配库视图">
           {([["summary","装配清单",ListTree],["rules","装配规则",Network],["stage","三维预览",Box],["compare","门型对比",Columns3]] as const)
             .filter(([id])=>id!=="stage"||book.previewModels).map(([id,name,Icon])=>
-              <button key={id} aria-pressed={page===id} disabled={!!busy} onClick={()=>go(id)}><Icon/>{name}</button>)}
+              <button key={id} aria-pressed={page===id} disabled={!!busy} onClick={()=>{if(id!=="rules"){inspect(false);fromList(false);begin(undefined);}go(id);}}><Icon/>{name}</button>)}
         </div>}
         {ae&&<button className="ab-action" aria-pressed={page==="checks"} disabled={!!busy} onClick={()=>go(page==="checks"?"summary":"checks")}><ClipboardCheck/>装配检查</button>}
         <Button variant="ghost" size="sm" disabled={!!busy} onClick={()=>{compare(0);show("history");}}><History size={15}/> 版本记录</Button>
       </div>
     </header>
+    {notice&&<div role="status" className="ar-flash">{notice}</div>}
     {error&&!panel&&<div role="alert" className="std-actions std-warn">{error}
       <Button variant="secondary" size="sm" onClick={()=>ask(()=>read(target))}>重新读取</Button></div>}
     <div className="ab-layout" data-collapsed={compact}>
@@ -381,75 +426,72 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
       {ae&&<AssemblyOverview book={book} spec={liveSpec} page={page} go={go} entry={entry} locate={locate}
         review={review&&book.review} manage={book.review&&!busy&&!dirty&&!changed} reload={()=>ask(()=>read(target))}
         setSpec={s=>{setLiveSpec(s);setSpec(s);}} reveal={reveal}/>}
-      {rules&&
-      <section className="ab-editor">
-        <div className="std-head ab-editor-tools">
-          <div className="std-actions">
-            {ae&&targets.some(t=>t.code==="AE")&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>ask(()=>read("AE"))}>系列通用规则</Button>}
-            {target==="AE"&&targets.some(t=>t.code==="AE-101")&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>ask(()=>read("AE-101"))}>返回 AE 单门</Button>}
-            {book.editable&&<Button size="sm" variant="ghost" disabled={!editable} onClick={()=>show("reuse")}><GitCompare size={14}/> 复用规则</Button>}
-          </div>
-          <div className="std-actions">
-            <Button variant="secondary" size="sm" disabled={!!busy} onClick={()=>check("check")}>检查冲突</Button>
-            <Button variant="secondary" size="sm" disabled={!!busy} onClick={()=>check("trial")}><Calculator size={15}/> 试算</Button>
-            {book.editable&&<>
-              <Button variant="secondary" size="sm" disabled={!editable||(!dirty&&!book.sample)} onClick={()=>save(false)}>保存草稿</Button>
-              <Button size="sm" disabled={!editable||!nodes.length||(!dirty&&revision===published&&!book.sample)}
-                onClick={()=>check("publish")}>发布</Button>
-            </>}
-          </div>
-        </div>
-        <div className="ab-edit-body" data-open={!!current&&properties}>
-      <section aria-label="装配结构" className="std-tree">
-        <div className="std-head"><h3>装配结构</h3>
-          {book.editable&&<Button size="sm" variant="ghost" disabled={!!busy} onClick={()=>add()}><Plus size={16}/> 添加配置</Button>}</div>
-        {nodes.length?<ul>{walk("")}</ul>:<div className="std-empty"><FolderTree/><p>暂无配置</p></div>}
+      {rules&&<RuleBoard key={target+"/"+liveSpec.hinge} {...{book,nodes,spec,setSpec,dirty,edit,reveal,duplicate,add}}
+        review={review&&book.review} busy={!!busy} paused={!!panel||!!busy} current={properties?current:undefined} close={finish}
+        undo={past.length?undoStep:undefined} remove={n=>{setFocused(n.id);inspect(false);begin(undefined);show("delete");}}
+        other={ae&&targets.some(t=>t.code==="AE")?()=>ask(()=>read("AE")):
+          target==="AE"&&targets.some(t=>t.code==="AE-101")?()=>ask(()=>read("AE-101")):undefined}
+        returnToList={back&&ae?()=>{finish();fromList(false);go("summary");}:undefined}
+        action={key=>{
+          if(key==="changes"||key==="reuse")show(key);
+          else if(key==="save")void save(false);
+          else void check(key);
+        }} manage={<>
         {current&&properties&&book.editable&&<div className="std-manage">
-          <label>上级<select value={current.parent} disabled={!editable||innerSlot(current)} onChange={e=>{
+          <label>归属<select value={current.parent} disabled={!editable||innerSlot(current)} onChange={e=>{
             const parent=e.target.value;
-            edit(nodes.map(n=>n===current?{...n,parent}:n));reveal(current.id);
+            edit(nodes.map(n=>n===current?{...n,parent}:n));
           }}>
             <option value="">顶层</option>
             {nodes.filter(n=>!subtree.has(n.id)&&!innerSlot(n)).map(n=><option key={n.id} value={n.id}>{n.name}</option>)}
           </select></label>
+          {!innerSlot(current)&&<button title="添加下级规则" aria-label="添加下级规则" disabled={!editable} onClick={()=>add(current.id)}><Plus size={15}/></button>}
           <button aria-label="上移" title="上移" disabled={!editable||index<=0} onClick={()=>order(-1)}><ArrowUp size={15}/></button>
           <button aria-label="下移" title="下移" disabled={!editable||index>=siblings.length-1} onClick={()=>order(1)}><ArrowDown size={15}/></button>
-          <button aria-label="复制配置" title="复制配置及下级" disabled={!editable||innerSlot(current)} onClick={duplicate}><Copy size={15}/></button>
+          <button aria-label="复制配置" title="复制配置及下级" disabled={!editable||innerSlot(current)||kit(current)} onClick={()=>duplicate(current)}><Copy size={15}/></button>
           <button aria-label="删除配置" title="删除配置" disabled={!editable} onClick={()=>show("delete")}><Trash2 size={15}/></button>
         </div>}
-      </section>
-        {current&&properties&&<aside className="std-properties">
-          <button className="ab-close" aria-label="收起配置属性" onClick={()=>inspect(false)}>收起 <ChevronRight size={14}/></button>
-          <StandardNodeEditor key={current.id} node={current} nodes={nodes} items={items}
-            readOnly={!editable} onChange={value=>edit(nodes.map(n=>n===current?value:n))}/>
-        </aside>}
-        </div>
-      </section>}
+        </>}/>}
     </div>
     <Dialog open={!!panel} onOpenChange={open=>{if(!open)close();}}>
       <DialogContent className={"arc-workbench-theme std-dialog"+(panel==="trial"?" std-wide":"")}
         title={panel?title[panel]:""} closeLabel="关闭" aria-describedby={undefined}>
+        {panel==="new"&&editable&&<NewRule book={book} nodes={nodes} parent={parentId} apply={create}/>}
+        {panel==="changes"&&<Diff from={book.liveNodes} to={nodes} items={items}/>}
         {panel==="reuse"&&editable&&<Reuse book={book} nodes={nodes} apply={next=>{
-          edit(next,next[0]?.id);setFold(new Set());inspect(false);close();
+          edit(next,next[0]?.id);begin(undefined);inspect(false);close();
         }}/>}
         {panel==="trial"&&<fieldset disabled={!!busy}>
           <Trial key={trialKey} spec={spec} nodes={nodes} target={target} change={next=>{setSpec(next);setResult(undefined);setError("");}}/>
         </fieldset>}
+        {panel==="trial"&&!result&&!error&&<span role="status">正在试算…</span>}
         {busy&&<Loading label={busy}/>}
         {!!error&&<p role="alert" className="std-warn">{error}</p>}
         {panel==="publish"&&<>
           <p>应用于 {target==="AE-101"?"AE 箱左单门和右单门":target==="AE-202"?"AE 箱双开门":label}
             {book.inherited.length?" · 沿用此规则的柜型 "+book.inherited.join("、"):""}。新选型和新装配生效，历史报价和工程修订保持原版本。</p>
-          <Diff from={book.liveNodes} to={nodes}/>
+          <Diff from={book.liveNodes} to={nodes} items={items}/>
+          {result&&<p>{sampleName(spec)} · 命中 {result.rows.length} 条规则
+            {paired&&"　"+(spec.hinge==="left"?"右单门":"左单门")+" · 命中 "+paired.rows.length+" 条规则"}</p>}
+          {scopeHint&&<small>{scopeHint}</small>}
+          {!!paired?.errors.length&&<div role="alert" className="std-warn">{spec.hinge==="left"?"右单门":"左单门"} · {paired.errors.join("、")}</div>}
+          {paired?.warnings.filter(v=>!result?.warnings.includes(v)).map(v=><small key={v}>{spec.hinge==="left"?"右单门":"左单门"} · {v}</small>)}
           {result&&<RuleImpact before={prior} after={result} spec={spec} items={items}/>}
         </>}
         {panel==="check"&&result&&<Boundaries {...{target,nodes,spec}}/>}
         {(panel==="trial"||panel==="check"||panel==="publish")&&result&&<>
           {result.errors.length ? <div className="std-warn" role="alert">
             <strong><CircleAlert size={15}/> 发现 {result.errors.length} 项问题，修改后可发布</strong>
-            {result.errors.map((text,i)=><div key={i}>{text}</div>)}</div> :
-            panel!=="trial"&&<p className="std-ok">未发现规则冲突</p>}
+            {result.errors.map((text,i)=>{
+              const related=errorOwners(text,nodes,catalog);
+              if(text.includes("循环"))related.push(...nodes.filter(n=>conflicts.get(n.id)?.includes("循环")));
+              return <div key={i}>{text} {related.map(n=><Button size="sm" variant="ghost" key={n.id}
+                onClick={()=>reveal(n.id)}>定位{trialName(nodes,n.id,n.name)}</Button>)}</div>;
+            })}</div> :
+            panel!=="trial"&&!paired?.errors.length&&!conflicts.size&&<p className="std-ok">未发现规则冲突</p>}
+          {conflicts.size>0&&!result.errors.length&&[...conflicts].map(([id,msg])=><button key={id} className="std-warn" onClick={()=>reveal(id)}>{labels.get(id)} · {msg}</button>)}
           {result.warnings.length>0&&<div className="std-note">{result.warnings.map((text,i)=><div key={i}>{text}</div>)}</div>}
+          {panel==="trial"&&scopeHint&&<small>{scopeHint}</small>}
           {panel==="trial"&&(result.rows.length>0 ? <div className="std-table">
             <div><strong>匹配配件</strong><strong>每台用量</strong><strong>匹配依据</strong></div>
             {result.rows.map((r,i)=><button key={r.id+i} onClick={()=>reveal(r.id)} title={"定位到"+labels.get(r.id)}>
@@ -459,7 +501,7 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
             </button>)}</div>:!result.errors.length&&<p>当前条件未匹配到配件</p>)}
         </>}
         {panel==="history"&&<>
-          {(!history.length||dirty)&&<Diff from={book.liveNodes} to={nodes}/>}
+          {(!history.length||dirty)&&<Diff from={book.liveNodes} to={nodes} items={items}/>}
           {!history.length&&<p>当前柜型暂无保存记录</p>}
         </>}
         {panel==="history"&&history.map(h=><div key={h.revision}><div className="std-head std-revision">
@@ -474,16 +516,20 @@ export function StandardLibrary({guard,start,review}:{guard:Guard;review:boolean
         <div className="std-actions std-footer">
           <Button size="sm" variant="secondary" disabled={!!busy} onClick={close}>{panel==="leave"?"继续编辑":"关闭"}</Button>
           {panel==="trial"&&<Button size="sm" variant="secondary" disabled={!!busy} onClick={()=>{
-            resetTrial(k=>k+1);setSpec(initialSpec(target));setResult(undefined);setError("");
+            resetTrial(k=>k+1);setSpec(ae?forDoor(initialSpec(target),liveSpec.hinge):initialSpec(target));setResult(undefined);setError("");
           }}>重置参数</Button>}
-          {panel==="trial"&&<Button size="sm" disabled={!!busy} onClick={()=>check("trial")}>重新试算</Button>}
-          {panel==="publish"&&<Button size="sm" disabled={!editable||!result||!!result.errors.length||!!error}
+          {panel==="trial"&&error&&<Button size="sm" onClick={()=>tryAgain(v=>v+1)}>重试</Button>}
+          {panel==="trial"&&!error&&<small>{sampleName(spec)}</small>}
+          {panel==="leave"&&book.editable&&<Button size="sm" disabled={!!busy} onClick={async()=>{
+            const saved=await save(false);if(saved)leave.current();
+          }}>保存草稿后离开</Button>}
+          {panel==="publish"&&<Button size="sm" disabled={!editable||!result||!!result.errors.length||!!paired?.errors.length||!!conflicts.size||!!error}
             onClick={()=>save(true)}>确认发布</Button>}
           {panel==="leave"&&<Button size="sm" variant="danger" onClick={()=>{close();leave.current();}}>放弃修改</Button>}
           {panel==="restore"&&<Button size="sm" disabled={!editable} onClick={()=>read(target,restore)}>确认载入</Button>}
           {panel==="delete"&&<Button size="sm" disabled={!editable||!!blocked.length} variant="danger" onClick={()=>{
             const remaining=nodes.filter(n=>!subtree.has(n.id));
-            edit(remaining,current?.parent||remaining[0]?.id||"");close();
+            edit(remaining,current?.parent||remaining[0]?.id||"");inspect(false);begin(undefined);close();
           }}>确认删除</Button>}
         </div>
       </DialogContent>

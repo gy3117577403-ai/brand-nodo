@@ -73,7 +73,7 @@ export function readRoofRules(sheet:Sheet,d:CabinetDraft,id:string,book:RoofBook
   });
   if(!aligned||holes.length||!same(top.pitchX,dims.width-2*values.inset)||!same(top.pitchY,dims.depth-values.subtract)||
     !same(Math.min(...slots.map(p=>p.x)),values.inset)||!same(top.depth-Math.max(...slots.map(p=>p.y)),values.datum))
-    throw Error("固定板槽孔与柜顶拟开孔未对齐，请在装配规则库核对。");
+    throw Error("固定板槽孔与柜顶拟开孔未对齐，请在三维装配规则核对。");
   const prior=previous?.fixingPlan?.outfit?.parts.find(p=>p.kind==="weld"&&p.item===id);
   if(previous&&!Number.isFinite(prior?.pitchY))
     throw Error("未取得现装防雨顶的孔距，无法比较新版。");

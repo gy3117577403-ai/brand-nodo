@@ -153,8 +153,8 @@ export function MatchDialog({open,close,start}:Props){
       {done?"查看未匹配":"查看已匹配"}</Button>:words?<Button size="sm" variant="secondary" onClick={()=>search("")}>清空搜索</Button>:null}</div>;
 
   return <Dialog open={open} onOpenChange={v=>{if(!v&&!busy)close();}}>
-    <DialogContent title={start?.locate?"装配定位":"装配规则库"} className="arc-workbench-theme fit-dialog mr-dialog am-dialog"
-      data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
+    <DialogContent title={start?.locate?"装配定位":"三维装配规则"} className="arc-workbench-theme fit-dialog mr-dialog am-dialog"
+      data-wide={wide||undefined} closeLabel="关闭三维装配规则" onPointerDownOutside={e=>e.preventDefault()}
       onCloseAutoFocus={e=>{
         const origin=trigger.current;
         const target=origin instanceof HTMLElement&&origin.isConnected&&origin!==document.body?origin:

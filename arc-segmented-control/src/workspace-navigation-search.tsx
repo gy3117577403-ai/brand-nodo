@@ -14,7 +14,7 @@ export interface NavigationSearchResult {
 
 const initials: Record<string, string> = {
   工作台:"gzt sy", 客户:"kh khgl", 数据看板:"sjkb bb", 价格库:"jgk", 物料总库:"wlzk wlk fjk ae",
-  装配库:"zpk zp 标准配置库 bzpzk bpk", 装配规则库:"zpgzk zp", 选型基础库:"xxjck cp xlk", 柜体面价:"gtmj",
+  装配库:"zpk zp 标准配置库 bzpzk bpk", 三维装配规则:"swzpgz zpgzk zp 装配规则库", 选型基础库:"xxjck cp xlk", 柜体面价:"gtmj",
   包装价格:"bzjg", 运费单价:"yfdj", 单据模板:"djmb", 开票信息:"kpxx", 员工账号:"ygzh",
   权限管理:"qxgl", 客诉处理:"kscl zl", 销售报价:"xsbj dbj 报价 待报价", 发起报价:"fqbj xjbj",
   新建订单:"xjdd", 新建客户:"xjkh", 新建合同:"xjht", 新建商机:"xjsj", 新建客诉:"xjks",

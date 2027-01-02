@@ -114,7 +114,7 @@ function Operations({manager:m,canMaintain,manage,rows,kind,query:q}:Props){
   const [audit, showAudit] = useState(false);
   const [rates, showRates] = useState(false);
   return <><Menu title="更多操作" trigger="更多" align="end">
-    {manage&&(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(undefined,false,q.hand)}><FileStack/>装配规则库</Command>}
+    {manage&&(!m.active||isAE(m.filter))&&<Command onClick={()=>m.review(undefined,false,q.hand)}><FileStack/>三维装配规则</Command>}
     {canMaintain&&(!m.active||isAE(m.filter))&&<Command onClick={()=>showRates(true)}><Tag/>AE 标配单价</Command>}
     {canMaintain&&<Command disabled={!rows.some(p=>p.editable&&p.selectable!==false)} onClick={m.rates}><Tag/>批量录价</Command>}
     {manage&&<Command onClick={()=>m.batchMode(!m.batch)}><ListChecks/>{m.batch?"退出批量":"批量管理"}</Command>}

@@ -203,7 +203,7 @@ export function useMaterials(data: Data, kind: PriceKind, query: string, filters
           {!picking && <Button type="button" size="sm" onClick={()=>define(kind as ModelKind)}><Plus size={15}/>新增模型</Button>}
           {!picking && <Button type="button" size="sm" variant="secondary" onClick={()=>setTrial(true)}>
             <Box size={16}/>装配试装</Button>}
-          {!picking&&<Button size="sm" variant="secondary" type="button" onClick={()=>showReview({})}><ListChecks size={16}/>装配规则库</Button>}
+          {!picking&&<Button size="sm" variant="secondary" type="button" onClick={()=>showReview({})}><ListChecks size={16}/>三维装配规则</Button>}
           <Button type="button" size="sm" variant="ghost" onClick={() => setJob({ action: "history", rows: [] })}>
             <History size={15} aria-hidden="true" />变更记录</Button>
           <Button type="button" size="sm" variant="ghost" onClick={e => openDirectory(e.currentTarget)}>

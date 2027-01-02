@@ -365,8 +365,8 @@ function TechnicalReview({open,close,start}:Props){
   const fields=Object.keys(filter.advanced) as Facet[];
   const structureOnly=!!(view?.mountPlateRule||view?.foamRule||view?.doorStripRule||view?.doorBraceRule||view?.outerDoorRule||view?.flatEntryRule||view?.entryRule||view?.studRule||view?.earthRule||view?.innerPostRule)&&!view.rows.length;
   return <Dialog open={open} onOpenChange={v=>{if(!v){if(discard)ask(undefined);else guard();}}}>
-    <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={matchItem?partTitle(matchItem):trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"装配规则库"}
-      data-wide={wide||undefined} closeLabel="关闭装配规则库" onPointerDownOutside={e=>e.preventDefault()}
+    <DialogContent className="arc-workbench-theme fit-dialog mr-dialog" title={matchItem?partTitle(matchItem):trial?"焊接式防雨顶 · 试装":seat?partTitle(seat.item):entry?partTitle(entry.item)+(driveOf(entry)?"总成 · "+(entry.item.specification??"").replace(/配置$/,""):""):"三维装配规则"}
+      data-wide={wide||undefined} closeLabel="关闭三维装配规则" onPointerDownOutside={e=>e.preventDefault()}
       onEscapeKeyDown={e=>{
         if(!discard&&e.target instanceof Element&&e.target.closest(".par-callout input,.par-studio [role=spinbutton]")){
           e.preventDefault();return;

@@ -392,7 +392,7 @@ export function inspectSelection(sheet:Sheet & {trialIssues?:string[]},after:Cab
     problems.add("物料版本或整柜用量已变化，请重新核对。");
   if(rail){
     if(sheet.railRule?.revision!==railRule.revision||railParts.length!==expectedCount)
-      problems.add("扩展轨规则或数量与本柜不符，请核对装配规则库。");
+      problems.add("扩展轨规则或数量与本柜不符，请核对三维装配规则。");
     for(const msg of [...sheet.fixingPlan?.issues??[],...sheet.structurePlan?.issues??[],...sheet.structurePlan?.controls?.issues??[]])problems.add(msg);
     for(const v of railParts)if(v.issue)problems.add(v.name+" · "+v.issue);
   }

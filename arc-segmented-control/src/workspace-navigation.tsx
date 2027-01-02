@@ -96,7 +96,7 @@ function railEntries(items: NavigationItem[], views: WorkspaceNavigationViews, r
         ["materials","物料总库",Boxes],["series","选型基础库",Layers3],
         ["standards","装配库",ClipboardList],["packaging","包装价格",Package],["freight","运费单价",Truck]
       ];
-      if (role === "admin" || role === "engineering") common.push(["mount-rules","装配规则库",SlidersHorizontal]);
+      if (role === "admin" || role === "engineering") common.push(["mount-rules","三维装配规则",SlidersHorizontal]);
       if (role === "admin" || role === "sales") common.push(["quotes","柜体面价",ReceiptText]);
       for (const [id,label,icon] of common) {
         const target = new URL(url);
