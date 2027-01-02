@@ -71,7 +71,11 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   const [discard,setDiscard]=useState<"cancel"|"close"|null>(null);
   const [notice,setNotice]=useState("");
   const [sort,setSort]=useState<SortState>();
+  const toolbar=useRef<HTMLElement>(null);
+  const [compact,setCompact]=useState(false);
   const table=useRef<HTMLDivElement>(null);
+  // Keep view positions in this mounted workspace only. Never persist customer searches or contacts.
+  const positions=useRef(new Map<string,{criteria:string;page:number;left:number;top:number}>());
   const scroll=useRef({top:0,left:0});
   const search=useRef<HTMLInputElement>(null);
   const opener=useRef<HTMLElement|null>(null);
@@ -149,6 +153,8 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
       {id:"contact",label:"联系人",options:["已有主联系人","未设主联系人","暂无联系人"]}
     ].filter(f=>f.options.length);
   },[data?.fields,managing]);
+  const visibleScopes=managing||compact?3:4;
+  const criteria=JSON.stringify([term,period,sort,filters,member]);
   const pendingOnly=managing&&scope==="pending";
   const assigning=managing&&scope!=="pool";
   const pickable=multi||assigning;
@@ -180,8 +186,12 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   },[dirty]);
   useEffect(()=>{
     if(!notice)return;
-    const timer=setTimeout(()=>{setNotice("");setFlash([]);},3200);return ()=>clearTimeout(timer);
+    const timer=setTimeout(()=>setNotice(""),3200);return ()=>clearTimeout(timer);
   },[notice]);
+  useEffect(()=>{
+    if(!flash.length||loading)return;
+    const timer=setTimeout(()=>setFlash([]),700);return ()=>clearTimeout(timer);
+  },[flash,loading]);
   useEffect(()=>{
     if(!activeDesk||!selected||selected.unfiled)return;
     setPrefs(prev=>prev.recent[0]===selected.id?prev:{...prev,recent:[selected.id,...prev.recent.filter(k=>k!==selected.id)].slice(0,8)});
@@ -190,8 +200,19 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
     if(ownerId)try{localStorage.setItem(prefKey,JSON.stringify(prefs));}catch{ /* private window */ }
   },[prefKey,ownerId,prefs]);
   useLayoutEffect(()=>{
-    if(active&&!id&&table.current)table.current.scrollTo(scroll.current.left,scroll.current.top);
-  },[active,id,ready,showing.length,managing,list.current]);
+    const bar=toolbar.current;
+    if(!active||id||!bar)return;
+    // Only switch the menu contents when the available space crosses this threshold.
+    const sync=()=>setCompact(bar.clientWidth<1050);
+    sync();
+    const observer=new ResizeObserver(sync);
+    observer.observe(bar);
+    return ()=>observer.disconnect();
+  },[active,id]);
+  useLayoutEffect(()=>{
+    if(activeDesk&&!id&&ready&&list.current&&table.current&&term.trim()===text)
+      table.current.scrollTo(scroll.current.left,scroll.current.top);
+  },[activeDesk,id,ready,showing.length,managing,list.current,shownPage,term,text]);
   useEffect(()=>{
     if(nextIndex===undefined||loading||id)return;
     setNextIndex(undefined);
@@ -208,14 +229,22 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   }
   function changeScope(next:string,switchMode=false,who=""){
     const value=(switchMode?!managing:managing)?"assign-"+next:next;
-    if(switchMode&&!managing)priorList.current={scope,term,period,sort,filters,page,scroll:{...scroll.current}};
+    if(!switchMode&&!who&&!member&&next===scope&&list.current)return;
+    if(switchMode&&!managing)priorList.current={scope,term,period,sort,filters,page:loading?page:shownPage,scroll:{...scroll.current}};
+    if(ready&&list.current&&!loading)
+      positions.current.set(routeScope,{criteria,page:shownPage,...scroll.current});
+    const previous=positions.current.get(value);
     if(switchMode){reset();setMulti(false);setSort(undefined);}
-    resetPage();setMember(who);setProfileTab(undefined);setPrefs(old=>({...old,scope:value}));select(undefined,value);
+    else if(!who&&!member&&previous?.criteria===criteria){
+      stop();clearPicks();setPage(previous.page);
+      scroll.current={top:previous.top,left:previous.left};
+    }else resetPage();
+    setMember(who);setProfileTab(undefined);setPrefs(old=>({...old,scope:value}));select(undefined,value);
   }
   function backToList(){
     const previous=priorList.current;
     if(!previous){changeScope("all",true);return;}
-    clearPicks();setTerm(previous.term);setFilters(previous.filters);setPeriod(previous.period);
+    stop();clearPicks();setTerm(previous.term);setFilters(previous.filters);setPeriod(previous.period);
     setSort(previous.sort);setMember("");setPage(previous.page);scroll.current=previous.scroll;
     setPrefs(old=>({...old,scope:previous.scope}));select(undefined,previous.scope);
     priorList.current=undefined;
@@ -276,13 +305,13 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
   }
   function ownerCell(c:Row){
     if(c.poolTeam)return c.requested?"认领审批中":"公海";
-    if(c.unfiled)return "—";
+    if(c.unfiled)return <span className="hub-no-state">—</span>;
     const label=c.ownerLabel||c.ownerName||(c.ownerId===me?ownerName:"");
-    if(canAssign(c)&&desk?.canDistribute)return <button className="hub-owner" type="button"
+    if(canAssign(c)&&desk?.canDistribute)return <button className="hub-owner" type="button" data-pending={!c.ownerId} aria-haspopup="dialog"
       aria-label={c.name+(c.ownerId?" 转移负责人 "+label:" 分配负责人")}
       disabled={loading||selecting} onClick={()=>distribute([c])}>
-      {c.ownerId?label||"待核对":"分配负责人"}<ChevronDown size={13}/></button>;
-    return c.pendingOwner?"待分配":label||"—";
+      {c.ownerId?label||"待核对":"待分配"}<ChevronDown size={13} aria-hidden="true"/></button>;
+    return c.pendingOwner?"待分配":label||<span className="hub-no-state">—</span>;
   }
   function removeTargets(list:CustomerEntry[]){
     openTool();
@@ -309,13 +338,21 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
       if(!detail)commands.push({label:"业务往来",run:()=>begin(c,"business")});
       commands.push({label:"经营分析",run:()=>begin(c,"compare")},{label:"变更历史",run:()=>begin(c,"changes")});
     }
-    return <CustomerActions customer={c} desk={desk} complete={complete} refresh={reload} commands={commands}
+    return <CustomerActions customer={c} desk={desk} complete={note=>{complete(note);setFlash([c.id]);}} refresh={reload} commands={commands}
       assign={canAssign(c)&&desk?.canDistribute?()=>distribute([c]):undefined}
       remove={desk?.admin?()=>removeTargets([c]):undefined}/>;
   }
   const limited=Boolean(term||filters.length||period||member);
   const dialogTitle=checking?"导入预检":comparing?"客户核对":editing?.revision?"编辑客户资料":"新建客户";
-  const extra=scopes.slice(4).find(s=>s.value===scope);
+  const extra=scopes.slice(visibleScopes).find(s=>s.value===scope);
+  const activeScope=<motion.i layoutId={"customer-scope-"+ownerId} aria-hidden="true"
+    transition={{duration:reduce?0:.16,ease:"easeOut"}}/>;
+  const periodLabel=periods.find(p=>p[0]===period)?.[1];
+  const periodChoices=<>
+    {periods.slice(1).map(([key,label])=><Menu.Item key={key} onSelect={()=>{setPeriod(key);resetPage();}}>
+      {label}<span>{data?.periods[key]||0}</span></Menu.Item>)}
+    {period&&<Menu.Item onSelect={()=>{setPeriod("");resetPage();}}>清除时间限制</Menu.Item>}
+  </>;
   const memberName=desk?.people.find(p=>p.id===member)?.name;
   return <div className={"customer-frame arc-workbench-theme "+(id?"hub-detail":"hub-list")}>
     {id?<><div className="hub-back"><button onClick={()=>{setProfileTab(undefined);select(undefined,routeScope);}}><ArrowLeft size={16}/>返回客户列表</button></div>
@@ -336,43 +373,38 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
           {error&&<button onClick={reload}>重试</button>}
         </section>}
     </>:<>
-      <header className="hub-list-head">
-        <h1>{managing?"客户分配":"客户管理"}</h1>
-        <label className="hub-search"><Search size={16} aria-hidden="true"/>
-          <input ref={search} type="search" aria-label="搜索客户" maxLength={512}
-            placeholder={managing?"客户名称、原业务员或负责人":"搜索客户、联系人、电话或单号"} value={term}
-            onChange={e=>{setTerm(e.target.value);resetPage();}} onKeyDown={e=>{if(e.key==="Escape"&&term){setTerm("");resetPage();}}}/>
-          {term&&<button type="button" aria-label="清空搜索" onClick={()=>{setTerm("");resetPage();search.current?.focus();}}><X size={14}/></button>}
-        </label>
-        {managing?<button className="hub-button" onClick={backToList}><ArrowLeft size={15}/>客户列表</button>:
-          <button className="hub-button hub-primary" disabled={!canView} onClick={()=>edit()}><Plus size={16}/>新建客户</button>}
-      </header>
-      <section className="customer-card hub-directory" aria-label="客户目录">
-        <div className="hub-toolbar">
+      <section className="customer-card hub-directory" aria-label={managing?"客户分配":"客户目录"}>
+        <header ref={toolbar} className="hub-toolbar">
           <nav className="hub-scopes" aria-label="客户范围">
-            {scopes.slice(0,4).map(s=><button key={s.value} aria-pressed={s.value===scope} onClick={()=>changeScope(s.value)}>
+            {scopes.slice(0,visibleScopes).map(s=><button type="button" key={s.value} aria-pressed={s.value===scope} onClick={()=>changeScope(s.value)}>
               {s.label}{ready&&!!counts[s.value]&&<span>{counts[s.value]}</span>}
-              {s.value===scope&&<motion.i layoutId={"customer-scope-"+ownerId} aria-hidden="true" transition={{duration:reduce?0:.16}}/>}
+              {s.value===scope&&activeScope}
             </button>)}
             {!managing&&<Menu.Root modal={false}><Menu.Trigger aria-pressed={!!extra}>
-              {extra?.label||"更多"}<ChevronDown size={14}/></Menu.Trigger>
+              {extra?.label||"更多"}<ChevronDown size={14} aria-hidden="true"/>{extra&&activeScope}</Menu.Trigger>
               <Menu.Portal><Menu.Content className="hub-menu arc-workbench-theme" sideOffset={6} align="start" collisionPadding={10}>
-                {scopes.slice(4).map(s=><Menu.Item key={s.value} onSelect={()=>changeScope(s.value)}>
+                {scopes.slice(visibleScopes).map(s=><Menu.Item key={s.value} onSelect={()=>changeScope(s.value)}>
                   {s.label}{!!counts[s.value]&&<span>{counts[s.value]}</span>}</Menu.Item>)}
                 {desk?.admin&&<><Menu.Separator/><Menu.Item onSelect={()=>{openTool();setRecycle(true);}}>回收站</Menu.Item></>}
               </Menu.Content></Menu.Portal>
             </Menu.Root>}
           </nav>
+          <label className="hub-search" title={managing?"客户名称、原业务员或负责人":"客户名称、编号、联系人、电话或单号"}>
+            <Search size={16} aria-hidden="true"/>
+            <input ref={search} type="search" aria-label="搜索客户" maxLength={512}
+              placeholder={compact?"搜索客户…":managing?"客户名称、原业务员或负责人":"搜索客户、联系人、电话或单号"} value={term}
+              onChange={e=>{setTerm(e.target.value);resetPage();}} onKeyDown={e=>{if(e.key==="Escape"&&term){setTerm("");resetPage();}}}/>
+            {term&&<button type="button" aria-label="清空搜索" onClick={()=>{setTerm("");resetPage();search.current?.focus();}}><X size={14}/></button>}
+          </label>
           <div className="hub-tools">
-            {desk?.canDistribute&&<button className="hub-button hub-batch" onClick={()=>{
-              if(managing){openTool();setStaffOpen(true);}else changeScope("pending",true);
-            }}><Users size={15}/>{managing?"人员交接":"客户分配"}</button>}
-            {!managing&&<Menu.Root modal={false}><Menu.Trigger className="hub-button" aria-pressed={!!period}>
-              <CalendarClock size={15}/>{periods.find(p=>p[0]===period)?.[1]}<ChevronDown size={13}/></Menu.Trigger>
+            {desk?.canDistribute&&<button type="button" className="hub-button hub-batch"
+              aria-label={managing?"人员交接":"客户分配"} title={managing?"人员交接":"客户分配"} onClick={()=>{
+                if(managing){openTool();setStaffOpen(true);}else changeScope("pending",true);
+              }}><Users size={15}/><span>{managing?"人员交接":"客户分配"}</span></button>}
+            {!managing&&!compact&&<Menu.Root modal={false}><Menu.Trigger className="hub-button" aria-pressed={!!period}>
+              <CalendarClock size={15}/>{periodLabel}<ChevronDown size={13}/></Menu.Trigger>
               <Menu.Portal><Menu.Content className="hub-menu arc-workbench-theme" sideOffset={5} align="end">
-                {periods.slice(1).map(([key,label])=><Menu.Item key={key} onSelect={()=>{setPeriod(key);resetPage();}}>
-                  {label}<span>{data?.periods[key]||0}</span></Menu.Item>)}
-                {period&&<Menu.Item onSelect={()=>{setPeriod("");resetPage();}}>清除时间限制</Menu.Item>}
+                {periodChoices}
               </Menu.Content></Menu.Portal>
             </Menu.Root>}
             <FilterMenu label="筛选" fields={options} active={filters} align="end" onSelect={chip=>{
@@ -381,20 +413,29 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
             <Menu.Root modal={false}>
               <Menu.Trigger className="hub-icon" aria-label="更多操作" title="更多操作"><Ellipsis size={17}/></Menu.Trigger>
               <Menu.Portal><Menu.Content className="hub-menu arc-workbench-theme" align="end" sideOffset={5}>
+                {compact&&!managing&&<>
+                  <Menu.Label className="hub-period-label">待跟进</Menu.Label>
+                  {periodChoices}<Menu.Separator/>
+                </>}
                 <Menu.Item disabled={loading} onSelect={()=>{clearPicks();reload();}}>刷新客户</Menu.Item>
                 {!managing&&<Menu.Item onSelect={()=>{clearPicks();setMulti(!multi);}}>{multi?"退出多选":"多选核对"}</Menu.Item>}
                 {!managing&&desk?.admin&&<Menu.Item onSelect={()=>{openTool();setChecking(true);}}>导入预检</Menu.Item>}
               </Menu.Content></Menu.Portal>
             </Menu.Root>
+            {managing?<button type="button" className="hub-button hub-return" aria-label="返回列表" title="返回列表" onClick={backToList}>
+              <ArrowLeft size={15}/><span>返回列表</span></button>:
+              <button type="button" className="hub-button hub-primary" disabled={!canView} aria-label="新建客户" title="新建客户"
+                onClick={()=>edit()}><Plus size={16}/><span>新建客户</span></button>}
           </div>
-        </div>
-        {(member||filters.length>0)&&<div className="hub-criteria">
+        </header>
+        {(member||filters.length>0||compact&&period)&&<div className="hub-criteria">
+          {compact&&period&&<button onClick={()=>{setPeriod("");resetPage();}}>待跟进 · {periodLabel}<X size={13}/></button>}
           {member&&<button onClick={()=>{setMember("");resetPage();}}>负责人 · {memberName||"待核对"}<X size={13}/></button>}
           {filters.map(f=><button key={f.id} onClick={()=>{setFilters(prev=>prev.filter(p=>p.id!==f.id));resetPage();}}>
             {f.label} · {f.value}<X size={13}/></button>)}
           <button onClick={reset}>清空条件</button>
         </div>}
-        {multi&&<div className="hub-selection">
+        {multi&&marked.length>0&&<div className="hub-selection" role="region" aria-label="核对所选客户">
           <Button size="sm" variant="secondary" disabled={marked.length<2} onClick={e=>{openTool(e.currentTarget);setComparing(true);}}>核对所选（{marked.length}）</Button>
           {desk?.admin&&<Button size="sm" className="crm-remove-link" variant="secondary" disabled={!marked.length||documentsPending}
             onClick={()=>removeTargets(marked)}><Trash2 size={14}/>删除所选</Button>}
@@ -410,7 +451,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
         </div>}
         {(quotesUnavailable||contracts===null)&&<p className="hub-warning">部分单据暂时无法读取，按单号搜索的结果可能不完整。</p>}
         {ready&&showing.length?<div className="hub-table" ref={table} aria-busy={loading} data-managing={managing}
-          onScroll={e=>{scroll.current={top:e.currentTarget.scrollTop,left:e.currentTarget.scrollLeft};}}>
+          onScroll={e=>{if(activeDesk&&list.current&&term.trim()===text&&e.currentTarget.clientHeight)scroll.current={top:e.currentTarget.scrollTop,left:e.currentTarget.scrollLeft};}}>
           <table aria-label={managing?"客户分配":"客户列表"} data-workbench-table-managed="">
             <thead><tr>{pickable&&<th className="hub-check"><input type="checkbox" aria-label="全选本页"
               disabled={loading||selecting||!here.length} checked={checked}
@@ -427,7 +468,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
               href.searchParams.set("customerScope",routeScope);
               const selectable=!assigning||canAssign(c);
               const toggle=()=>setMarked(old=>old.some(r=>r.id===c.id)?old.filter(r=>r.id!==c.id):[...old,c]);
-              return <tr key={c.id} data-marked={pickable&&picked.has(c.id)} data-saved={flash.includes(c.id)} onClick={event=>{
+              return <tr key={c.id} data-marked={pickable&&picked.has(c.id)} data-saved={!loading&&flash.includes(c.id)} onClick={event=>{
                 if(loading||selecting||event.defaultPrevented||!(event.target instanceof Element)||!event.currentTarget.contains(event.target)||
                   event.target.closest("a,button,input,label")||window.getSelection()?.toString())return;
                 if(pickable){if(selectable)toggle();}else begin(c);
@@ -440,9 +481,9 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
                 }}>{c.priority&&<Star size={14} fill="currentColor" aria-label="重点客户"/>}<span>{c.name}</span></a>
                   {!managing&&c.next&&(period||c.period==="late"||c.period==="today")&&<small data-overdue={c.period==="late"}>
                     {c.period==="late"?"跟进逾期 · "+c.next:c.period==="today"?"今日跟进":c.next+" 跟进"}</small>}</td>
-                <td>{managing?(c.original||"—"):chip(c)}</td>
-                <td>{managing?(c.region||"—"):c.poolTeam?"已隐藏":c.contactLabel||"—"}</td>
-                <td>{ownerCell(c)}</td>
+                <td>{managing?(c.original||<span className="hub-no-state">—</span>):chip(c)}</td>
+                <td>{(managing?c.region:c.poolTeam?"已隐藏":c.contactLabel)||<span className="hub-no-state">—</span>}</td>
+                <td className="hub-owner-cell">{ownerCell(c)}</td>
                 <td className="hub-last">{menu(c)}</td>
               </tr>;
             })}</tbody>
@@ -491,6 +532,7 @@ function CustomerDirectory({ active, id, requestedScope, documents, orders, open
           onDirty={setDirty} onBusy={setBusy} onSaved={c=>{
             const created=!editing.revision;
             const existing=c.id!==editing.id;
+            if(!created&&!existing)setFlash([c.id]);
             complete(existing?"已打开现有档案":created?"客户档案已建立":"客户资料已保存");
             if(created||existing){setProfileTab(undefined);select(c.id,routeScope);}
           }}

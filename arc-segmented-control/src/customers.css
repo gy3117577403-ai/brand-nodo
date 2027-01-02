@@ -17,16 +17,16 @@
 }
 .customer-page {
   min-width: 0; min-height: 0; overflow: auto;
-  background: linear-gradient(155deg,light-dark(#f3f7f8,#172831),var(--surface)); color: var(--text);
+  background: linear-gradient(155deg,light-dark(#f2f6f7,#172831),var(--surface)); color: var(--text);
   scrollbar-gutter: stable;
 }
 .customer-frame, .hub-menu, .crm-customer-dialog, .crm-dialog, .ci-dialog {
   --hub-title: light-dark(#123746,#e0f3f5);
-  --hub-ink: light-dark(#173b4a,#d6e8eb);
+  --hub-ink: light-dark(#183847,#d6e8eb);
   --hub-dim: light-dark(#526d7a,#adc6d1);
-  --hub-teal: light-dark(#006d75,#65dadc);
-  --hub-line: light-dark(#d9e8eb,#314b57);
-  --hub-active: light-dark(#deeff1,#254a51);
+  --hub-teal: light-dark(#006d73,#65dadc);
+  --hub-line: light-dark(#dfe9ec,#314b57);
+  --hub-active: light-dark(#dceff0,#254a51);
   --hub-wash: light-dark(#f3f7f8,#20363f);
   --hub-glass: linear-gradient(128deg, color-mix(in srgb,var(--raised) 95%,transparent),color-mix(in srgb,var(--hub-wash) 90%,transparent));
   --workspace-font-body: "Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC",SimSun,serif;
@@ -38,24 +38,33 @@
   padding: clamp(14px,1.5vw,26px) clamp(14px,1.8vw,36px); margin-inline:auto;
   color:var(--hub-ink); font-weight:500;
 }
-.hub-list {display:flex;flex-direction:column;height:100%;min-height:440px;gap:14px}
+.customer-frame.hub-list {
+  --hub-body:light-dark(#354f5d,#d6e8eb);
+  --hub-nav:light-dark(#465e6b,#bed5df);
+  --hub-count:light-dark(#607985,#adc6d1);
+  --hub-quiet:light-dark(#6c818b,#a4bfca);
+  --hub-hover:light-dark(#eff7f7,#233e47);
+  --hub-heading:light-dark(#425c69,#c8dee6);
+  --hub-action:light-dark(#086d73,#65dadc);
+  display:flex;flex-direction:column;height:100%;min-height:440px;
+  padding:clamp(10px,1vw,16px) clamp(12px,1.2vw,22px);
+}
 .customer-frame .customer-card {
   border:1px solid var(--hub-line); border-radius:14px; background:var(--raised);
   box-shadow:0 5px 24px rgb(37 84 100/.05);
 }
-.hub-list-head,.hub-profile-head,.hub-toolbar,.hub-selection,.hub-tools,.hub-actions,.hub-scopes,
+.hub-profile-head,.hub-toolbar,.hub-selection,.hub-tools,.hub-actions,.hub-scopes,
 .hub-sections,.hub-identity>div,.hub-panel header,.hub-invoice-copy {
   display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;
 }
-.hub-list-head h1,.hub-profile-head h1 {
+.hub-profile-head h1 {
   margin:0; color:var(--hub-title); font:700 18px/1.5 var(--workspace-font-body);overflow-wrap:anywhere;
 }
-.hub-list-head {min-height:40px;gap:12px}
-.hub-list-head h1 {margin-inline-end:auto;letter-spacing:.02em}
 .hub-search {display:flex;align-items:center;gap:8px;padding:0 10px;flex:0 1 330px;min-width:150px;
   background:var(--raised);border:1px solid var(--hub-line);border-radius:9px;color:var(--hub-dim);height:34px}
 .hub-search:focus-within {border-color:var(--hub-teal);box-shadow:0 0 0 3px rgb(0 109 117/.09)}
 .hub-search input[type=search] {flex:1;min-width:0;height:100%;padding:0;color:var(--hub-ink);background:none;outline:0;border:0;box-shadow:none;font:500 13px var(--workspace-font-body)}
+.customer-frame .hub-search input[type=search]:focus-visible {outline:none}
 .hub-search input::-webkit-search-cancel-button {display:none}
 .customer-frame :where(.hub-button,.hub-icon,.hub-copy,.hub-search button,.hub-table th button,.hub-scopes button,.hub-sections button,.hub-panel button,.hub-back button,.hub-owner,.hub-criteria button) {
   appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:0;margin:0;padding:0;
@@ -67,30 +76,57 @@
 .customer-frame .hub-icon {color:var(--hub-dim);width:32px;height:32px;padding:0}
 .customer-frame .hub-copy {padding:3px;color:var(--hub-dim)}
 .customer-frame :is(.hub-button,.hub-icon,.hub-copy,.hub-scopes button,.hub-sections button):enabled:hover {background:var(--hub-active);color:var(--hub-teal)}
-.customer-frame :is(.hub-scopes,.hub-sections,.hub-tools) button[aria-pressed=true],.customer-frame .hub-icon[data-state=open] {
+.customer-frame :is(.hub-sections,.hub-tools) button[aria-pressed=true],.customer-frame .hub-icon[data-state=open] {
   background:var(--hub-active);color:var(--hub-teal);font-weight:700;
 }
 .customer-frame .hub-button.hub-primary {background:linear-gradient(160deg,#0c8086,#006570);color:white;border-color:transparent;box-shadow:0 2px 5px rgb(0 85 96/.12)}
 .customer-frame .hub-button.hub-primary:enabled:hover {background:#005f66;color:white}
 .customer-frame button:disabled {opacity:.6;cursor:default}
-.hub-directory {display:flex;flex-direction:column;flex:1;min-height:310px;overflow:hidden}
-.hub-toolbar,.hub-profile-head {justify-content:space-between;padding:12px 16px;background:var(--hub-glass);border-bottom:1px solid var(--hub-line)}
-.hub-toolbar {box-sizing:border-box;min-height:48px;padding:7px 14px;gap:8px}
-.hub-scopes,.hub-sections {gap:4px}
-.customer-frame .hub-scopes button {
-  position:relative;gap:7px;padding:0 12px;height:34px;flex:none;
-  color:var(--hub-dim);font-size:14px;font-weight:500;letter-spacing:.01em
+.customer-frame .hub-directory {
+  display:flex;flex-direction:column;flex:1;min-height:310px;overflow:hidden;
+  background:light-dark(#fff,var(--raised));border-radius:12px;
 }
-.customer-frame .hub-scopes button[aria-pressed=true] {color:var(--hub-teal);background:var(--hub-active);font-weight:700}
-.hub-scopes button>i {position:absolute;bottom:0;height:2px;border-radius:2px;background:var(--hub-teal);width:22px}
-.hub-scopes button>span {font-weight:600;min-width:1ch}
-.customer-frame .hub-tools {gap:5px}
-.customer-frame .hub-tools .hub-button {padding:0 9px;color:var(--hub-ink);font-weight:500;border-color:transparent;background:transparent}
-.customer-frame .hub-tools .hub-button.hub-batch {color:var(--hub-teal);font-weight:600;border-color:var(--hub-line);background:var(--raised)}
-.customer-frame .hub-tools .hub-button:where(:enabled):hover,.customer-frame .hub-tools .hub-button[aria-pressed=true] {background:var(--hub-active);color:var(--hub-teal)}
-.customer-frame .hub-owner {font-size:14px;font-weight:500;gap:4px;min-height:30px;white-space:normal;text-align:left;overflow-wrap:anywhere}
-.customer-frame .hub-owner svg {flex:none;opacity:.7}
-.customer-frame .hub-owner:hover {text-decoration:underline;text-underline-offset:4px}
+.hub-toolbar,.hub-profile-head {justify-content:space-between;padding:12px 16px;background:var(--hub-glass);border-bottom:1px solid var(--hub-line)}
+.hub-toolbar {
+  box-sizing:border-box;min-height:52px;padding:8px 12px;gap:10px;
+  flex-wrap:nowrap;justify-content:flex-start;flex:none;
+}
+.hub-toolbar .hub-search {
+  box-sizing:border-box;flex:0 1 300px;min-width:240px;margin-inline-start:auto;
+  border-radius:8px;color:var(--hub-count);
+}
+.hub-toolbar .hub-search svg {flex:none}
+.hub-toolbar .hub-search input::placeholder {color:var(--hub-quiet);opacity:1}
+.hub-sections {gap:4px}
+.hub-scopes {gap:2px;flex-wrap:nowrap;flex:none}
+.customer-frame .hub-scopes button {
+  position:relative;isolation:isolate;gap:6px;padding:0 10px;height:34px;flex:none;
+  color:var(--hub-nav);font-size:14px;font-weight:500;
+}
+.customer-frame .hub-scopes button[aria-pressed=true] {color:var(--hub-teal);font-weight:600}
+.hub-scopes button>i {
+  position:absolute;inset:0;z-index:-1;pointer-events:none;
+  border-radius:inherit;background:var(--hub-active);
+}
+.hub-scopes button>span {font-weight:500;min-width:1ch;color:var(--hub-count)}
+.hub-scopes button[aria-pressed=true]>span {color:var(--hub-teal)}
+.customer-frame .hub-tools {gap:5px;flex:none;flex-wrap:nowrap}
+.customer-frame .hub-tools .hub-button:where(:not(.hub-primary)) {
+  padding:0 8px;color:var(--hub-nav);font-weight:500;border-color:transparent;background:transparent;
+}
+.customer-frame .hub-tools .hub-button:is(.hub-batch,.hub-return) {color:var(--hub-action)}
+.customer-frame .hub-tools .hub-button:where(:not(.hub-primary)):is(:enabled:hover,[aria-pressed=true]) {
+  background:var(--hub-active);color:var(--hub-teal)
+}
+.hub-tools [data-filter-trigger] {min-height:34px;padding-inline:9px;color:var(--hub-nav)}
+.hub-menu .hub-period-label {padding:5px 10px;font-size:12px;color:var(--hub-dim)}
+.customer-frame .hub-owner {
+  font-size:14px;font-weight:500;gap:4px;min-height:30px;white-space:normal;
+  text-align:left;overflow-wrap:anywhere;color:var(--hub-body);
+}
+.customer-frame .hub-owner[data-pending=true] {color:var(--hub-count);font-size:13px}
+.customer-frame .hub-owner svg {flex:none;opacity:.8}
+.customer-frame .hub-owner:enabled:hover {color:var(--hub-action);text-decoration:underline;text-underline-offset:4px}
 .hub-criteria {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:7px 14px;border-bottom:1px solid var(--hub-line)}
 .hub-criteria button:not(:last-child) {padding:4px 9px;background:var(--hub-active);font-weight:500;white-space:normal;overflow-wrap:anywhere}
 .hub-criteria button:last-child {padding:4px;color:var(--hub-dim)}
@@ -99,9 +135,8 @@
 .hub-scopes button>span,.hub-menu [role=menuitem]>span,.hub-totals dd,.hub-name small,.customer-frame .tabular {
   font-family:var(--figures);font-variant-numeric:tabular-nums;
 }
-.hub-scopes button>span,.hub-menu [role=menuitem]>span {font-size:12px;opacity:.88}
-.hub-tools {justify-content:flex-end;max-width:100%;margin-inline-start:auto}
-.hub-selection {padding:7px 16px;border-bottom:1px solid var(--hub-line)}
+.hub-scopes button>span,.hub-menu [role=menuitem]>span {font-size:12px}
+.hub-selection {padding:6px 14px;background:var(--hub-hover);border-bottom:1px solid var(--hub-line)}
 .hub-menu.arc-workbench-theme {
   z-index:46;padding:5px;min-width:162px;max-height:var(--radix-dropdown-menu-content-available-height);
   overflow:auto;border:1px solid var(--hub-line);border-radius:11px;background:var(--hub-glass);
@@ -113,13 +148,21 @@
 .hub-menu [role=separator] {height:1px;background:var(--hub-line);margin:4px 7px}
 .hub-table {overflow:auto;min-height:120px;overscroll-behavior:contain;scrollbar-gutter:stable;flex:1}
 .hub-table table {width:100%;min-width:680px;border-collapse:separate;border-spacing:0;table-layout:fixed}
-.hub-table :is(td,th) {box-sizing:border-box;padding:4px 18px;height:48px;text-align:left;vertical-align:middle;border:0;border-bottom:1px solid var(--hub-line);overflow-wrap:anywhere;color:var(--hub-ink);font:500 14px/1.45 var(--workspace-font-body)}
-.hub-table th {height:40px;position:sticky;top:0;z-index:2;background:var(--hub-wash);color:var(--hub-dim);font-size:13px;font-weight:600}
+.hub-table :is(td,th) {
+  box-sizing:border-box;padding:3px 16px;height:42px;text-align:left;vertical-align:middle;
+  border:0;border-bottom:1px solid var(--hub-line);overflow-wrap:anywhere;
+  color:var(--hub-body);font:400 14px/1.45 var(--workspace-font-body);
+}
+.hub-table th {
+  height:36px;padding-block:2px;position:sticky;top:0;z-index:2;
+  background:light-dark(#edf4f5,#20363f);color:var(--hub-heading);font-size:13px;font-weight:600;
+}
+.hub-table .hub-owner-cell {font-weight:500}
 .customer-frame .hub-table th button {height:30px;color:inherit}
 .hub-table th[aria-sort]:not([aria-sort=none]) button,.customer-frame .hub-table th button:hover {color:var(--hub-teal)}
 .hub-table th[aria-sort] {width:18%}
 .hub-table :is(td,th):nth-last-child(2) {width:20%}
-.hub-no-state {color:var(--hub-dim)}
+.hub-no-state {color:var(--hub-quiet);font-size:12px}
 .hub-table td .crm-state {font:500 13px/1.5 var(--workspace-font-body);padding:3px 8px;border-radius:6px}
 .hub-table[aria-busy=true] tbody {pointer-events:none}
 .hub-table[data-managing=true] th[aria-sort] {width:18%}
@@ -130,7 +173,7 @@
 .hub-table .hub-check {width:44px;text-align:center;padding:0}
 .hub-check input {width:15px;height:15px;accent-color:var(--hub-teal)}
 .hub-table tbody tr {cursor:pointer}
-.hub-table tbody tr:is(:hover,:focus-within) td {background:var(--hub-wash)}
+.hub-table tbody tr:is(:hover,:focus-within) td {background:var(--hub-hover)}
 .hub-table tbody tr[data-marked=true] td {background:var(--hub-active)}
 .hub-name a {display:flex;align-items:center;gap:7px;min-width:0;color:var(--hub-ink);font-weight:600;text-decoration:none}
 .hub-name a:hover {color:var(--hub-teal)}
@@ -139,7 +182,12 @@
 .hub-name small[data-overdue=true],.hub-warning {color:light-dark(#98550f,#f5b782);font-size:13px}
 .hub-directory>p.hub-warning {padding:6px 16px;margin:0}
 .hub-directory .customer-empty {flex:1;min-height:100px}
-.hub-directory .crm-list-footer {color:var(--hub-dim);font-size:13px}
+.hub-directory .crm-list-footer {
+  box-sizing:border-box;min-height:40px;padding:4px 14px;
+  border-color:var(--hub-line);color:var(--hub-count);font-size:12px;
+}
+.hub-directory .crm-page {gap:6px}
+.hub-directory .crm-page button {height:28px;min-height:28px;padding:0 8px;color:var(--hub-action)}
 .hub-back {margin-bottom:9px}
 .customer-frame .hub-back button {height:28px;color:var(--hub-dim)}
 .hub-profile-head {padding:18px 20px}
@@ -185,23 +233,39 @@
 .hub-new {padding-top:16px}
 .hub-new>:first-child {grid-column:1/-1}
 .hub-new .customer-text-button {align-self:end;min-height:34px}
-@container hub (max-width:985px) {
+@container hub (max-width:1200px) {
+  .hub-toolbar {padding-inline:8px;gap:6px}
+  .customer-frame .hub-scopes button {padding-inline:6px;gap:4px}
+  .customer-frame .hub-tools {gap:2px}
+  .customer-frame .hub-tools .hub-button {padding-inline:6px;gap:4px}
+  .hub-toolbar .hub-search {min-width:206px}
+}
+@container hub (max-width:1052px) {
+  .hub-toolbar .hub-search {min-width:148px}
   .hub-table :is(td,th) {padding-inline:10px}
-  .customer-frame .hub-scopes button {padding-inline:9px}
-  .hub-toolbar {padding-inline:10px}
-  .hub-scopes {gap:2px}
+}
+@container hub (min-width:796px) and (max-width:905px) {
+  .customer-frame .hub-tools .hub-batch {width:32px;padding:0}
+  .hub-tools .hub-batch span {display:none}
+  .hub-scopes button:not([aria-pressed=true])>span {display:none}
 }
 @container hub (max-width:870px) {
   .hub-overview,.hub-archive,.customer-profile-grid {grid-template-columns:minmax(0,1fr)}
-  .hub-list-head .hub-search {flex:1}
-  .hub-tools {justify-content:flex-start;margin-inline:0;flex:1 1 100%}
-  .hub-toolbar {gap:6px}
+}
+@container hub (max-width:795px) {
+  .hub-toolbar {flex-wrap:wrap}
+  .hub-scopes {flex:1 1 100%;overflow-x:auto;scrollbar-width:thin}
+  .hub-toolbar .hub-search {flex:1;min-width:0;padding-inline:7px;gap:5px}
+}
+@container hub (max-width:540px) {
+  .customer-frame .hub-tools .hub-button {width:32px;padding:0}
+  .hub-tools .hub-button span,.hub-scopes button:not([aria-pressed=true])>span {display:none}
+  .hub-directory .crm-list-footer {padding-inline:8px;gap:4px}
 }
 @container hub (max-width:660px) {
-  .hub-list-head .hub-search {order:3;flex-basis:100%}
   .hub-scopes,.hub-sections {max-width:100%;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
   .hub-scopes button,.hub-sections button {flex:none}
-  .hub-toolbar,.hub-profile-head,.hub-body {padding:10px}
+  .hub-profile-head,.hub-body {padding:10px}
   .hub-table table {min-width:0}
   .hub-table thead {display:none}
   .hub-table tbody,.hub-table table {display:block}
@@ -228,9 +292,10 @@
 }
 @media(prefers-reduced-motion:no-preference) {
   .hub-table td,.hub-menu [role=menuitem],.hub-people button,.hub-shortcuts button {transition:background-color 120ms ease}
+  .hub-selection,.hub-criteria {animation:hub-arrive 160ms ease-out}
   .hub-table tr[data-saved=true] td {animation:hub-saved 600ms ease-out}
-  @keyframes hub-saved {from {background:var(--hub-active)}}
-  .hub-scopes button,.hub-sections button,.hub-button,.hub-icon,.hub-search {transition:color 160ms ease,background-color 160ms ease,border-color 160ms ease}
+  @keyframes hub-saved {from {background:light-dark(#c7eaeb,#2e585f)}}
+  .hub-scopes button,.hub-sections button,.hub-button,.hub-icon,.hub-search {transition:color 160ms ease,background-color 160ms ease,border-color 160ms ease,box-shadow 160ms ease}
   .hub-body,.hub-detail .customer-profile,.hub-menu[data-state=open] {animation:hub-arrive 180ms cubic-bezier(.2,.7,.2,1)}
   @keyframes hub-arrive {from {opacity:.5;transform:translateY(3px)}}
 }
@@ -380,7 +445,7 @@
   background:light-dark(#fff1ef,#4c2b2a);
 }
 .customer-frame .crm-page select {
-  appearance:auto; padding:4px 6px; color:var(--text); background:var(--raised);
+  appearance:auto; box-sizing:border-box; height:28px; padding:2px 6px; color:var(--hub-body); background:var(--raised);
   border:1px solid var(--edge); border-radius:7px; font:500 13px/1.5 var(--workspace-font-body);
 }
 .crm-customer-dialog .crm-action {
