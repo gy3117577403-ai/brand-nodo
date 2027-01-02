@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { History, RefreshCw } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -6,7 +6,35 @@ import { Input } from "./arc/input/input";
 import { TimedLoad } from "./quote-cost-progress";
 import { aeKitPartName, kitEntries } from "./quote-kits";
 import { explain, type AccessoryPriceDetail, type SelectionLine } from "./selection-api";
+import { discountedCents, type quoteComponentPricing, type QuotePriceAudit } from "./quote-price-audit";
+import { rateHint } from "./quote-adjustment";
 import "./quote-accessory-prices.css";
+
+type LiveTerms = {
+  rates: Map<string, { factor: number; valid: boolean; fixed: boolean }>;
+  components: Map<string, ReturnType<typeof quoteComponentPricing>>;
+  audits?: Record<string, QuotePriceAudit>;
+  onDirty: (dirty: boolean) => void;
+  pendingFocus: number;
+};
+
+// The server charges outer lock substitutions inside the cabinet and groups inner hardware by position.
+function appliedPrice(terms: LiveTerms, id: string, row: AccessoryPriceDetail) {
+  const rate = terms.rates.get(id);
+  const audit = terms.audits?.[id];
+  const line = terms.components.get(id);
+  if (row.key.startsWith("outer:")) return { label: "随柜体", unit: null, amount: null };
+  const part = line?.attachments.find(item => item.id === row.key) ?? audit?.attachments.find(item => item.id === row.key);
+  const fixed = rate?.fixed || part?.discountable === false || row.key.startsWith("inner:");
+  const available = fixed || (rate?.valid && (part || audit?.standalone));
+  const label = fixed ? "原价" : available ? rateHint(rate!.factor) : "—";
+  if (!available || row.unitCents == null || row.amountCents == null) return { label, unit: null, amount: null };
+  const unit = fixed ? row.unitCents : discountedCents(row.unitCents, rate!.factor);
+  const changed = part && part.amountCents !== row.amountCents;
+  const amount = audit?.standalone ? line?.finalUnitCents ?? unit
+    : line && part ? part.discountedCents : fixed ? row.amountCents : discountedCents(unit, row.perUnit);
+  return { label, unit: changed && row.perUnit > 0 ? Math.round(amount / row.perUnit) : unit, amount };
+}
 
 export type PriceGroup = {
   line: SelectionLine;
@@ -29,7 +57,8 @@ const parse = (value: string) => {
   return Math.round(Number(cleaned) * 100);
 };
 
-export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact }: {
+export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact, adjustment }: {
+  adjustment?: LiveTerms;
   groups: PriceGroup[];
   busy: boolean;
   apply?: (changes?: PriceChanges) => Promise<PriceGroup[]>;
@@ -37,7 +66,7 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
   compact?: boolean;
 }) {
   const [preview, setPreview] = useState<PriceGroup[]>();
-  const groups = preview ?? stored;
+  const groups = adjustment ? stored : preview ?? stored;
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState(false);
   const [onlyPending, setOnlyPending] = useState(false);
@@ -50,6 +79,12 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
   const editable = !!apply && !blocked;
   const disabled = busy || !!working;
   const dirty = Object.keys(draft).length > 0;
+  const onDirty = adjustment?.onDirty;
+  const pendingFocus = adjustment?.pendingFocus;
+  useLayoutEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
+  useLayoutEffect(() => {
+    if (pendingFocus) { setHistory(false); setOnlyPending(true); }
+  }, [pendingFocus]);
   const rows = groups.flatMap(group => group.details.map(row => ({ group, row })));
   const pending = rows.filter(({ row }) => row.source === "pending").length;
   const priced = rows.filter(({ row }) => row.amountCents != null && row.source !== "pending");
@@ -109,12 +144,12 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
   // The adjustment tab is mounted lazily and keeps unapplied edits while switching tabs.
   const initialPreview = useRef(true);
   useEffect(() => {
-    if (compact || !initialPreview.current || disabled || !editable) return;
+    if (adjustment || compact || !initialPreview.current || disabled || !editable) return;
     initialPreview.current = false;
     if (!stored.some(group => group.details.length)) void save();
   });
   const form = (
-    <form className="accessory-prices" onSubmit={save} noValidate>
+    <form className="accessory-prices" data-adjustment={!!adjustment || undefined} onSubmit={save} noValidate>
       <div className="accessory-price-tools">
         {!history && <>
           <Button type="button" variant="secondary" size="sm" aria-pressed={onlyPending}
@@ -140,13 +175,15 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
             const visible = kitEntries(details).filter(entry => !onlyPending ||
               (entry.kit ? entry.members : [entry.first]).some(row => row.source === "pending"));
             if (!visible.length) return null;
-            return <section key={line.key} aria-label={line.name}>
+            return <section key={line.key} data-price-product={line.key} tabIndex={-1} aria-label={line.name}>
               <h3>第 {line.number} 项 · {line.name}<small>{line.fields.quantity} {line.fields.unit}</small></h3>
               <div className="accessory-price-grid accessory-price-head" aria-hidden="true">
-                <span>附件</span><span>整单用量</span><span>单价（元）</span><span>来源</span><span>金额（元）</span>
+                <span>附件</span><span>整单用量</span><span>{adjustment ? "折前单价" : "单价（元）"}</span><span>来源</span>
+                {adjustment && <><span>折扣</span><span>折后单价</span></>}<span>{adjustment ? "折后金额" : "金额（元）"}</span>
               </div>
               {visible.map(entry => {
                 const renderRow = (row: AccessoryPriceDetail) => {
+                const sale = adjustment && appliedPrice(adjustment, line.key, row);
                 const id = keyFor(group, row);
                 const raw = draft[id] ?? (row.unitCents == null ? "" : price(row.unitCents));
                 const count = Number(line.fields.quantity);
@@ -171,20 +208,28 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
                       aria-label={name + " " + restoreLabel(row.key)} onClick={() => change(group, row, "")}>{restoreLabel(row.key)}</Button>}
                   </div> : <span>{yuan(row.unitCents)}</span>}
                   <span className="accessory-price-source">{changing ? raw.trim() ? "待应用" : restoreLabel(row.key) : sources[row.source]}</span>
-                  <strong>{row.amountCents == null ? "—" : yuan(row.amountCents * count)}</strong>
+                  {sale && <><span data-label="折扣">{sale.label}</span><span data-label="折后单价">{changing ? "—" : yuan(sale.unit)}</span></>}
+                  <strong data-label="金额">{sale ? changing ? "待应用" : sale.amount == null ? sale.label === "随柜体" ? "已含" : "—" : yuan(sale.amount * count)
+                    : row.amountCents == null ? "—" : yuan(row.amountCents * count)}</strong>
                 </div>;
                 };
                 if (!entry.kit) return renderRow(entry.first);
                 const [a,b] = entry.members;
                 const total = entry.quantity * Number(line.fields.quantity);
                 const pending = a.amountCents == null || b.amountCents == null;
+                const pair = adjustment && [a,b].map(row => appliedPrice(adjustment, line.key, row));
+                const changing = [a,b].some(row => Object.hasOwn(draft, keyFor(group, row)));
+                const amount = pair && pair[0].amount != null && pair[1].amount != null ? pair[0].amount + pair[1].amount : null;
                 return <details className="accessory-price-kit" key={a.key} open={onlyPending}>
                   <summary className="accessory-price-grid accessory-price-row">
                     <span>{entry.kit.name}<small>{a.position}</small></span>
                     <span>{numberFormat.format(total)} 套</span>
                     <span>{a.unitCents == null || b.unitCents == null ? "—" : yuan(a.unitCents+b.unitCents)}</span>
                     <span>{pending ? "待补价" : "查看分件"}</span>
-                    <strong>{pending ? "—" : yuan((a.amountCents!+b.amountCents!)*Number(line.fields.quantity))}</strong>
+                    {pair && <><span data-label="折扣">{pair[0].label === pair[1].label ? pair[0].label : "按分件"}</span>
+                      <span data-label="折后单价">{changing || amount == null || !entry.quantity ? "—" : yuan(Math.round(amount / entry.quantity))}</span></>}
+                    <strong data-label="金额">{pair ? changing ? "待应用" : amount == null ? pair[0].label === "随柜体" ? "已含" : "—"
+                      : yuan(amount * Number(line.fields.quantity)) : pending ? "—" : yuan((a.amountCents!+b.amountCents!)*Number(line.fields.quantity))}</strong>
                   </summary>
                   {entry.members.map(renderRow)}
                 </details>;
@@ -197,7 +242,7 @@ export function AccessoryPrices({ groups: stored, busy, apply, blocked, compact 
       {!history && blocked && <p role="status">{blocked}</p>}
       {!history && compact && dirty && <p>应用将保存当前产品选型并计算。</p>}
       <div className="accessory-price-footer">
-        <div aria-live="polite">{!history && <>已计价小计（折前） <strong>{priced.length ? yuan(subtotal) : "—"}</strong>
+        <div aria-live="polite">{!history && <>{adjustment ? <span>附件金额已计入产品，临时价仅用于本单</span> : <>已计价小计（折前） <strong>{priced.length ? yuan(subtotal) : "—"}</strong></>}
           {pending > 0 && <small>待补价 {pending} 项</small>}</>}</div>
         {working ? <TimedLoad compact label={working} /> : status && <span role="status">{status}</span>}
         {(compact || dirty) && <Button type="button" size="sm" variant="secondary" disabled={!!working} onClick={() => {

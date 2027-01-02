@@ -498,7 +498,7 @@ export const startDirectSelection = (id: string, kind: "contract" | "order", cus
 export const finishDirectSelection = (id: string, lines: SalesConfigurationLine[], outputRevision: number, amountCents: number, customerPdf?: {name: string; content: string}) =>
   request<{ id: string; kind: "contract" | "order" }>("/quotes/" + id + "/direct-finish", "POST", { lines, outputRevision, amountCents, customerPdf });
 export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
-  request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision });
+  request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision }, AbortSignal.timeout(60000));
 type PendingLines = Pick<SelectionLine, "key" | "revision">[];
 export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings, pendingLines?: PendingLines, signal?: AbortSignal) =>
   request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines }, signal);

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Select } from "./arc/select/select";
-import type { CostInspection } from "./quote-detail-tabs";
+import type { PriceInspection } from "./quote-adjustment";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { type Category, type RecordedCost, type productCostSections } from "./quote-project-cost";
@@ -18,7 +18,7 @@ import "./quote-price-panel.css";
 
 type Props = MaterialProps & LaborProps & {
   sections: ReturnType<typeof productCostSections>;
-  target: CostInspection;
+  target: PriceInspection;
   coating?: CoatingControl;
   freight?: FreightControl;
   onClose: () => void;
