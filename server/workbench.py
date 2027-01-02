@@ -5730,8 +5730,31 @@ class Handler(BaseHTTPRequestHandler):
         db = self.connect_workspace()
         try:
             if customer_api:
-                desk = customer_desk.Desk(db, COMPANY, self.principal, self.owner, self.role, self.server.db_path)
                 key = path[len(CUSTOMERS):].lstrip("/")
+                directory = self.command == "POST" and key in ("directory", "reassign")
+                if directory:
+                    need(origin in self.server.origins and self.headers.get("X-NODO-Request") == "customers",
+                         "请求来源无效。", 403)
+                    length = int(self.headers.get("Content-Length", 0))
+                    need(0 < length <= 512 * 1024, "客户请求过大，请缩小范围。", 413)
+                    query = json.loads(self.rfile.read(length))
+                    need(isinstance(query, dict), "客户请求格式无效。")
+                    # Resolve role, recipients and revisions in the same transaction as the write.
+                    db.execute("BEGIN IMMEDIATE" if key == "reassign" else "BEGIN")
+                desk = customer_desk.Desk(db, COMPANY, self.principal, self.owner, self.role, self.server.db_path)
+                if directory:
+                    if key == "reassign":
+                        result = desk.reassign(query)
+                        db.commit()
+                        return self.reply(200, encoded(result).encode())
+                    result = customer_desk.directory_page(desk, query)
+                    db.rollback()
+                    body = encoded(result).encode()
+                    headers = {"Cache-Control": "private, no-store", "Vary": "Accept-Encoding, Cookie"}
+                    if mesh_encoding(",".join(self.headers.get_all("Accept-Encoding", []))) == "gzip":
+                        body = gzip.compress(body, compresslevel=4)
+                        headers["Content-Encoding"] = "gzip"
+                    return self.reply(200, body, extra=headers)
                 parts = key.split("/")
                 if len(parts) > 1 and parts[1] == "contract-templates":
                     return self.serve_customer_templates(desk, parts, origin)

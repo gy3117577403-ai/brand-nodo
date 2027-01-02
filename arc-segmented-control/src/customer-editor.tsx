@@ -6,13 +6,14 @@ import { Input } from "./arc/input/input";
 import { Combobox } from "./arc/combobox/combobox";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { optionFor } from "./customer-tools";
+import { useCustomerTerm, useDirectoryRead } from "./customer-list";
 import { addressTypes, available, businessFields, customerLabel, memberLabel, newContact, normalizedName,
   saveCustomer,
   type Address, type BusinessKey, type Contact, type Customer, type DirectoryOptions } from "./customers-api";
 
 type Props = {
   initial: Customer; customers: Customer[]; compact?: boolean; desk?: DirectoryOptions;
-  initialSection?: string;
+  initialSection?: string; lookupVersion?:number;
   onSaved: (c: Customer) => void; onCancel: () => void; onDirty?: (dirty:boolean)=>void;
   quote?: {
     submit: (c: Customer, confirmed: boolean, contact: string) => Promise<Customer>;
@@ -40,7 +41,7 @@ function changesToConfirm(before: Customer, next: Customer) {
   return [...fields].join("、");
 }
 
-export function CustomerEditor({ initial, quote, compact = false, customers, initialSection, onSaved, onCancel, onConflict, onBusy, onDirty, desk }: Props) {
+export function CustomerEditor({ initial, quote, compact = false, customers, initialSection, lookupVersion, onSaved, onCancel, onConflict, onBusy, onDirty, desk }: Props) {
   const directoryEditor = !quote && !compact;
   const [draft, setDraft] = useState<Customer>(() => ({
     ...initial, contacts: initial.contacts.length ? initial.contacts : [{ ...newContact(), isDefault: true }]
@@ -57,15 +58,21 @@ export function CustomerEditor({ initial, quote, compact = false, customers, ini
   const [serverDuplicate, setServerDuplicate] = useState(false);
   const form = useRef<HTMLElement>(null);
   const categoryList = useId();
-  const categories = [...new Set(customers.map(customer => customer.category?.trim()).filter(Boolean))].sort();
+  const lookup=lookupVersion!==undefined;
   useLayoutEffect(()=>{
     if (!compact && form.current?.parentElement) form.current.parentElement.scrollTop=0;
   },[compact,initial.id]);
   const identity = (v:string) => normalizedName(v).replace(/\s/g,"");
-  const duplicates = customers.filter(c => c.id !== draft.id && identity(c.name) === identity(draft.name));
   const phoneKey = (v:string) => v.replace(/\D/g,"").replace(/^86(?=1\d{10}$)/,"");
   const numbers = new Set(draft.contacts.flatMap(c => [c.mobile||"",c.phone]).map(phoneKey).filter(n=>n.length>=7));
-  const similar = !initial.revision && numbers.size ? customers.filter(c=>!c.poolTeam && !c.paused && !duplicates.includes(c) &&
+  const probe=lookup?JSON.stringify({intent:"editor",name:draft.name,exclude:draft.id,phones:initial.revision?[]:[...numbers]}):"";
+  const stable=useCustomerTerm(probe);
+  const hints=useDirectoryRead<{same:Customer[];similar:Customer[];categories:string[]}>(
+    lookup&&probe===stable,stable?JSON.parse(stable):{},lookupVersion??0);
+  const current=hints.current&&probe===stable?hints.data:undefined;
+  const categories=lookup?hints.data?.categories??[]:[...new Set(customers.map(customer=>customer.category?.trim()).filter(Boolean))].sort();
+  const duplicates=lookup?current?.same??[]:customers.filter(c=>c.id!==draft.id&&identity(c.name)===identity(draft.name));
+  const similar=lookup?current?.similar??[]:!initial.revision && numbers.size ? customers.filter(c=>!c.poolTeam && !c.paused && !duplicates.includes(c) &&
     c.contacts.some(p=>!p.paused && [p.mobile||"",p.phone].some(n=>numbers.has(phoneKey(n))))) : [];
   const showDuplicates = serverDuplicate || duplicates.length > 0 && (!initial.revision || normalizedName(initial.name) !== normalizedName(draft.name));
   const update = (fields: Partial<Customer>) => { setDraft(v => ({ ...v, ...fields })); setConfirm(""); setError(""); onDirty?.(true); };
@@ -101,7 +108,7 @@ export function CustomerEditor({ initial, quote, compact = false, customers, ini
       change.isDefault && a.kind === kind ? { ...a, isDefault: false } : a) });
   }
   async function save() {
-    if (savingRef.current) return;
+    if (savingRef.current || (lookup&&!current)) return;
     if (!draft.name.trim()) return invalid("base","请填写客户名称。","customerFullName");
     if (quote && showDuplicates) return invalid("base","已有同名档案，请返回报价选择已有客户。");
     if (showDuplicates && !sameName) return invalid("base","请核对同名档案，或确认是另一家客户。");
@@ -304,7 +311,8 @@ export function CustomerEditor({ initial, quote, compact = false, customers, ini
       {confirm ? "将更新"+confirm+"，请再次确认。" : quote.staged ? "创建草稿时同步到客户管理" : "同步至本单和客户管理，历史单据保持原样"}
     </p>}{error&&<p role="alert" className="customer-error">{error}</p>}
       <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={onCancel}>{initial.revision?"取消编辑":"取消建档"}</Button>
-      <Button type="button" size="sm" className="customer-primary" loading={saving} onClick={()=>void save()}><Check size={14}/>
+      {lookup&&hints.error&&<span role="alert">重名核对失败。<button type="button" onClick={onConflict}>重试</button></span>}
+      <Button type="button" size="sm" className="customer-primary" loading={saving} disabled={lookup&&!current} onClick={()=>void save()}><Check size={14}/>
         {quote?(confirm?"确认更新":quote.staged?"应用到报价":"保存并同步"):compact?"建档并选用":initial.revision?"保存修改":"建立档案"}</Button>
     </footer>
   </section>;

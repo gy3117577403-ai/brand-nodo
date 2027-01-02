@@ -29,7 +29,7 @@ export type Customer = {
   sourceCode?:string; category?:string; sourceDepartment?:string; paused?:boolean; poolTeam?:string;
   assistants?:string[]; coordinator?:string; ownerName?:string; business?:Partial<Record<BusinessKey,string>>;
   requested?:boolean; mine?:boolean; canReview?:boolean; claimant?:string; requestedAt?:string;
-  canManage?:boolean; canAssignPending?:boolean; canOrderPending?:boolean; canEdit?:boolean;
+  canStartQuote?:boolean; canManage?:boolean; canAssignPending?:boolean; canOrderPending?:boolean; canEdit?:boolean;
   canGrantQuote?: boolean; quoteGrants?: { id: string; name: string }[];
   changes?: { revision: number; at: string; fields: string[] }[];
   profile?: { since?: string; industry?: string; scale?: string; purchasing?: string };
@@ -69,7 +69,7 @@ export const customerLabel = (c: Customer) => [c.name, c.code, c.region, default
 export const searchTerms = (c: Customer) => [c.name, c.alias, c.code, c.region, c.category || "", c.sourceCode || "",
   c.ownerName || "", ...c.contacts.flatMap(p => [p.name, p.phone, p.mobile || "", p.email, p.department || ""])];
 export const quotable = (c:Customer) => !c.paused && !c.poolTeam;
-const changed = "brand-nodo.customers.changed";
+export const changed = "brand-nodo.customers.changed";
 
 export async function request<T>(url = "", method = "GET", data?: unknown, signal?:AbortSignal): Promise<T> {
   const file = data instanceof File;

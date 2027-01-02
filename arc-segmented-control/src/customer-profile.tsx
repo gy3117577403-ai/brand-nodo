@@ -8,7 +8,7 @@ import { ChevronRight, Copy, Eye, EyeOff, Plus, Star, X } from "lucide-react";
 import { businessMoney, orderStatus, CustomerBusiness, type BusinessReceipt, type PaymentPlan } from "./customer-business";
 import { amountText, customerProfileMetrics } from "./customer-profile-metrics";
 import type { QuoteRecordFields } from "./quote-record-fields";
-import { addressTypes, businessFields, defaultContact, followupDates, type BusinessKey, assignedStatus, customerNextFollowup, readCustomer, type Customer, type DirectoryOptions } from "./customers-api";
+import { addressTypes, businessFields, defaultContact, followupDates, type BusinessKey, assignedStatus, customerNextFollowup, type Customer, type DirectoryOptions } from "./customers-api";
 
 export type WorkDocument = QuoteRecordFields & {
   key: string; customerId?: string; customerName: string; ownerId?: string; code: string; kind: string; subject: string; href: string;
@@ -210,7 +210,8 @@ function Archive({c,edit,owner,invoiceOnly,next}:{c:Customer;edit?:(part:string)
 }
 export function CustomerProfile({ boardOwner, entry, customers, documents, allDocuments, orders, allOrders,
   owner, select, desk, complete, tab, onTabChange, contractsReady, contracts, menu, quote, edit,
-  quick, documentsPending, quotesUnavailable, orderStale }: {
+  quick, documentsPending, quotesUnavailable, orderStale, peersPending, peersError, refresh }: {
+  peersPending:boolean; peersError?:string; refresh:()=>void;
   boardOwner?:string; contractsReady?:boolean; contracts?:WorkContract[]|null;
   menu:ReactNode;quote?:()=>void;edit?:(part:string)=>void;quick?:boolean;documentsPending:boolean;quotesUnavailable?:boolean;orderStale?:boolean;
   tab: string; onTabChange: (tab: string) => void;
@@ -219,32 +220,19 @@ export function CustomerProfile({ boardOwner, entry, customers, documents, allDo
   orders: WorkOrder[] | null; allOrders: WorkOrder[] | null;
   owner: string; select: (id: string) => void;
 }) {
-  const [detail,setDetail]=useState<Customer>();
   const [host,setHost]=useState<HTMLSpanElement|null>(null);
-  const [historyError,setHistoryError]=useState("");
-  const [historyAttempt,setHistoryAttempt]=useState(0);
   const heading=useRef<HTMLHeadingElement>(null);
-  useEffect(()=>{
-    if(entry.unfiled||entry.poolTeam)return;
-    let active=true;
-    void readCustomer(entry.id).then(value=>{
-      if(active){setDetail(value);setHistoryError("");}
-    }).catch(()=>{if(active){setDetail(undefined);setHistoryError("暂时无法读取完整档案。");}});
-    return ()=>{active=false;};
-  },[entry,historyAttempt]);
   useEffect(()=>{
     const page=heading.current?.closest(".customer-page");
     if(page)page.scrollTop=0;
     heading.current?.focus({preventScroll:true});
   },[entry.id]);
-  const c=detail&&detail.id===entry.id&&detail.revision===entry.revision&&!entry.poolTeam&&
-    entry.canEdit===detail.canEdit&&entry.ownerId===detail.ownerId?detail:entry;
+  // The directory has already loaded this exact profile under the current viewer's permissions.
+  const c=entry;
   const quotes=[...new Map(documents.filter(d=>d.kind.includes("报价")).map(d=>[d.key,d])).values()];
   const logs=timeline(c.activity?.records??[],quotes);
   const next=customerNextFollowup(c,followupDates(quotes));
   const invoiceOnly=document.documentElement.dataset.invoiceOnly==="true";
-  const failure=historyError&&<p className="customer-error" role="alert">{historyError}
-    <button onClick={()=>setHistoryAttempt(n=>n+1)}>重试</button></p>;
   const panels=[["overview","客户概览"],["archive","客户资料"],["business","业务往来"],["communication","跟进记录"]];
   const extra=tab==="compare"?"经营分析":tab==="changes"?"变更历史":"";
   const body=entry.unfiled?"business":tab;
@@ -322,7 +310,6 @@ export function CustomerProfile({ boardOwner, entry, customers, documents, allDo
       {c.paused?<p className="hub-hint">客户已停用，仅可查阅历史业务。</p>:
         c.pendingOwner?<p className="hub-hint">待分配 · 销售成功建立首份报价草稿后，按现有归属规则确定负责人。</p>:
         entry.unfiled?<p className="hub-hint">以下为同名且未关联档案的历史报价。建档不会改写原单据。</p>:null}
-      {failure}
       {!entry.unfiled&&<nav className="hub-sections" aria-label="客户详情栏目">
         {panels.map(([value,label])=><button key={value} aria-pressed={body===value} onClick={()=>onTabChange(value)}>{label}</button>)}
         {extra&&<button aria-pressed="true" onClick={()=>onTabChange("overview")}>{extra} <X size={13}/></button>}
@@ -336,7 +323,8 @@ export function CustomerProfile({ boardOwner, entry, customers, documents, allDo
         {body==="archive"&&<Archive c={c} owner={owner} next={next} invoiceOnly={invoiceOnly} edit={edit}/>}
         {body==="business"&&<CustomerBusiness documents={quotes} orders={orders} cancelledOrders={c.cancelledOrders} communications={logs}
           contracts={contracts} pending={documentsPending} unavailable={quotesUnavailable} orderStale={orderStale} unfiled={entry.unfiled}/>}
-        {body==="compare"&&analysis()}
+        {body==="compare"&&(peersError?<p role="alert">{peersError} <button onClick={refresh}>重试</button></p>:
+          peersPending?<p role="status">正在读取对比客户…</p>:analysis())}
         {body==="changes"&&<><div className="customer-profile-grid">
           <section className="customer-info-panel"><h3>客户信息变更历史</h3>
             {c.changes?.length ? <ul className="customer-entries">{c.changes.map(change => <li key={change.revision}>
@@ -350,9 +338,9 @@ export function CustomerProfile({ boardOwner, entry, customers, documents, allDo
       </div>
       {c.activity?<ActivityTools c={c} customers={customers.filter(item=>!item.poolTeam&&!item.unfiled)} quick={quick}
         owner={boardOwner||desk?.me||c.ownerId} host={host} show={body==="communication"} rows={logs}
-        activity={c.activity} onSaved={activity=>{setDetail({...c,activity});complete("跟进资料已保存");}}/>:
+        activity={c.activity} onSaved={()=>complete("跟进资料已保存")}/>:
         body==="communication"&&<section className="hub-panel">
-          {c.pendingOwner?<p>分配负责人后可记录跟进。</p>:!detail&&!historyError?<p>正在读取跟进记录…</p>:null}<Timeline rows={logs}/>
+          {c.pendingOwner?<p>分配负责人后可记录跟进。</p>:null}<Timeline rows={logs}/>
         </section>}
     </>}
   </section>;

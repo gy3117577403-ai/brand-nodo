@@ -96,15 +96,14 @@ const actions = {
   approve:["通过认领","申请人将成为负责人，并获得客户资料访问权限。原单据的经办人与内容保持不变。"],
   reject:["退回申请","客户将留在公海，其他同组销售可以继续申请。"],
   release:["转入公海","当前负责人、协办人和销售内勤将被移除。联系方式随即隐藏，认领通过前不能发起新业务。"],
-  assign:["变更负责人","原负责人将失去这份档案的访问权限。跨组调动会清除原组协办人和内勤，历史单据归属保持不变。"],
   pause:["停用客户","禁止新建报价和转订单。历史单据、联系人和地址保留。"],
   resume:["恢复使用","恢复该客户原有的业务状态。公海客户仍需完成认领。"],
 };
 type Action = keyof typeof actions;
 export type CustomerCommand = { label: string; run: () => void; danger?: boolean };
-export function CustomerActions({customer:c, desk, complete, refresh, commands, remove}:{
+export function CustomerActions({customer:c, desk, complete, refresh, commands, remove, assign}:{
   customer:Customer; desk?:DirectoryOptions; complete:(text:string)=>void; refresh:()=>void;
-  commands:CustomerCommand[]; remove?:()=>void;
+  commands:CustomerCommand[]; remove?:()=>void; assign?:()=>void;
 }) {
   const [grants,setGrants]=useState(false);
   const [pending,setPending]=useState<{action:Action; customer:Customer}|null>(null);
@@ -113,13 +112,12 @@ export function CustomerActions({customer:c, desk, complete, refresh, commands, 
   const [target,setTarget]=useState("");
   const [error,setError]=useState("");
   const teams=Array.from(new Set((desk?.people??[]).filter(p=>p.supervisor).map(p=>p.team)));
-  const available=(desk?.people??[]).filter(p=>p.sales && p.id!==c.ownerId);
   const open=(action:Action)=>{
     setTarget(action==="release" && teams.length===1 ? teams[0] : "");
     setError(""); setPending({action,customer:c});
   };
-  const label=(action:Action)=>action==="assign" && c.canAssignPending ? "指定负责人" : actions[action][0];
-  const name=pending?.action, choose=name==="assign"||name==="release";
+  const label=(action:Action)=>actions[action][0];
+  const name=pending?.action, choose=name==="release";
   async function run(){
     if(!pending || sending.current) return;
     sending.current=true;setBusy(true);setError("");
@@ -143,7 +141,7 @@ export function CustomerActions({customer:c, desk, complete, refresh, commands, 
     if (c.canManage && !c.requested) action(c.paused?"resume":"pause");
   } else if (desk) {
     if (c.canGrantQuote) choices.push({label:"报价授权",run:()=>setGrants(true)});
-    if (!c.paused && (c.canAssignPending || c.canManage) && available.length) action("assign");
+    if (assign) choices.push({label:c.ownerId?"转移负责人":"分配负责人",run:assign});
     if (c.canManage) {
       if (!c.paused && teams.length) action("release");
       action(c.paused?"resume":"pause");
@@ -161,11 +159,11 @@ export function CustomerActions({customer:c, desk, complete, refresh, commands, 
     {grants && c.canGrantQuote && !c.poolTeam && desk && <QuoteGrants customer={c} desk={desk} refresh={refresh} close={()=>setGrants(false)}/>}
     <Dialog open={Boolean(pending)} onOpenChange={v=>{if(!v&&!busy)setPending(null);}}>
       <DialogContent className="arc-workbench-theme crm-dialog" title={name?label(name):"客户管理"}
-        description={name==="assign" && c.canAssignPending ? "指定后由所选销售负责此客户，已有报价的负责人保持不变。" : name?actions[name][1]:""} closeLabel="关闭确认">
+        description={name?actions[name][1]:""} closeLabel="关闭确认">
         <strong className="crm-dialog-name">{pending?.customer.name}{name==="approve" && " → "+pending?.customer.claimant}</strong>
-        {choose && <Combobox label={name==="release"?"目标办理组":"新负责人"} value={target} onValueChange={setTarget}
-          disabled={busy} placeholder={name==="release"?"选择办理组":"搜索姓名、工号、部门或账号"}
-          emptyMessage="没有可选人员或办理组" options={name==="release"?teams.map(t=>({value:t,label:t})):available.map(optionFor)}/>}
+        {choose && <Combobox label="目标办理组" value={target} onValueChange={setTarget}
+          disabled={busy} placeholder="选择办理组"
+          emptyMessage="没有可选办理组" options={teams.map(t=>({value:t,label:t}))}/>}
         {error&&<p role="alert" className="customer-error">{error}</p>}
         <div className="crm-actions"><Button variant="secondary" size="sm" disabled={busy} onClick={()=>setPending(null)}>取消</Button>
           <Button size="sm" className={name==="pause"||name==="release"?"crm-danger":"customer-primary"}

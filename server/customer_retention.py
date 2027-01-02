@@ -30,7 +30,7 @@ def business_day(value):
         return ""
 
 
-def collect(desk, customers, *, today=None):
+def collect(desk, customers, *, today=None, reminders_only=False):
     from quote_flow import ORDER_HEADER, ORDER_JOINS
 
     if not desk.actor:
@@ -50,10 +50,11 @@ def collect(desk, customers, *, today=None):
         if result is not None and day and result.get(field, "") < day <= today_key:
             result[field] = day
 
-    for row in desk.db.execute(f"""SELECT json_extract({ORDER_HEADER},'$.customerId') AS customer_id, o.confirmed_at
-            {ORDER_JOINS} WHERE o.company=? AND COALESCE(json_extract(o.snapshot,'$.cancelled'),0)=0""",
-                               (desk.company,)):
-        newest(row["customer_id"], "lastOrderOn", row["confirmed_at"])
+    if not reminders_only:
+        for row in desk.db.execute(f"""SELECT json_extract({ORDER_HEADER},'$.customerId') AS customer_id, o.confirmed_at
+                {ORDER_JOINS} WHERE o.company=? AND COALESCE(json_extract(o.snapshot,'$.cancelled'),0)=0""",
+                                   (desk.company,)):
+            newest(row["customer_id"], "lastOrderOn", row["confirmed_at"])
     # One pass for the directory and the detail. Only expose dates for the same
     # customers as the private activity ledger, never the notes or the author.
     latest_manual = {}
@@ -72,6 +73,8 @@ def collect(desk, customers, *, today=None):
             latest_manual[key] = stamp
             results[key]["manualOn"] = business_day(stamp)
             results[key]["manualNext"] = business_day(following)
+    if reminders_only:
+        return results
     for row in desk.db.execute("""SELECT json_extract(q.header,'$.customerId') AS customer_id, f.recorded_at
             FROM quote_followups f JOIN quote_versions v ON v.id=f.version_id AND v.company=f.company
             JOIN quotes q ON q.id=v.quote_id AND q.company=v.company

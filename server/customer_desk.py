@@ -1,12 +1,15 @@
 """Customer workflows. Ownership is always an account id, never a staff name."""
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import re
+import unicodedata
 import json
 
 import accounts
 import customers
 import customer_activity
 import customer_retention
-from workspace_common import encoded, need, string, uid
+from workspace_common import Problem, encoded, need, string, uid
 
 
 class Desk:
@@ -116,6 +119,9 @@ class Desk:
                                      and not c.get("paused") and not c.get("poolTeam"))
         c["canOrderPending"] = c["canAssignPending"] and customers.may_order_unassigned(self.actor)
         c["canEdit"] = not c.get("paused") and (self.admin or not self.actor or c["ownerId"] == self.me or bool(c.get("pendingOwner")))
+        # Starting a quotation and assigning an owner are distinct permissions.
+        c["canStartQuote"] = bool(c["canEdit"] and (not c.get("pendingOwner") or self.pending_quotes or (
+            self.actor and self.actor.id == self.me and self.actor.role == "sales" and not self.actor.temporary)))
         c["ownerName"] = self.people.get(c["ownerId"], {}).get("name", "")
         if self.actor and self.me == c["ownerId"]:
             c["ownerName"] = self.actor.name
@@ -125,16 +131,44 @@ class Desk:
                 c["retention"] = retention
         return c
 
-    def directory(self):
+    def entries(self):
         rows = self.db.execute("""SELECT * FROM customers WHERE company=? AND json_extract(data,'$.trashed') IS NULL AND
             (? OR owner=? OR (owner='' AND (json_extract(data,'$.poolTeam')=? OR json_extract(data,'$.pendingOwner')=1)))
             ORDER BY serial DESC""", (self.company, self.admin or not self.actor, self.me, self.team))
-        entries = [self.view(r) for r in rows if self.visible(r)]
+        return [self.view(r) for r in rows if self.visible(r)]
+
+    def directory(self):
+        entries = self.entries()
         retention = customer_retention.collect(self, entries)
         for item in entries:
             if item["id"] in retention:
                 item["retention"] = retention[item["id"]]
         return entries
+
+    def reassign(self, raw):
+        """One explicit recipient. Always use the single-record ACL, revision guard and audit."""
+        need(self.db.in_transaction and self.actor, "请使用工作台账号办理客户归属。", 403)
+        target, items = string(raw.get("target"), 100), raw.get("items")
+        need(self.people.get(target, {}).get("sales"), "目标销售账号已不可用，请重新选择。", 409)
+        need(isinstance(items, list) and 0 < len(items) <= 2000, "每次请选择 1 至 2000 家客户。")
+        seen, failed = set(), []
+        for item in items:
+            need(isinstance(item, dict), "客户清单格式无效。")
+            key = uid(item.get("id"))
+            need(key not in seen and type(item.get("revision")) is int, "清单重复或缺少档案版本。")
+            seen.add(key)
+            self.db.execute("SAVEPOINT one_assignment")
+            try:
+                current = self.row(key)
+                need(current["owner"] == item.get("ownerId"), "负责人已变化，请核对后重新选择。", 409)
+                need(not json.loads(current["data"]).get("poolTeam"), "公海客户请走认领审批。", 409)
+                self.change(key, dict(action="assign", target=target, revision=item["revision"]))
+            except Problem as exc:
+                self.db.execute("ROLLBACK TO one_assignment")
+                failed.append(dict(id=key, message=exc.message, status=exc.status))
+            finally:
+                self.db.execute("RELEASE one_assignment")
+        return dict(count=len(seen)-len(failed), failed=failed)
 
     def save(self, key, raw, *, source=""):
         old = self.row(key) if key else None
@@ -237,7 +271,8 @@ class Desk:
                 customers.require_available(c, assigning=True)
                 target = self.people.get(string(raw.get("target"), 100))
                 need(target and target["sales"] and target["id"] != owner, "请选择其他有效的销售账号。")
-                owner, label = target["id"], "变更负责人"
+                previous = self.people.get(owner, {}).get("name") or ("原负责人" if owner else "待分配")
+                owner, label = target["id"], "变更负责人 · " + previous + " → " + target["name"]
                 valid = {i for i, p in self.people.items() if i != owner and p["team"] == target["team"]}
                 c["assistants"] = [i for i in c.get("assistants", []) if i in valid]
                 if c.get("coordinator") not in valid:
@@ -258,3 +293,198 @@ class Desk:
                     "resume": "客户已恢复使用", "grantQuote": "已授权该销售为此客户报价",
                     "revokeQuote": "已撤销该销售的报价权限"}
         return {"revision": rev, "message": messages[action]}
+
+
+def directory_key(value):
+    return re.sub(r"[\s()-]+", "", unicodedata.normalize("NFKC", value or "").lower())
+
+
+def list_contact(c):
+    active = [p for p in c.get("contacts", []) if not p.get("paused")]
+    primary = next((p for p in active if p.get("isDefault")), None)
+    name = (primary or next((p for p in active if p.get("name")), {})).get("name", "")
+    return name, ("已有主联系人" if primary else "未设主联系人" if active else "暂无联系人")
+
+
+def index_item(c):
+    return {k: c[k] for k in ("id", "name", "category", "region", "code", "poolTeam", "paused",
+                               "pendingOwner", "status") if k in c}
+
+
+def duplicate_hints(entries, query):
+    """Do not download the entire directory's contacts when opening the editor."""
+    def identity(value):
+        return "".join(unicodedata.normalize("NFKC", value).lower().split())
+
+    def phone(value):
+        return re.sub(r"^86(?=1\d{10}$)", "", re.sub(r"\D", "", value or ""))
+
+    name = identity(string(query.get("name"), 1024))
+    phones = query.get("phones", [])
+    need(isinstance(phones, list) and all(isinstance(v, str) for v in phones), "联系人格式无效。")
+    numbers = {v for v in phones if len(v) >= 7}
+    same, similar, categories = [], [], set()
+    for c in entries:
+        if c.get("category"):
+            categories.add(c["category"])
+        if c["id"] == query.get("exclude"):
+            continue
+        if name and identity(c["name"]) == name:
+            primary = [dict(name=p.get("name", ""), isDefault=True) for p in c["contacts"]
+                       if p.get("isDefault") and not p.get("paused")]
+            same.append(dict(index_item(c), contacts=primary))
+        elif numbers and len(similar) < 3 and not (c.get("paused") or c.get("poolTeam")):
+            if any(phone(p.get(k)) in numbers for p in c["contacts"] if not p.get("paused")
+                   for k in ("mobile", "phone")):
+                similar.append(index_item(c))
+    return dict(same=same, similar=similar, categories=sorted(categories))
+
+
+def summary(c):
+    fields = ("id", "code", "ownerId", "name", "status", "priority", "region", "revision", "sourceCode",
+              "ownerName", "pendingOwner", "poolTeam", "paused", "category", "canManage", "canEdit",
+              "canGrantQuote", "quoteGrants", "canReview", "claimant", "requested", "mine", "canAssignPending",
+              "canStartQuote", "unfiled", "contactLabel", "ownerLabel", "useLabel", "original", "period", "next")
+    out = {k: c[k] for k in fields if k in c and c[k] is not None}
+    out["hasActivity"] = bool(c.get("retention"))
+    out["primaryName"] = next((p.get("name") for p in c.get("contacts", [])
+                               if p.get("isDefault") and not p.get("paused")), "")
+    return out
+
+
+def directory_page(desk, query):
+    """Page only authorized rows. Document hints can narrow or annotate, never grant access."""
+    import customer_recycle
+    intent = string(query.get("intent"), 32) or "page"
+    need(intent in ("page", "all", "editor", "profile", "peers", "retry"), "请选择有效的客户视图。")
+    if intent == "editor":
+        return duplicate_hints(desk.entries(), query)
+    if intent == "peers":
+        return [dict(index_item(c), profile={"industry": (c.get("profile") or {}).get("industry", "")})
+                for c in desk.entries() if not c.get("poolTeam")]
+
+    options = desk.options()
+    hidden = set(customer_recycle.hidden_sources(desk))
+    options.update(hiddenSources=sorted(hidden), canDistribute=bool(desk.actor and (
+        desk.admin or desk.supervisor or desk.pending_quotes)))
+    managing = bool(query.get("managing") and options["canDistribute"])
+    raw = query.get("drafts", [])
+    need(isinstance(raw, list), "待建档单据无效。")
+    drafts = {}
+    for r in raw:
+        need(isinstance(r, list) and len(r) == 3, "待建档单据无效。")
+        doc, key, name = (string(v, 2048) for v in r)
+        if doc not in hidden and name and key.startswith("unfiled:"):
+            drafts.setdefault(key, dict(id=key, name=name, code="", revision=0, ownerId="", region="",
+                                        status="待建档", priority=False, unfiled=True))
+    if intent == "profile":
+        key = string(query.get("focus"), 2048)
+        if key.startswith("unfiled:"):
+            entry = drafts.get(key)
+            if entry:
+                entry.update(alias="", taxId="", contacts=[], addresses=[], notes="")
+        else:
+            entry = desk.view(desk.row(key), True)
+            if entry.get("originalStaff"):
+                entry["original"] = entry["originalStaff"]["owner"]
+        return dict(desk=options, entry=entry)
+
+    # The imported name is only a hint. Never copy it to owner or show it for a protected record.
+    originals = {}
+    if options["canDistribute"]:
+        originals = dict(desk.db.execute("""SELECT customer_id,json_extract(original,'$.customer.业务员')
+            FROM customer_import_sources WHERE company=?""", (desk.company,)))
+    entries = desk.entries()
+    reminders = customer_retention.collect(desk, entries, reminders_only=True)
+    recent, matches, due = query.get("recent", []), query.get("linked", []), query.get("due", {})
+    need(isinstance(recent, list) and len(recent) <= 8 and isinstance(matches, list)
+         and all(isinstance(v, str) for v in matches) and isinstance(due, dict), "客户检索条件无效。")
+    linked = set(matches)
+    today = datetime.now(customer_retention.BUSINESS_ZONE).date()
+    week = (today + timedelta(days=7)).isoformat()
+    counts, periods, staff = Counter(), Counter(), Counter()
+    fields = {k: set() for k in ("region", "category", "status", "owner", "original")}
+    filters = query.get("filters", {})
+    need(isinstance(filters, dict), "筛选条件无效。")
+    needle = directory_key(string(query.get("term"), 512))
+    scope = string(query.get("scope"), 20)
+    scopes = ("pending", "assigned", "pool") if managing else (
+        "all", "mine", "pending", "pool", "paused", "recent", "requests", "unfiled")
+    if scope not in scopes:
+        scope = "pending" if managing else "all" if desk.admin or desk.supervisor else "mine"
+    period = string(query.get("period"), 12)
+    rows = []
+    for c in entries + list(drafts.values()):
+        key, owner = c["id"], c["ownerId"]
+        pool, paused, pending = c.get("poolTeam"), c.get("paused"), c.get("pendingOwner")
+        assigned = bool(owner and not (pool or paused or pending))
+        if managing and (paused or c.get("unfiled") or not (assigned or pool or pending)
+                         or (assigned and not c.get("canManage"))):
+            continue
+        if assigned and c.get("canManage"):
+            staff[owner] += 1
+        original = ""
+        if not pool and (desk.admin or pending) and c.get("imported"):
+            original = str(originals.get(key) or "").strip()
+        contact, kind = list_contact(c)
+        c.update(original=original, ownerLabel=c.get("ownerName") or ("账号待核对" if owner else ""), contactLabel=contact,
+                 useLabel="已停用" if paused else ("认领审批中" if c.get("requested") else "公海")
+                 if pool else c.get("status") or "—")
+        tags = dict(region=c.get("region"), category=c.get("category"), status=c.get("status"),
+                    owner=c["ownerLabel"], original=original, member=owner,
+                    priority="重点客户" if c.get("priority") else "普通客户", contact="" if pool else kind)
+        for field in fields:
+            if tags[field]:
+                fields[field].add(tags[field])
+        memberships = dict(all=True, mine=assigned and owner == desk.me, assigned=assigned,
+                           pending=pending and not paused, pool=pool and not paused, paused=paused,
+                           recent=key in recent, unfiled=c.get("unfiled"),
+                           requests=c.get("requested") and (desk.admin or c.get("canReview") or c.get("mine")))
+        counts.update(k for k in scopes if memberships[k])
+        if not memberships[scope] or any(tags.get(k) != v for k, v in filters.items()):
+            continue
+        if needle and (pool or key not in linked):
+            terms = [c.get(k) for k in ("name", "code", "alias", "region", "category", "sourceCode", "ownerLabel")]
+            if managing:
+                terms.append(original)
+            terms.extend(p.get(k) for p in c.get("contacts", []) for k in ("name","phone","mobile","email","department"))
+            if not any(needle in directory_key(v) for v in terms if v):
+                continue
+        reminder = reminders.get(key)
+        if reminder is not None:
+            c["retention"] = reminder
+        last = (reminder or {}).get("manualOn", "")
+        planned = c.get("nextFollowupOn") or ""
+        dates = [planned if planned > last else "", (reminder or {}).get("manualNext"),
+                 customer_retention.business_day(due.get(key)) if isinstance(due.get(key), str) else ""]
+        day = "" if paused or pool else min(filter(None, dates), default="")
+        bucket = "" if not day else ("late" if day < today.isoformat() else "today" if day == today.isoformat()
+                                     else "week" if day <= week else "")
+        periods[bucket] += 1
+        if not period or bucket == period:
+            c.update(period=bucket, next=day)
+            rows.append(c)
+    if intent == "retry":
+        wanted = query.get("keys")
+        need(isinstance(wanted, list) and len(wanted) <= 2000 and all(isinstance(k,str) for k in wanted),
+             "请重新选择客户。")
+        keys = set(wanted)
+        return [summary(c) for c in rows if c["id"] in keys]
+    column = string(query.get("sort"), 24)
+    if scope == "recent" and not column:
+        rows.sort(key=lambda c: recent.index(c["id"]))
+    else:
+        column = column if column in ("original", "region", "useLabel", "ownerLabel", "contactLabel") else "name"
+        rows.sort(key=lambda c: ((c.get(column) or "").lower().encode("gb18030"), c["id"]),
+                  reverse=query.get("desc") is True)
+    if intent == "all":
+        need(managing and scope in ("assigned", "pending"), "无权批量分配该范围。", 403)
+        selected = [c for c in rows if c.get("canManage") or c.get("canAssignPending")]
+        need(len(selected) <= 2000, "超过 2000 家，请按地区或类别分批选择。")
+        return [{k:c.get(k, "") for k in ("id","name","revision","ownerId","ownerLabel","original")} for c in selected]
+    want = query.get("page", 0)
+    need(type(want) is int, "客户页码无效。")
+    page = min(max(want, 0), max(0, (len(rows)-1)//30))
+    return dict(items=[summary(c) for c in rows[page*30:page*30+30]], desk=options,
+                fields={k: sorted(v) for k, v in fields.items()}, counts=counts, periods=periods,
+                staff=staff if options["canDistribute"] else {}, page=page, total=len(rows), scope=scope)
