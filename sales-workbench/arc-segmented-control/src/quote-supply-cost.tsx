@@ -1,3 +1,4 @@
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Fragment } from "react";
 import { ChevronDown } from "lucide-react";
 import type { SupplyBreakdown, SupplyCostRow } from "./selection-api";
@@ -133,7 +134,37 @@ export function SupplyDetails({ result, groups, group, unit, purchase }: DetailP
       {!group && <h3><span>{item.name}</span>{(!purchase || visible.length > 1) && <strong>{money(item.cost)}</strong>}</h3>}
       <SupplyEntries entries={item.entries} usageLabel={usageLabel} />
     </section>)}
-    {!purchase && partial && <div className="mat-basis">仅汇总已核算金额。补齐单价后重新核算，缺项不按零元计。</div>}
-    {!purchase && result.source && <div className="mat-basis">{result.source}</div>}
   </>;
+}
+
+export function unpricedSupplyGroups(result?: SupplyBreakdown) {
+  if (!result || result.complete) return [];
+  // Filter first so a priced kit member cannot surface in a missing-price group.
+  const rows = result.rows.filter(row => pending(row) && row.unitPrice == null && row.amount == null &&
+    (!row.issue || /待补单价|缺价|无单价|单价未|未.*单价|未维护.*价格/.test(row.issue)));
+  return supplyGroups({ ...result, rows });
+}
+
+export function MissingSupplyPrices({ products, close }: {
+  products: { key: string; name: string; unit: string; groups: ReturnType<typeof supplyGroups> }[];
+  close: () => void;
+}) {
+  const count = products.reduce((n, row) => n + row.groups.reduce((m, group) => m + group.pending, 0), 0);
+  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
+    <DialogContent className="sel-dialog arc-workbench-theme mat-dialog qa-batches" title={"待补辅材单价 · " + count + " 项"}
+      closeLabel="关闭" description={products.length === 1 ? products[0].name : "本批报价"}>
+      <div className="qa-batch-list">
+        {products.map(row => <section key={row.key}>
+          {products.length > 1 && <h3>{row.name}</h3>}
+          <div className="mat-columns" aria-hidden><span>名称 / 规格</span><span>每{row.unit}用量</span>
+            <span>单价</span><span>状态</span></div>
+          {row.groups.map(group => <section className="mat-group" key={group.name}>
+            <h3>{group.name}</h3>
+            <SupplyEntries entries={group.entries} usageLabel={"每" + row.unit + "用量"} />
+          </section>)}
+        </section>)}
+        {!count && <p>没有待补单价的辅材</p>}
+      </div>
+    </DialogContent>
+  </Dialog>;
 }

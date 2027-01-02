@@ -55,6 +55,8 @@ export interface QuoteFollowup {
 }
 
 export interface QuoteVersionSummary {
+  quoteFamily?: import("./selection-api").QuoteFamily;
+  relatedQuotes?: import("./selection-api").RelatedQuote[];
   id: string;
   quoteId: string;
   number: number;

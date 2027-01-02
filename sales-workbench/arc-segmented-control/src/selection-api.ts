@@ -126,6 +126,7 @@ export type EngineeringReview = {
   };
 };
 export interface SelectionLine {
+  quoteDisposition?: "later" | "cancelled";
   sourceOrder?: { id: string; lineKey: string; unitPriceCents: number | null };
   laborSetting?: LaborSetting;
   coatingSetting?: CoatingSetting;
@@ -166,6 +167,7 @@ export interface QuoteReview {
 }
 export type QuoteOutputEdit = { unitPriceCents?: number; note?: string; componentPrices?: Record<string, number> };
 export type QuoteOutputSettings = {
+  batchLineKeys?: string[];
   revision: number;
   orderNature?: "INTERNAL" | "EXTERNAL";
   projectFreightCents?: number;
@@ -182,7 +184,15 @@ export type QuoteOutputUpdate = {
   orderNature: NonNullable<QuoteOutputSettings["orderNature"]>;
   edits: (QuoteOutputEdit & { key: string; revision: number })[];
 };
+export type QuoteFamily = { id: string; code: string; number: number };
+export type RelatedQuote = {
+  id: string; code: string; number: number; count: number; state: string;
+  version?: string; versionId?: string; freightCents?: number; amountCents?: number;
+};
 export interface SelectionDoc {
+  quoteFamily?: QuoteFamily;
+  relatedQuotes?: RelatedQuote[];
+  legacyAEQuote?: boolean;
   costFreightSetting?: import("./quote-cost-freight").FreightSetting;
   directFlow?: { kind: "contract" | "order"; orderType: string; documentId?: string };
   copiedVersionId?: string;
@@ -192,7 +202,7 @@ export interface SelectionDoc {
   hasOfficialVersion?: boolean;
   previousReviewRound?: number;
   draftQuoteOutput?: QuoteOutputSettings;
-  draftQuoteGenerated?: { at: string; signature: string; outputRevision?: number; lines: Pick<SelectionLine, "key" | "revision">[] };
+  draftQuoteGenerated?: { pendingLines?: PendingLines; at: string; signature: string; outputRevision?: number; lines: Pick<SelectionLine, "key" | "revision">[] };
   id: string;
   code: string;
   subject: string;
@@ -481,6 +491,7 @@ export const generateRevisionQuoteSheet = (id: string, source: RevisionQuoteShee
   request<{ sheet: RevisionQuoteSheet; generationId?: string; document?: SelectionDoc }>(
     "/quotes/" + id + "/revision-quote-sheet", "POST", { ...source, edits });
 export type QuotePricingSettings = {
+  batchLineKeys?: string[];
   lineDiscountFactors?: Record<string, number>;
   revision: number;
   projectFreightCents?: number;
@@ -497,8 +508,8 @@ export const startDirectSelection = (id: string, kind: "contract" | "order", cus
   request<SelectionDoc>("/quotes/" + id + "/direct-start", "POST", { kind, customerId, orderType });
 export const finishDirectSelection = (id: string, lines: SalesConfigurationLine[], outputRevision: number, amountCents: number, customerPdf?: {name: string; content: string}) =>
   request<{ id: string; kind: "contract" | "order" }>("/quotes/" + id + "/direct-finish", "POST", { lines, outputRevision, amountCents, customerPdf });
-export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number) =>
-  request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision }, AbortSignal.timeout(60000));
+export const markQuoteGenerated = (id: string, signature: string, lines: SalesConfigurationLine[], outputRevision: number, pendingLines?: PendingLines) =>
+  request<SelectionDoc>("/quotes/" + id + "/quote-generated", "POST", { signature, lines, outputRevision, pendingLines }, AbortSignal.timeout(60000));
 type PendingLines = Pick<SelectionLine, "key" | "revision">[];
 export const confirmSalesCalculation = (id: string, lines: SalesConfigurationLine[], pricing?: QuotePricingSettings, pendingLines?: PendingLines, signal?: AbortSignal) =>
   request<{ selection: SelectionDoc; result: SalesPriceResult }>("/quotes/" + id + "/confirm-calculation", "POST", { lines, pricing, pendingLines }, signal);
@@ -548,6 +559,7 @@ export type ProductAction = { key: string } & (
   | { action: "copy"; fields: Specs }
   | { action: "rename"; name: string }
   | { action: "delete" }
+  | { action: "disposition"; state: "later" | "cancelled" | "active" }
   | { action: "move"; index: number }
 );
 export type ProductBatchAction =

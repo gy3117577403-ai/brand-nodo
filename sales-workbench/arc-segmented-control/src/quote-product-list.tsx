@@ -214,10 +214,12 @@ export function QuoteProductList({ lines, selected, disabled, actions, batch, dr
     const fields = drafts[item.key]?.fields ?? item.fields;
     const state = progress(item);
     const missing = item.status === "missing" && state === "idle";
-    const text = missing ? statusNames.missing : progressText[state];
+    const text = item.quoteDisposition === "cancelled" ? "已取消报价" : item.quoteDisposition === "later" ? "暂不报价"
+      : missing ? statusNames.missing : progressText[state];
     return <>
+      {item.quoteDisposition ? <span className="sel-product-qty">{text}</span> :
       <span className="sel-product-status" data-state={missing ? "missing" : state} data-tip={text}
-        title="" aria-label={text} role="img" />
+        title="" aria-label={text} role="img" />}
       <span className="sel-product-qty">{fields.quantity || item.quantity} {fields.unit || item.unit}</span>
     </>;
   };

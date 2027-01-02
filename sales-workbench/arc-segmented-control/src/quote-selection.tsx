@@ -107,6 +107,8 @@ import { reportSalesError, useSalesError } from "./sales-error";
 import { formatQuoteTime, quoteConfirmedForOrder, type QuoteVersion } from "./quote-flow-api";
 import { usePartDirectory } from "./quote-assembly";
 import "./selection.css";
+import { BatchPicker, BatchHistory, useBatchScope } from "./quote-batch";
+import { MissingSupplyPrices, unpricedSupplyGroups } from "./quote-supply-cost";
 import { AdjustmentHeader, AdjustmentTabs, ProductPrices, RateField, factorNumber, previewComponents,
   type AdjustmentTab, type PriceInspection } from "./quote-adjustment";
 
@@ -414,6 +416,7 @@ function frozenSelection(version: QuoteVersion): SelectionDoc {
     };
   });
   return {
+    quoteFamily: version.quoteFamily, relatedQuotes: version.relatedQuotes,
     id: version.quoteId, code: version.code, subject: version.subject, customer: version.customer,
     owner: version.owner, ownerId: version.ownerId ?? "", createdAt: version.approvedAt,
     source: "", company: "", companyId: "", due: "", lines
@@ -521,6 +524,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const [revealSpec, setRevealSpec] = useState(false);
   const reprice = usePriceRevision(canRevise ? approved : undefined);
   const checkingData = workspaceTab === "pricing";
+  const [missingSuppliesOpen, setMissingSuppliesOpen] = useState(false);
+  const batches = useBatchScope(doc, Boolean(approved || readOnly || doc?.review || (login && login.id !== doc?.ownerId)));
+  const scoped = checkingData && batches.enabled;
   const [marginLine, setMarginLine] = useState<string>();
   useEffect(() => {
     setMarginLine(undefined);
@@ -796,7 +802,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       if (!review && !readOnly && !openConfigInitially && !openAccessoryInitially && !openTechnicalCostingInitially && !aeOnly &&
           resumePricing) {
         setWorkspaceTab("pricing");
-        if (openSheetInitially && hasCurrentSheet) previewPending.current = true;
+        if (openSheetInitially && (hasCurrentSheet || (generated?.pendingLines?.length && savedKeys))) previewPending.current = true;
       }
     }
     onSelectionControls?.({
@@ -832,10 +838,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           const saved = await markQuoteGenerated(id, salesSignature,
             salesLines.map(({ key, revision, factor, fields }, index) => ({
               key, revision, factor, configuration: { ...calculationLines[index].fields, series: fields.series },
-            })), sheet.quoteOutput?.revision ?? 0).then(result => {
+            })), sheet.quoteOutput?.revision ?? 0, batchPreview ? pendingRows : undefined).then(result => {
             if (result?.id !== id || result.ownerId !== doc.ownerId || result.draftQuoteGenerated?.signature !== salesSignature ||
-                !Array.isArray(result.lines) || result.lines.length !== sheet.lines.length ||
-                result.lines.some((item, i) => item.key !== sheet.lines[i].key)) throw new Error("选型回执不完整。");
+                !Array.isArray(result.lines) || result.lines.length !== doc.lines.length ||
+                result.draftQuoteGenerated.lines.length !== sheet.lines.length ||
+                result.draftQuoteGenerated.lines.some((item, i) => item.key !== sheet.lines[i].key)) throw new Error("选型回执不完整。");
             return result;
           }).catch(error => {
             if (uncertainWrite(error)) void checkSaved();
@@ -845,7 +852,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           sheet.lines = sheet.lines.map(item => ({ ...item, revision: revisions.get(item.key) ?? item.revision }));
           if (alive.current) {
             setDoc(saved);
-            setEdits({});
+            setEdits(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => skippedKeys.has(key))));
             onChanged(saved, true);
           }
         },
@@ -898,7 +905,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       setCalculation({ signature: salesSignature, result });
     }).catch(error => { if (!controller.signal.aborted) setBasisError(explain(error)); });
     return () => controller.abort();
-  }, [id, doc, checkingData, busy, calculating, approved, review, readOnly, edits, calculation, basisAttempt, check]);
+  }, [id, doc, checkingData, busy, calculating, approved, review, readOnly, edits, calculation, basisAttempt, check, batches.signature]);
   if (!doc)
     return (
       <section className="sel-page arc-workbench-theme sel-load">
@@ -914,10 +921,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     </section>
   );
   // Keep the active editor (including unsaved fields) intact while pricing saved products.
-  const pendingSelection = !approved && !review && !doc.hasOfficialVersion
-    ? doc.lines.filter(item => item.status === "draft" || item.status === "missing") : [];
+  const pendingSelection = scoped ? doc.lines.filter(item => !batches.chosen.has(item.key))
+    : !approved && !review && !doc.hasOfficialVersion
+      ? doc.lines.filter(item => item.status === "draft" || item.status === "missing" ||
+          (batches.enabled && item.quoteDisposition && item.key !== selectedLine.key)) : [];
   const line = checkingData && pendingSelection.includes(selectedLine)
-    ? doc.lines.find(item => item.status === "confirmed") ?? selectedLine : selectedLine;
+    ? doc.lines.find(item => !pendingSelection.includes(item) && item.status === "confirmed") ?? selectedLine : selectedLine;
   const locked = readOnly || awaitingReview || (line.status === "submitted" && !revising);
   const buffer = locked ? undefined : edits[line.key];
   const savedFields = migrated.get(line.key) ?? buffer?.fields ?? line.fields;
@@ -944,7 +953,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   // In configuration, keep the existing batch save for other fully filled products.
   // In pricing, only rows that have been confirmed can contribute to the subtotal.
   const skipped = pendingSelection.filter(item => {
-    if (checkingData) return true;
+    if (checkingData || item.quoteDisposition) return true;
     if (item.key === line.key) return false;
     const fields = selectionFields(item);
     return quantityIssue(fields) || findIssue(fields) ||
@@ -955,6 +964,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const skippedKeys = new Set(skipped.map(item => item.key));
   const includedLines = doc.lines.filter(item => !skippedKeys.has(item.key));
   const partial = pendingRows.length > 0;
+  const batchPreview = scoped && partial;
+  const savedKeys = doc.draftQuoteOutput?.batchLineKeys;
+  const scopeChanged = scoped && (partial || !!savedKeys) && (!savedKeys ||
+    includedLines.length !== savedKeys.length || includedLines.some((item, i) => savedKeys[i] !== item.key));
+  const nextSelection = skipped.find(item => !item.quoteDisposition && item.status !== "confirmed");
   const calculationLines = includedLines.map(item => ({
     ...item, fields: selectionFields(item)
   }));
@@ -1093,7 +1107,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const freightText = freightEdit ?? (freightCents ? (freightCents / 100).toFixed(2) : "");
   const freightDraft = freightText.trim() ? priceInCents(freightText.trim()) : 0;
   const migrateFreight = !pricingReadOnly && freightCents > 0 && settings?.projectFreightCents === undefined;
-  const sharesMismatch = adjusting && !partial && freightCents !==
+  const sharesMismatch = adjusting && (!partial || scoped) && freightCents !==
     calculationLines.reduce((sum, item) => sum + (savedProductFreight[item.key] ?? 0), 0);
   const pendingFreight = migrateFreight || sharesMismatch || freightDraft !== freightCents;
   const products = calculationLines.filter(item => item.fields.kind !== "accessory");
@@ -1110,7 +1124,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const freightHint = freightDraft === undefined ? "请填写非负金额，最多两位小数。"
     : pricingReadOnly && (approved || settings?.projectFreightCents === undefined) ? "已按当前版本记录计入报价。"
     : !unitCount ? "填写产品数量后自动平摊。"
-    : !freightDraft ? "共 " + unitCount + " " + freightUnit + "，整单填写一次，按数量平摊。"
+    : !freightDraft ? "共 " + unitCount + " " + freightUnit + "，按数量平摊。"
     : "共 " + unitCount + " " + freightUnit + "，每" + freightUnit + (freightDraft % unitCount ? "约 " : " ")
       + formatAmount(freightDraft / unitCount / 100)
       + (products.length && products.length !== calculationLines.length ? "，附件不参与分摊" : "")
@@ -1133,9 +1147,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }));
   const pendingLines = [...rates.values()].filter(row => row.changed);
   const invalidRates = pendingLines.some(row => !row.valid) || pendingDiscounts.some(group => !Number.isFinite(group.draft));
-  const pricingConfirmation = revising ? "「保存折扣和运费」" : partial || doc.directFlow ? "「保存调价」" : "「保存并预览」";
+  const pricingConfirmation = revising ? "「保存折扣和运费」" : (partial && !scoped) || doc.directFlow ? "「保存调价」" : "「保存并预览」";
   const pricingIssue = partEdits ? "请先应用或取消附件临时价。"
-    : pendingLines.length || pendingFreight || pendingDiscounts.length
+    : scopeChanged || pendingLines.length || pendingFreight || pendingDiscounts.length
       ? "请使用" + pricingConfirmation + "确认折扣和项目运费。" : "";
   const merchandiseTotal = currentCalculation && quoteLines
     ? quoteLines.reduce((sum, row) => sum + Math.round((row.amount ?? 0) * 100), 0) / 100
@@ -1384,7 +1398,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const copiedPrices = doc.copiedVersionId && !Object.keys(edits).length && doc.lines.length > 0 &&
     doc.lines.every(item => item.status === "confirmed" &&
       outputPrice(item.key)?.unitPriceCents != null);
-  const pendingPrices = Boolean(pendingLines.length || pendingDiscounts.length || pendingFreight);
+  const pendingPrices = Boolean(scopeChanged || pendingLines.length || pendingDiscounts.length || pendingFreight);
   const checkTotal = (adjusting || pendingPrices) ? previewTotal : approved ? approved.amountCents / 100 : revising ? revisionTotal : review ? (review.totalCents === null ? undefined : review.totalCents / 100) : draftQuoteTotal ?? (copiedPrices ? previewTotal : undefined);
   const costStale = Boolean(currentCalculation && calculationStale || pendingPrices && previewTotal === undefined);
   // Table, detail, margin and submission must all use the same allocated freight
@@ -1395,7 +1409,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const calculationAmount = (value?: number) => typeof value === "number" ? formatAmount(value) : "—";
 
   const generated = doc.draftQuoteGenerated;
-  const matchesGeneratedSheet = !partial && Object.keys(edits).length === 0 && !!generated &&
+  const matchesGeneratedSheet = (!partial || scoped) && !includedLines.some(item => edits[item.key]) && !!generated &&
+    (generated.pendingLines?.length ?? 0) === pendingRows.length &&
     generated.lines.length === salesLines.length &&
     generated.lines.every((line, index) => line.key === salesLines[index].key && line.revision === salesLines[index].revision) &&
     (generated.signature === salesSignature || matchesOutputRates(generated.signature, salesLines, settings) ||
@@ -1403,7 +1418,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const hasCurrentSheet = matchesGeneratedSheet && (generated?.outputRevision ?? 0) === (settings?.revision ?? 0) &&
     !pricingIssue;
   // Opening an unfinished quote still takes the salesperson to the outstanding selection.
-  const resumePricing = copiedPrices || matchesGeneratedSheet ||
+  const resumePricing = copiedPrices || matchesGeneratedSheet || !!(savedKeys && generated && batches.enabled) ||
     (currentCalculation && !calculationStale && !Object.keys(edits).length &&
       doc.lines.every(item => item.status === "confirmed"));
   // A pending edit invalidates only that product. Engineering-only confirmations have no sales price.
@@ -1414,8 +1429,9 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const draftOutputReason = aeOnly ? aeReason : busy || calculating ? "请等待当前操作完成。"
     : check ? "请先核对服务端的保存结果。" : missingSale ? "请先补齐附件销售单价。"
     : basisNeeded ? basisError || "正在读取报价依据，请稍候。"
-    : adjusting && !partial && !pricingIssue && checkTotal == null ? "请核对产品数量和分摊运费。"
-    : partial ? "还有 " + pendingRows.length + " 项产品未完成选型，请完成各项选型后再生成报价单。"
+    : scoped && !salesLines.length ? "请勾选本次报价产品。"
+    : adjusting && (!partial || scoped) && !pricingIssue && checkTotal == null ? "请核对产品数量和分摊运费。"
+    : partial && !scoped ? "还有 " + pendingRows.length + " 项产品未完成选型，请完成各项选型后再生成报价单。"
     : pricingIssue ? pricingIssue
     : matchesGeneratedSheet ? ""
     : !currentCalculation ? "请先完成整单核算，再生成报价单。"
@@ -1433,6 +1449,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const taxCheck = negative ? negative.line.name + " 的税基为负，请核对报价和扣减项。"
     : checkingTax ? "正在核对税费，请稍候。" : "";
   const draftSubmitReason = draftOutputReason || taxCheck ||
+    (batchPreview && skipped.some(row => edits[row.key]) ? "请先暂存剩余产品的修改，再提交本批。" : "") ||
     (hasCurrentSheet ? "" : "请先按当前报价生成报价单。");
 
   const directLabel = doc?.directFlow?.kind === "contract" ? "生成合同" : "生成销售订单";
@@ -1463,7 +1480,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     // Check the live line revisions and prices before using this tab's calculation.
     const verifySignal = AbortSignal.timeout(45000);
     const [checked, current] = await Promise.all([
-      calculateSalesQuote(id, salesLines, undefined, false, verifySignal), getSelection(id, verifySignal),
+      calculateSalesQuote(id, salesLines, batchPreview ? pendingRows : undefined, false, verifySignal), getSelection(id, verifySignal),
     ]);
     if (current.id !== doc.id || current.ownerId !== doc.ownerId || current.review || current.hasOfficialVersion ||
         current.lines.length !== doc.lines.length || current.lines.some((item, index) =>
@@ -1563,7 +1580,18 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       pricing.seriesDiscountFactors = Object.fromEntries(pendingDiscounts.map(group => [group.series, group.draft]));
     }
     if (pendingLines.length) pricing.lineDiscountFactors = Object.fromEntries(pendingLines.map(row => [row.key, row.factor]));
-    if (pendingFreight) pricing.projectFreightCents = freightDraft;
+    if (scoped && (partial || savedKeys)) {
+      pricing.batchLineKeys = includedLines.map(row => row.key);
+      // While splitting, persist a series edit only on participating products.
+      // Keep the original series rates on products still awaiting a quote.
+      if (partial) {
+        delete pricing.seriesDiscountFactors;
+        pricing.lineDiscountFactors = Object.fromEntries([...rates.values()]
+          .filter(rate => !rate.fixed && rate.valid && rate.original !== rate.factor)
+          .map(rate => [rate.key, rate.factor]));
+      }
+    }
+    if (pendingFreight || scopeChanged) pricing.projectFreightCents = freightDraft;
     return pricing;
   }
 
@@ -1646,6 +1674,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   }
   async function submitCalculation(confirm = false, mode?: FinishMode, preview = false) {
     if (busy || calculating || pricingReadOnly || savingSelection.current || postingPricing.current || (confirm && check)) return;
+    if (checkingData && !salesLines.length) { setCalculationError("请先勾选本次报价产品。"); return; }
     if (partEdits) { switchPriceTab("prices"); setCalculationError("请先应用或取消附件临时价。"); return; }
     // Very fast responses can re-enable the button between the two clicks.
     if (!pricingIssue && !Object.keys(edits).length && performance.now() - lastCalculation.current < 600) return;
@@ -1759,7 +1788,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       }
       try { sessionStorage.setItem(salesCalculationKey(id), JSON.stringify(snapshot)); }
       catch { /* Keep the result in the active workspace. */ }
-      if (preview && completed && !partial && checkingData) {
+      if (preview && completed && (!partial || scoped) && checkingData) {
         const saved = completed.selection.draftQuoteOutput;
         const drift = result.lines.some((row, index) => {
           const unit = saved?.edits[row.id]?.unitPriceCents;
@@ -1971,6 +2000,11 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     const affected = many ? picked : [target];
     if (removing && (deleteKeys.size !== affected.length || affected.some(item => !deleteKeys.has(item.key))
       || deleteBlock(affected))) return;
+    if (action.action === "disposition" && doc.lines.some(item =>
+        (item.fields.accessorySource || item.key) === (target.fields.accessorySource || target.key) && edits[item.key])) {
+      setError("请先暂存该产品或关联附件的修改。");
+      return;
+    }
     if (action.action === "copyMany") setCopyingBatch(true);
     setBusy(true);
     setError("");
@@ -1994,6 +2028,13 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           for (const key of deleteKeys) delete kept[key];
           return kept;
         });
+      }
+      if (action.action === "disposition") {
+        batches.reset();
+        setDoc(next);
+        onChanged(next, true);
+        setNotice(action.state === "active" ? "已恢复报价" : action.state === "later" ? "已暂缓报价" : "已取消该项报价，可随时恢复");
+        return;
       }
       if (action.action === "rename") {
         const renamed = next.lines[index];
@@ -2450,6 +2491,10 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   );
   const summary = checkingData && !calculationStale && checkTotal != null ? costReport : undefined;
   const rateLocked = productBusy || !!check || pricingReadOnly;
+  const unpricedSupplies = adjusting ? costReport.rows.map(row => ({
+    key: row.line.id, name: row.line.name, unit: row.line.unit || "台", groups: unpricedSupplyGroups(materialBook.job(row.line.id).material?.data?.supplies),
+  })).filter(row => row.groups.length) : [];
+  const missingSupplyCount = unpricedSupplies.reduce((n, item) => n + item.groups.reduce((sum, g) => sum + g.pending, 0), 0);
   const costIssue = costReport.rows.find(row => row.material?.tax?.negative)
     ?? costReport.rows.find(row => row.material?.supplies?.complete === false)
     ?? costReport.rows.find(row => row.cost == null || row.conflict);
@@ -2474,9 +2519,6 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     </div>}
     {invalidRates && <span role="alert">折扣系数须为 0 到 1 之间的数字。</span>}
     {freightDraft === undefined && <span role="alert">运费须为非负金额，最多两位小数。</span>}
-    {partial && <button type="button" className="qa-text" disabled={rateLocked} onClick={() => {
-      choose(skipped[0].key); openWorkspaceTab("configuration");
-    }}>还有 {skipped.length} 项待选型，当前仅汇总已选型产品 →</button>}
   </div>;
   function editSeries(key: string, value: string) {
     setDiscountEdits(previous => ({ ...previous, [key]: value }));
@@ -2499,23 +2541,32 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
   const changedInputs = pendingDiscounts.length > 0 || pendingLines.length > 0 || freightEdit !== undefined ||
     Object.keys(lineRates).length > 0 || Object.keys(discountEdits).length > 0;
   const adjustmentHeader = adjusting && <AdjustmentHeader format={formatAmount} total={checkTotal} freight={freightDraft}
-    freightText={freightText} freightHint={freightHint} disabled={rateLocked} partial={partial}
+    freightText={freightText} freightHint={freightHint} disabled={rateLocked} partial={partial} batch={batchPreview || !!doc.quoteFamily}
+    scope={scoped && <BatchPicker rows={doc.lines} batch={batches} disabled={rateLocked || partEdits}
+      change={keys => {
+        setMarginLine(undefined); setCalculationError(""); setBasisError(""); setCostTarget(undefined);
+        batches.pick(keys);
+      }} continueAt={key => { choose(key); openWorkspaceTab("configuration"); }} />}
+    history={<BatchHistory doc={doc} />}
     groups={seriesDiscounts.map(group => ({ ...group,
       separate: [...rates.values()].filter(row => row.series === group.series && row.separate).length }))}
     gross={margin(summary?.revenue, summary?.grossCost)} net={margin(summary?.revenue, summary?.cost)}
     problem={missingSale && firstMissing ?
       <button className="qa-text qa-warn" type="button" onClick={() => locatePrice(firstMissing.id)}>
         {awaitingPrice.size} 项待补销售单价 →</button>
+      : missingSupplyCount > 0 && !basisNeeded && !costIssue?.material?.tax?.negative ?
+        <button className="qa-text qa-warn" type="button" disabled={rateLocked} aria-haspopup="dialog"
+          onClick={() => setMissingSuppliesOpen(true)}>辅材待核算 · {missingSupplyCount} 项 →</button>
       : costIssue && !basisNeeded && <button className="qa-text qa-warn" type="button" disabled={rateLocked}
         onClick={event => jumpToCost({ lineId: costIssue.line.id, trigger: event.currentTarget,
           category: costIssue.material?.tax?.negative ? "税费" : costIssue.material?.supplies?.complete === false ? "辅材成本" : undefined })}>
-        {costIssue.material?.tax?.negative ? "税基为负" : costIssue.material?.supplies?.complete === false ? "辅材待核算" : "成本待核算"} →</button>}
+        {costIssue.material?.tax?.negative ? "税基为负" : "成本待核对"} →</button>}
     changed={changedInputs} undo={() => { clearPricingEdits(); setCalculationError(""); }}
     onRate={editSeries} unify={unifySeries} warning={priceWarnings}
     onFreight={value => { setFreightEdit(value); setCalculationError(""); }} />;
   // Opening the selector never confirms its draft. An explicit edit includes
   // just this draft and the saved products required by the quote API.
-  const priceScope = doc.lines.filter(item => item.status === "confirmed" || item.status === "submitted"
+  const priceScope = scoped ? includedLines : doc.lines.filter(item => item.status === "confirmed" || item.status === "submitted"
     || (!checkingData && item.key === line.key) || approved || review);
   const priceKeys = new Set(priceScope.map(row => row.key));
   const unpricedDrafts = doc.lines.filter(item => !priceKeys.has(item.key)).map(({ key, revision }) => ({ key, revision }));
@@ -2699,7 +2750,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           <span>{endOfQueue}</span>
           <button type="button" disabled={productBusy || !!check || pendingNames.current.size > 0 || !!Object.keys(edits).length}
             onClick={() => setDepart(true)}>返回工作台</button>
-          {canAdjust && !partial && doc.lines.every(row => row.status === "confirmed") &&
+          {canAdjust && (batches.enabled || (!partial && doc.lines.every(row => row.status === "confirmed"))) &&
             <button type="button" disabled={productBusy} onClick={() => openWorkspaceTab("pricing")}>进入调价</button>}
         </div>}
         {(revising || (!locked && !approved)) && <div className="sel-save-actions selection-footer">
@@ -2810,6 +2861,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     </section>
   );
   const productActions: ProductActions | undefined = editableProducts ? {
+    disposition: batches.enabled ? (item, state) => void updateProduct({ action: "disposition", key: item.key, state }) : undefined,
     rename: item => openProductEditor(item),
     copyBlock: item => doc.lines.length >= 1000 ? "本报价最多支持 1000 项产品" : copyBlock(item),
     copy: item => void updateProduct({ action: "copy", key: item.key, fields: selectionFields(item) }),
@@ -2850,6 +2902,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
           }} onSave={addProduct} /> : editingTitle ? null : nameEditor(line)}
       </div>}
+      <BatchHistory doc={doc} />
       <QuoteProductList lines={doc.lines} selected={line.key} disabled={productBusy}
         actions={productActions}
         batch={editableProducts && batchKeys ? {
@@ -2920,6 +2973,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
     return <div className={activity ? "quote-receipt-layout" : undefined}>
       <section className="quote-receipt arc-workbench-theme" aria-label={stage + "进度"}>
       <header>
+        <BatchHistory doc={doc} />
         <div><h2 tabIndex={-1} data-stage-focus>{title}</h2>{hint && <p>{hint}</p>}</div>
       </header>
       <dl>
@@ -3180,6 +3234,8 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             if (reviewTrigger.current && !reviewTrigger.current.matches(":disabled")) reviewTrigger.current.focus();
             else productsHeading.current?.focus();
           }}>
+          {batchPreview && <p className="qa-confirm-batch">本批送审 <b>{salesLines.length} 项</b> · {calculationAmount(checkTotal)}
+           　其余 {skipped.length} 项保留在同一询价下</p>}
           <fieldset className="sales-output-nature-options" disabled={busy}>
             <legend>请选择订单性质</legend>
             {(["INTERNAL", "EXTERNAL"] as const).map(nature => <label key={nature}>
@@ -3202,7 +3258,12 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
                 })), reviewNature, direct, generated?.at);
               },
               () => {
-                for (const item of doc.lines) forget(item.key);
+                for (const item of includedLines) forget(item.key);
+                if (batchPreview && skippedKeys.has(key)) {
+                  setKey(includedLines[0].key);
+                  onLine(includedLines[0].key);
+                }
+                batches.reset();
                 setReviewDialog(false);
                 setNotice(direct ? "审核已通过，可以发出报价。" : review ? "已重新提交，等待销售主管审核。" : "已提交，等待销售主管审核。");
               },
@@ -3240,6 +3301,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
           onChanged(next, true);
         }}
         onClose={() => setCostTarget(undefined)} />}
+    {adjusting && missingSuppliesOpen && <MissingSupplyPrices products={unpricedSupplies} close={() => setMissingSuppliesOpen(false)} />}
     {adjusting && <AdjustmentTabs tab={priceTab} onTab={switchPriceTab} visited={pricesVisited}
       prices={pricesButton} costs={{ data: costReport, format: formatAmount, weight: quoteWeight(displayLines, materialView),
         inspect: jumpToCost, progress: row => costProgress(row.id, true), disabled: rateLocked, partial,
@@ -3319,7 +3381,7 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
       <div className={"quote-generate-actions arc-workbench-theme" + (adjusting ? " qa-footer" : "")}>
         {adjusting && <div className="qa-foot-summary" role="status">
           <span>{displayLines.length} 项产品</span>
-          <strong>{partial ? "已选型小计" : "含运费合计"}　{calculationAmount(checkTotal)}</strong>
+          <strong>{batchPreview || doc.quoteFamily ? "本批含运费" : partial ? "已选型小计" : "含运费合计"}　{calculationAmount(checkTotal)}</strong>
           <span>{check ? "保存待核对" : partEdits ? "附件临时价未应用" : missingSale ? "待补销售单价"
             : basisNeeded ? basisError ? "取价失败" : "正在取价" : pendingPrices ? "未保存" : "已保存"}</span>
         </div>}
@@ -3354,23 +3416,26 @@ export function QuoteSelectionScreen({ quote, approved, mountContract, canRevise
             </DialogContent>
           </Dialog>
         </>}
+        {batchPreview && nextSelection && <Button variant="ghost" type="button" size="sm"
+          disabled={productBusy || partEdits} onClick={() => { choose(nextSelection.key); openWorkspaceTab("configuration"); }}>继续选型</Button>}
         <Button className="quote-primary-action" type="button" size="sm" variant="primary"
           aria-busy={calculating || undefined}
-          disabled={busy || calculating || !!check || (basisNeeded && !basisError) ||
+          disabled={busy || calculating || !!check || (scoped && !salesLines.length) || (basisNeeded && !basisError) ||
             (!partEdits && !missingSale && (invalidRates || freightDraft === undefined))}
           onClick={() => {
             if (partEdits) { switchPriceTab("prices"); return; }
             if (basisNeeded && basisError) { setBasisAttempt(n => n + 1); return; }
             if (missingSale && firstMissing) { locatePrice(firstMissing.id); return; }
-            if (pricingIssue || (adjusting && !partial && !readyToPreview && !doc.directFlow && !hasCurrentSheet)) {
-              void submitCalculation(true, undefined, !partial && !doc.directFlow);
-            } else if (partial) {
+            if (pricingIssue || (adjusting && (!partial || scoped) && !readyToPreview && !doc.directFlow && !hasCurrentSheet)) {
+              void submitCalculation(true, undefined, (!partial || scoped) && !doc.directFlow);
+            } else if (partial && !scoped) {
               choose(skipped[0].key); openWorkspaceTab("configuration");
             } else if (doc.directFlow) void finishSelection();
             else if (readyToPreview) onPreview?.();
             else setCalculationError(draftOutputReason || "请先核对报价。");
           }}>{calculating ? "正在核算…" : partEdits ? "查看未应用价格" : basisNeeded ? basisError ? "重新取价" : "正在核算…"
-            : missingSale ? "查看缺价项" : pricingIssue ? partial || doc.directFlow ? "保存调价" : "保存并预览"
+            : missingSale ? "查看缺价项" : batchPreview ? (hasCurrentSheet ? "查看报价单" : "生成报价单") + "（" + salesLines.length + " 项）"
+            : pricingIssue ? partial || doc.directFlow ? "保存调价" : "保存并预览"
             : partial ? "继续选型" : doc.directFlow ? directLabel : hasCurrentSheet ? "查看报价单" : "生成报价单"}</Button>
       </div>
     )}

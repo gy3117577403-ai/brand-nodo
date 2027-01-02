@@ -1,5 +1,5 @@
 /* Draft pricing. Approval sheets and earlier versions keep their own layout. */
-#sales-record :is(.qa-header,.qa-details,.qa-footer), .sel-dialog:is(.qa-summary,.qa-more) {
+#sales-record :is(.qa-header,.qa-details,.qa-footer), .sel-dialog:is(.qa-summary,.qa-more,.qa-batches) {
   --qa-ink: #183847;
   --qa-dim: #465e6b;
   --qa-teal: #006d73;
@@ -56,13 +56,15 @@
 }
 .qa-cluster { flex-wrap: wrap; gap: 8px; color: var(--qa-ink); font-size: 14px; }
 .qa-cluster > :first-child { font-weight: 600; }
-.qa-rate { gap: 6px; }
-.qa-reset-space { width: 26px; }
+.qa-rate { gap: 5px; }
+.qa-rate small:empty { display: none; }
+#sales-record :is(.qa-details,.qa-header) .qa-rate input { text-align: center; padding-inline: 5px; min-width: 0; }
+#sales-record :is(.qa-details,.qa-header) .qa-rate input:hover { border-color: #82b4bc; }
 .qa-rate small { min-width: 3em; color: var(--qa-dim); font: 500 12px/1.5 var(--qa-num); text-align: start; white-space: nowrap; }
 #sales-record :is(.qa-header,.qa-details) :is(.qa-rate input,.qa-freight) {
   display: flex;
   box-sizing: border-box;
-  width: 102px;
+  width: 74px;
   height: 34px;
   min-height: 0;
   border: 1px solid #c5dbe2;
@@ -84,8 +86,8 @@
   border-color: var(--qa-teal); outline: none; box-shadow: 0 0 0 3px #17828d20;
 }
 #sales-record :is(.qa-header,.qa-details) :is(.qa-rate input[aria-invalid=true],.qa-freight:has([aria-invalid=true])) { border-color: var(--qa-negative); }
-#sales-record .qa-details .qa-rate { justify-content: flex-start; min-width: 154px; }
-#sales-record .qa-details .qa-rate input { height: 30px; width: 76px; border-color: var(--qa-edge); }
+#sales-record .qa-details .qa-rate { justify-content: flex-start; min-width: 136px; }
+#sales-record .qa-details .qa-rate input { height: 32px; width: 74px; background: #fbfdfd; border-color: var(--qa-edge); }
 #sales-record .qa-details .qa-rate[data-separate] input { background: var(--qa-soft); color: var(--qa-teal); border-color: #85bfc3; }
 .qa-rate[data-invalid] small { color: var(--qa-negative); }
 .qa-separate { font-size: 12px; color: var(--qa-teal); }
@@ -171,7 +173,6 @@
   .qa-results dd { font-size: 16px; line-height: 24px; white-space: normal; overflow-wrap:anywhere; }
   .qa-results .qa-main dd { font-size: 21px; }
   .qa-controls { gap: 8px 18px; }
-  .qa-note { font-size: 12px; }
 }
 @media (max-width: 1180px) {
   #sales-record .qa-table :is(th,td) { padding-inline: 10px; }
@@ -186,4 +187,35 @@
 }
 @media (prefers-reduced-motion: reduce) {
   #sales-record :is(.qa-header,.qa-details,.qa-footer) * { animation:none; transition:none; }
+}
+
+#sales-record .qa-family, #sales-record .qa-header .qa-range {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; min-height: 32px;
+  padding: 5px 10px; border: 1px solid #badde0; border-radius: 8px; background: #ecf7f7;
+  color: #006b73; font: 600 13px/1.5 var(--quote-serif,"Noto Serif SC",SimSun,serif); cursor: pointer;
+  transition: background-color .16s ease-out, border-color .16s ease-out;
+}
+#sales-record .qa-family { margin: 4px 10px; align-self: start; }
+#sales-record .qa-family:hover, #sales-record .qa-header .qa-range:hover { background: #d8eef0; border-color: #96cbd1; }
+.sel-dialog.arc-workbench-theme.qa-batches {
+  width: min(94vw,610px); max-height: 88dvh; background: linear-gradient(132deg,#f9fdfefc,#fff 63%);
+  border: 1px solid #d3e6eb; box-shadow: 0 16px 65px #153f5224; border-radius: 16px;
+}
+.sel-dialog.arc-workbench-theme.qa-batches.mat-dialog { width: min(94vw,740px); }
+.qa-batch-list { max-height: min(53dvh,510px); overflow: auto; overscroll-behavior: contain; }
+.qa-batch-tools,.qa-batch-row,.qa-batches label,.qa-batch-row button { display: flex; align-items: center; gap: 10px; }
+.qa-batch-tools,.qa-batch-row { justify-content: space-between; padding: 10px; min-height: 46px; }
+.qa-batch-tools { flex-wrap: wrap; }
+.qa-batches input[type=checkbox] { accent-color: var(--qa-teal); width: 16px; height: 16px; flex: none; margin: 0; }
+.qa-batches label { cursor: pointer; }
+.qa-batch-tools input[type=search] { border-radius: 8px; padding: 7px 10px; border: 1px solid var(--qa-edge); min-width: 0; }
+.qa-batch-row { color: var(--qa-ink); text-decoration: none; border-top: 1px solid var(--qa-edge); transition: background-color 140ms; }
+.qa-batch-row > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qa-batch-row[data-check] { background: #eef8f8; }
+.qa-batch-row:is(:hover,:focus-within) { background: #e4f2f4; }
+.qa-batch-row small { display: block; color: var(--qa-dim); font: 500 13px/1.6 var(--qa-num); }
+.qa-batch-row button { border: 0; border-radius: 6px; padding: 6px; background: transparent; color: var(--qa-teal); cursor: pointer; }
+.qa-confirm-batch { padding: 10px 12px; border-radius: 8px; color: #124453; background: #e9f5f6; }
+@media (prefers-reduced-motion: reduce) {
+  #sales-record .qa-family,.qa-batch-row { transition: none; }
 }

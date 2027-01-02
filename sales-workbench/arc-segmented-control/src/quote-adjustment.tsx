@@ -83,16 +83,17 @@ export function RateField({ name, value, disabled, mixed, onChange, onReset, sep
           if (!invalid) event.currentTarget.blur();
         }
       }} />
-    <small>{mixed ? "" : rateHint(factor)}</small>
+    <small>{mixed || factor === 1 ? "" : rateHint(factor)}</small>
     {onReset ? <button className="qa-icon" type="button" title={label} aria-label={name + label}
-      disabled={disabled} onClick={onReset}><RotateCcw size={14} /></button> : <span className="qa-reset-space" aria-hidden />}
+      disabled={disabled} onClick={onReset}><RotateCcw size={14} /></button> : null}
   </div>;
 }
 
 export function AdjustmentHeader({ format, total, freight, freightText, freightHint, gross, net,
-  groups, disabled, partial, problem, changed, undo, onFreight, onRate, unify, warning }: {
+  groups, disabled, partial, batch, scope, history, problem, changed, undo, onFreight, onRate, unify, warning }: {
   format: Money; total?: number; freight?: number; freightText: string; freightHint: string;
   gross: string; net: string; groups: SeriesRate[]; disabled: boolean; partial: boolean;
+  batch?: boolean; scope?: ReactNode; history?: ReactNode;
   problem?: ReactNode; warning?: ReactNode; changed: boolean; undo: () => void;
   onFreight: (value: string) => void; onRate: (group: string, value: string) => void;
   unify: (key: string) => void;
@@ -103,10 +104,10 @@ export function AdjustmentHeader({ format, total, freight, freightText, freightH
   return <section className="qa-header" aria-label="价格调整">
     <div className="qa-results">
       <dl aria-live="polite">
-        <div className="qa-main"><dt>{partial ? "已选型小计" : "报价合计"}<span>（含运费）</span></dt>
+        <div className="qa-main"><dt>{batch ? "本批合计" : partial ? "已选型小计" : "报价合计"}<span>（含运费）</span></dt>
           <dd><Figure>{money(total)}</Figure></dd></div>
         <div><dt>产品金额</dt><dd><Figure>{money(product)}</Figure></dd></div>
-        <div><dt>项目运费</dt><dd><Figure>{money(freight == null ? undefined : freight / 100)}</Figure></dd></div>
+        <div><dt>{batch ? "本批运费" : "项目运费"}</dt><dd><Figure>{money(freight == null ? undefined : freight / 100)}</Figure></dd></div>
         {[["毛利率", gross], ["净利率", net]].map(([label, text]) =>
           <div key={label}><dt>{label}</dt><dd data-loss={text.startsWith("-") || undefined}>
             <Figure>{text}</Figure></dd></div>)}
@@ -114,6 +115,7 @@ export function AdjustmentHeader({ format, total, freight, freightText, freightH
       {problem}
     </div>
     <div className="qa-controls">
+      {history}{scope}
       {groups.map(group => <div className="qa-cluster" key={group.series}>
         <span title={group.count + " 项可调价产品"}>{group.label}折扣</span>
         <RateField name={group.label} value={group.value} mixed={group.mixed && !group.changed}
@@ -127,7 +129,7 @@ export function AdjustmentHeader({ format, total, freight, freightText, freightH
       <div className="qa-cluster qa-shipping" onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) setTip(false);
       }} onKeyDown={event => { if (event.key === "Escape") setTip(false); }}>
-        <label htmlFor="quote-project-freight">项目总运费</label>
+        <label htmlFor="quote-project-freight">{batch ? "本批运费" : "项目总运费"}</label>
         <div className="qa-freight"><span>¥</span>
           <input id="quote-project-freight" inputMode="decimal" value={freightText} placeholder="0.00"
             title={freightHint} disabled={disabled} aria-invalid={freight == null} aria-describedby="qa-freight-hint"
@@ -140,7 +142,6 @@ export function AdjustmentHeader({ format, total, freight, freightText, freightH
           onClick={() => setTip(!tip)}><CircleHelp size={16} /></button>
         <span className="qa-tip" role="tooltip" id="qa-freight-hint" data-open={tip || undefined}>{freightHint}</span>
       </div>
-      <span className="qa-note">仅可折扣项参与折扣，运费按原额分摊</span>
       {changed && <button type="button" className="qa-text qa-undo" disabled={disabled} onClick={undo}
         title="撤销未保存的系列折扣、单品折扣和项目运费"><Undo2 size={14} />撤销调价</button>}
     </div>

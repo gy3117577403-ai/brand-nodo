@@ -34,6 +34,7 @@ export type WorkbenchTask = {
   deskRank?: number;
   deskSubject?: string;
   deskKeywords?: string[];
+  quoteFamily?: { code: string; number: number };
   businessOwner?: string;
   businessOwnerName?: string;
   deskReminder?: boolean;
@@ -845,6 +846,8 @@ function HomeWorkbench({ tasks, examples, summary, cardHost, headingHost, curren
                   <b className="home-todo-number"><SearchHit value={contractCode(task.docCode ?? task.id)} query={query}/></b>
                 </CopyValue> : <span className="home-todo-number">{contractCode(task.docCode ?? task.id)}</span>}
                 {task.version && <span className="home-todo-version tabular">{task.version}</span>}
+                {businessQueue && task.quoteFamily && <span className="home-todo-version tabular"
+                  title={"原询价 " + task.quoteFamily.code}>第{task.quoteFamily.number}批</span>}
                 {(!businessQueue || (!columnConfig.shown.includes("category") && mixedTypes)) &&
                   <span className="home-todo-type" data-type={task.category}>
                     {technical ? (task.activity === "technical-task" ? "任务" : "订单") : task.category}

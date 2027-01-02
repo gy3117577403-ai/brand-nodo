@@ -29,10 +29,17 @@ function quoteDraftStep(quote) {
   const selection = quote?.selection;
   const lines = selection?.lines ?? [];
   const sheet = selection?.draftQuoteGenerated;
-  if (sheet && (!sheet.lines || (sheet.lines.length === lines.length &&
-      sheet.lines.every((item, i) => item.key === lines[i].key && item.revision === lines[i].revision) &&
-      (sheet.outputRevision ?? 0) === (selection.draftQuoteOutput?.revision ?? 0)))) return 2;
-  return lines.length && lines.every(line => line.status === "confirmed") ? 1 : 0;
+  if (sheet) {
+    const keys = new Set(selection.draftQuoteOutput?.batchLineKeys);
+    const issued = keys.size ? lines.filter(line => keys.has(line.key)) : lines;
+    const omitted = keys.size ? lines.filter(line => !keys.has(line.key)) : [];
+    const match = (refs, rows) => refs.length === rows.length && refs.every((ref, index) =>
+      ref.key === rows[index].key && ref.revision === rows[index].revision);
+    if ((!sheet.lines || match(sheet.lines, issued)) && match(sheet.pendingLines ?? [], omitted) &&
+        (sheet.outputRevision ?? 0) === (selection.draftQuoteOutput?.revision ?? 0)) return 2;
+  }
+  const active = lines.filter(line => !line.quoteDisposition);
+  return active.length && active.every(line => line.status === "confirmed") ? 1 : 0;
 }
 
 // Keep the complete identifier for lookups and issued documents.
@@ -557,7 +564,8 @@ function selectionLines(quote) {
 }
 
 function firstOpenLine(lines) {
-  return lines?.find(line => !["confirmed", "submitted"].includes(line.status)) ?? lines?.[0];
+  return lines?.find(line => !line.quoteDisposition && !["confirmed", "submitted"].includes(line.status))
+    ?? lines?.find(line => !line.quoteDisposition) ?? lines?.[0];
 }
 
 function exampleRequestId(code) {
@@ -1410,6 +1418,13 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
     quote.customer = doc.customer;
     quote.subject = doc.subject;
     quote.product = lines[0]?.name ?? "";
+    if (doc.quoteFamily && lines.length) {
+      const oneUnit = lines.every(item => item.unit === lines[0].unit);
+      quote.quantity = oneUnit ? lines.reduce((sum, item) => sum + Number(item.quantity), 0) : null;
+      quote.quantityLabel = oneUnit ? quote.quantity + " " + lines[0].unit : lines.length + " 项明细";
+      const first = lines[0];
+      quote.drawing = first.files[0] ? { file: first.files[0].name, revision: first.revision } : null;
+    }
     if (!lines.length) {
       quote.drawing = null;
       quote.quantity = 0;
@@ -3316,7 +3331,7 @@ function mountSalesWorkbench(recordPage, salesperson, formatAmount, onDraftCreat
           try { localStorage.setItem(selectionSignal, crypto.randomUUID()); }
           catch { /* Other tabs can refresh from the service. */ }
         }
-        if (doc.hasOfficialVersion) void restoreDrafts();
+        if (doc.hasOfficialVersion || (doc.quoteFamily && doc.review?.status === "approval")) void restoreDrafts();
       },
       onLine(key) {
         const nextLine = selectionLines(quote)?.find(item => item.key === key);

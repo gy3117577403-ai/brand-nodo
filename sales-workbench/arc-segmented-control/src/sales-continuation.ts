@@ -85,7 +85,7 @@ export function nextProduct(saved: SelectionDoc, current: string) {
   const index = saved.lines.findIndex(row => row.key === current);
   if (index < 0 || saved.lines[index].status !== "confirmed" || saved.review || saved.hasOfficialVersion) return;
   const rest = [...saved.lines.slice(index + 1), ...saved.lines.slice(0, index)];
-  return rest.find(row => row.status === "draft" && !row.receipt &&
+  return rest.find(row => !row.quoteDisposition && row.status === "draft" && !row.receipt &&
     (!row.engineering || ["done", "superseded"].includes(row.engineering.state)));
 }
 export function completedCount(doc: SelectionDoc) {

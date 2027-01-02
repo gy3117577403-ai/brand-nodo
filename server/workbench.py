@@ -36,6 +36,7 @@ import customer_desk
 import customer_templates
 import customer_recycle
 import quote_customers
+import quote_batches
 import quote_order_reuse
 import customer_preflight
 import engineering_cabinet
@@ -353,10 +354,14 @@ def documents(db, qid):
     }
     # The project total survives adding, removing or resizing products. Only snapshots freeze shares.
     output = doc.get("draftQuoteOutput", {})
+    if doc.get("quoteFamily"):
+        doc["relatedQuotes"] = quote_batches.related(db, quote, doc["quoteFamily"])
+    batch_keys = set(output.get("batchLineKeys", ()))
     if "projectFreightCents" in output:
-        output["productFreightCents"] = quote_flow.allocate_project_freight(output["projectFreightCents"], lines)
+        freight_lines = [item for item in lines if item["key"] in batch_keys] if batch_keys else lines
+        output["productFreightCents"] = quote_flow.allocate_project_freight(output["projectFreightCents"], freight_lines)
     generated = doc.get("draftQuoteGenerated")
-    if generated and generated.get("lines") != [{"key": item["key"], "revision": item["revision"]} for item in lines]:
+    if generated and not quote_batches.valid_generation(generated, lines, output):
         doc.pop("draftQuoteGenerated")
     doc["ownerId"] = quote["owner"]
     doc.pop("priceRevisionDraft", None)
@@ -1684,6 +1689,10 @@ def submit_sales_review(db, qid, data):
     quote_customers.guard_submission(db, COMPANY, doc)
     need(not doc.get("review") and not doc["hasOfficialVersion"],
          "当前报价已进入审核或已有批准版本。", 409)
+    need(doc["ownerId"] == db.owner, "只能提交本人负责的报价。", 403)
+    if quote_batches.split_for_review(db, quote, doc, data, issue_quote_code, now()):
+        quote = record(db, qid)
+        doc = documents(db, qid)
     settings = doc.get("draftQuoteOutput", {})
     need(type(data.get("outputRevision")) is int and settings.get("revision", 0) == data["outputRevision"],
          "报价单已更新，请重新核对后提交。", 409)
@@ -1773,7 +1782,7 @@ def save_confirmed_configurations(db, doc, checked, at):
 
 
 def sales_calculation_scope(doc, data):
-    """Partial pricing never changes the set of lines required for issue or review."""
+    """Verify the full excluded complement, including the revisions of untouched lines."""
     pending = data.get("pendingLines", [])
     if not pending:
         return doc
@@ -1781,7 +1790,8 @@ def sales_calculation_scope(doc, data):
     need(isinstance(pending, list) and all(isinstance(row, dict) for row in pending), "待选型明细格式无效。")
     keys = {uid(row.get("key")) for row in pending}
     expected = [{"key": line["key"], "revision": line["revision"]} for line in doc["lines"]
-                if line["key"] in keys and line["status"] in ("draft", "missing")]
+                if line["key"] in keys and (line["status"] in ("draft", "missing")
+                    or (quote_batches.editable(doc) and line["status"] == "confirmed"))]
     need(pending == expected, "待选型明细已变化，请刷新后重新计算。", 409)
     return {**doc, "lines": [line for line in doc["lines"] if line["key"] not in keys]}
 
@@ -1807,6 +1817,9 @@ def confirm_sales_calculation(db, qid, data):
     save_confirmed_configurations(db, doc, checked, now())
     # Clearing an old manual price may advance the output in this same transaction.
     current = json.loads(record(db, qid)["header"]).get("draftQuoteOutput", {}).get("revision", 0)
+    if "batchLineKeys" in pricing_update:
+        need(pricing_update["batchLineKeys"] == [line["key"] for line, _ in checked],
+             "本次报价范围与核算明细不一致。", 409)
     selection = save_quote_pricing(db, qid, {**pricing_update, "revision": current})
     pricing = selection.get("draftQuoteOutput", {})
     for line, item in checked:
@@ -1821,6 +1834,11 @@ def mark_quote_generated(db, qid, data):
     doc = documents(db, qid)
     quote_customers.guard_submission(db, COMPANY, doc)
     need(not doc.get("review") and not doc["hasOfficialVersion"], "当前报价已进入审核。", 409)
+    need(doc["ownerId"] == db.owner, "只能生成本人负责的报价。", 403)
+    complete = doc
+    doc = quote_batches.scope_for_preview(complete)
+    pending = quote_batches.pending(complete, doc["lines"])
+    need(data.get("pendingLines", []) == pending, "本次报价范围已变化，请核对产品。", 409)
     for line in doc["lines"]:
         quote_bom.guard_price(line["fields"])
         if line["fields"].get("kind") != "accessory":
@@ -1845,6 +1863,8 @@ def mark_quote_generated(db, qid, data):
     header = json.loads(record(db, qid)["header"])
     header["draftQuoteGenerated"] = {"at": at, "signature": signature, "lines": revisions,
                                      "outputRevision": header.get("draftQuoteOutput", {}).get("revision", 0)}
+    if pending:
+        header["draftQuoteGenerated"]["pendingLines"] = pending
     db.execute("UPDATE quotes SET header=? WHERE id=?", (encoded(header), qid))
     return documents(db, qid)
 
@@ -1981,7 +2001,7 @@ def invalidate_generated_sheet(db, qid, removed=()):
         freight["version"] += 1
     output = header.get("draftQuoteOutput")
     if output and removed:
-        changed = False
+        changed = output.pop("batchLineKeys", None) is not None
         for field in ("edits", "productFreightCents", "productDiscountFactors"):
             values = output.get(field, {})
             for key in removed:
@@ -2171,6 +2191,9 @@ def change_product(db, qid, data):
         need(key in keys, "这张报价中没有该产品。", 404)
         selected = {key: data}
     removed = set()
+    if action == "disposition":
+        quote_batches.set_disposition(db, doc, key, data.get("state"), now())
+        return documents(db, qid)
     if action in ("copy", "copyMany"):
         keys = copy_products(db, qid, lines, selected)
     elif action in ("delete", "deleteMany"):
@@ -3079,6 +3102,20 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
     need(type(data.get("revision")) is int and data["revision"] == previous["revision"],
          "报价单已被更新，请刷新后再保存报价设置。", 409)
     pricing = dict(previous)
+    if "batchLineKeys" in data:
+        need(not legacy and quote_batches.editable(doc), "该单据不能分批调价。", 409)
+        chosen = quote_batches.check_scope(doc, data["batchLineKeys"])
+        if len(chosen) < len(doc["lines"]):
+            need("projectFreightCents" in data or "projectFreightCents" in previous,
+                 "请按本批填写运费。", 409)
+            pricing["batchLineKeys"] = data["batchLineKeys"]
+        else:
+            pricing.pop("batchLineKeys", None)
+    scoped = set(pricing.get("batchLineKeys", ()))
+    if scoped:
+        need(not legacy and not data.get("seriesDiscountFactors") and
+             isinstance(data.get("lineDiscountFactors", {}), dict) and
+             set(data.get("lineDiscountFactors", {})) <= scoped, "请仅保存本批产品的折扣。", 409)
     discount_changes = {}
     if "projectFreightCents" in previous:
         need(not legacy and not {"productFreightCents", "replaceLegacyFreight"} & data.keys(),
@@ -3093,7 +3130,7 @@ def save_quote_pricing(db, qid, data, *, legacy=False):
             need(not {"productFreightCents", "freightCents", "replaceLegacyFreight"} & data.keys(),
                  "项目运费不能与其他运费同时填写。")
             cents = quote_flow.checked_freight_cents(data["projectFreightCents"])
-            need(not cents or quote_flow.allocate_project_freight(cents, doc["lines"]), "请先填写产品数量。")
+            need(not cents or quote_flow.allocate_project_freight(cents, [row for row in doc["lines"] if not scoped or row["key"] in scoped]), "请先填写产品数量。")
             pricing.pop("freightCents", None)
             pricing.pop("productFreightCents", None)
             pricing["projectFreightCents"] = cents
@@ -3217,6 +3254,8 @@ def save_quote_output(db, qid, data, *, revision_sheet=False):
         need(not doc["hasOfficialVersion"],
              "报价已有批准版本，请重新打开。", 409)
         existing = header.get("draftQuoteOutput", {})
+        if existing.get("batchLineKeys"):
+            doc = quote_batches.scope_for_preview(doc)
     else:
         version_id = uid(version_id)
         need(db.execute("SELECT 1 FROM quote_versions WHERE id=? AND quote_id=?", (version_id, qid)).fetchone(),
@@ -3284,7 +3323,9 @@ def save_quote_output(db, qid, data, *, revision_sheet=False):
     if source is None:
         updated["orderNature"] = nature
     if discounts:
-        apply_output_discounts(updated, doc["lines"], discounts)
+        # Preserve effective series rates for unquoted siblings too.
+        lines_to_price = documents(db, qid)["lines"] if existing.get("batchLineKeys") else doc["lines"]
+        apply_output_discounts(updated, lines_to_price, discounts)
     if "projectFreightCents" in data:
         cents = quote_flow.checked_freight_cents(data["projectFreightCents"])
         need(not cents or quote_flow.allocate_project_freight(cents, doc["lines"]), "请先填写产品数量。")
@@ -4060,6 +4101,7 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("BEGIN")
                     result = (quote_flow.get_version(db, COMPANY, read_owner, parts[0]) if parts
                               else quote_flow.versions(db, COMPANY, read_owner))
+                    quote_batches.add_navigation(db, COMPANY, [result] if parts else result, details=bool(parts))
                     if parts:
                         state = price_revision_state(db, result)
                         if state:
@@ -4086,6 +4128,8 @@ class Handler(BaseHTTPRequestHandler):
                         result = apply(db, COMPANY, self.owner, parts[0], data, desk=desk)
                     else:
                         result = apply(db, COMPANY, self.owner, parts[0], data)
+                    if parts[1] in ("dispatch", "followups"):
+                        quote_batches.add_navigation(db, COMPANY, [result], details=True)
                     if self.principal:
                         action = {"dispatch": "登记发出", "followups": "报价跟进",
                                   "contract": "生成合同", "order": "报价转单", "reprice": "修订报价"}[parts[1]]

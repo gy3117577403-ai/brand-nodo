@@ -123,7 +123,7 @@ export function matchesDesk(task: Task, owner: string, state: Preferences, query
   if (state.warnings && !task.alert?.bucket) return false;
   if (!query.trim()) return true;
   const related = task.relatedFields;
-  const data = [task.docCode || task.id, contractCode(task.docCode || task.id), task.version, task.customer,
+  const data = [task.quoteFamily?.code, task.docCode || task.id, contractCode(task.docCode || task.id), task.version, task.customer,
     task.project, task.deskSubject, task.lineName, task.drawingName, ...(task.productNames || []), related?.quoteNumber,
     related?.contractNumber, related?.customerContractNumber, related?.orderNumber,
     ...(task.deskLines?.flatMap(item => [item.name, item.series, item.model, ...item.drawings]) || []), ...(task.deskKeywords || [])];

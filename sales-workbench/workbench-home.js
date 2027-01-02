@@ -111,6 +111,7 @@ function getQuoteTask(quote, currentOwner) {
   };
   return {
     id: quote.id, version: quote.version,
+    quoteFamily: quote.selection?.quoteFamily ?? quote.approved?.quoteFamily,
     title: [quote.subject || quote.customer, documentType + quoteAction].filter(Boolean).join(" · "),
     context: [quote.customer, quote.subject].filter(Boolean).join(" · "),
     requestId: quoteUrl.searchParams.get("rid"),
@@ -190,6 +191,7 @@ function technicalCostingTodo(request, label, currentOwner, accountName, task) {
 }
 
 function salesLineStageLabel(line) {
+  if (line.quoteDisposition) return line.quoteDisposition === "later" ? "暂不报价" : "已取消报价";
   return { missing: "待补件", confirmed: "已选型", submitted: "待核算" }[line.status] || "待选型";
 }
 
@@ -247,7 +249,7 @@ function salesDeskLines(quote, ownerView = false) {
     const files = Array.isArray(line.files) ? line.files.filter(file => typeof file?.name === "string" && file.name) : [];
     const basic = { name: line.name?.trim() || "", drawings: files.map(file => file.name),
       state: salesLineStageLabel(line), confirmed: line.status === "confirmed" };
-    if (!ownerView) return basic;
+    if (!ownerView || line.quoteDisposition) return basic;
     const f = line.fields ?? line.selectionFields ?? {};
     const engineering = line.engineering?.inputRevision === line.revision ? line.engineering : undefined;
     const change = engineering?.state === "working" && engineering.change?.state === "pending";
@@ -295,7 +297,11 @@ function quoteLineTasks(quote, currentOwner) {
     ...getQuoteTask(quote, currentOwner), id: quote.intake.requestId, docCode: quote.id, quoteId: quote.id,
     requestId: quote.intake.requestId, next: "在产品列表中添加产品并填写名称。", href: salesRecordUrl(quote).href
   }];
-  const pending = lines.filter(line => line.status !== "confirmed").map(line => {
+  if (!changes.length && lines.every(line => line.quoteDisposition)) {
+    return [{ ...getQuoteTask(quote, currentOwner), label: lines.some(line => line.quoteDisposition === "later")
+      ? "暂不报价" : "已取消报价", next: "可在产品菜单恢复报价。", tone: "blue" }];
+  }
+  const pending = lines.filter(line => !line.quoteDisposition && line.status !== "confirmed").map(line => {
     const stage = line.status === "submitted" ? "costing" : "selection";
     const task = getQuoteTask({ ...quote, stage, subject:line.name, updated:line.updated ?? quote.updated },currentOwner);
     const label = salesLineStageLabel(line);
@@ -716,6 +722,7 @@ function salesFollowups(sentQuotes, orders, currentOwner, now, versionLines) {
     const alert = highestTodoAlert(todoAlert(deadlineAt, now),
       salesAgeAlert("sent", approved?.dispatch?.occurredAt ?? quote.issuedAt, now));
     return [{
+      quoteFamily: approved?.quoteFamily,
       id: "followup:" + versionId, docCode: quote.id, version: quote.version, requestId: quote.requestId,
       title: quote.subject + " · " + label, context: quote.customer + " · " + quote.subject, customer: quote.customer,
       category: "报价", activity: "followup", module: "销售报价", salesRecord: true,
@@ -1165,7 +1172,9 @@ function getHomeWorkbenchTasks({
         !quote.teamRead && !quote.isExample && !quote.previewRecord && !quote.versionId && !quote.approved &&
         !quote.selection?.hasOfficialVersion && !quote.selection?.review && !quote.selection?.directFlow &&
         ["selection", "costing"].includes(quote.stage) && !legacyAEQuote(quote);
-      const deskLines = salesDeskLines(quote, ownerView);
+      const scope = new Set(quote.selection?.draftQuoteGenerated?.lines?.map(item => item.key));
+      const deskLines = salesDeskLines(quote, ownerView)?.filter((_, i) => !scope.size ||
+        !quote.selection?.draftQuoteGenerated?.pendingLines || scope.has(quote.selection.lines[i].key));
       const deskCreated = quote.intake?.createdAt ?? quote.selection?.createdAt;
       return [...studioFollowUps(quote, currentOwner),
         ...quoteLineTasks(quote, currentOwner).map(task => ({

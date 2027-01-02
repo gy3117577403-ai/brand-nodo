@@ -1,6 +1,6 @@
 import { useRef, type Ref } from "react";
 import * as Dropdown from "@radix-ui/react-dropdown-menu";
-import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronRight, Copy,
+import { CirclePause, CirclePlay, CircleMinus, ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronRight, Copy,
   Box, Download, FilePlus2, FileUp, Ellipsis, Pencil, Plus, Puzzle, Trash2, type LucideIcon } from "lucide-react";
 import Button from "./arc/button/button";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
@@ -10,6 +10,7 @@ import { TimedLoad } from "./quote-cost-progress";
 import "./quote-product-menu.css";
 
 export type ProductActions = {
+  disposition?: (item: SelectionLine, state: "later" | "cancelled" | "active") => void;
   rename: (item: SelectionLine) => void;
   copy: (item: SelectionLine) => void;
   supplement: (item: SelectionLine, button: HTMLButtonElement) => void;
@@ -95,6 +96,11 @@ function ProductCommands({ item, index, count, disabled, actions, move, open }: 
   }
   return <>
     {command("重命名", Pencil, () => open(() => actions.rename(item)))}
+    {actions.disposition && !item.engineering && <>
+      {item.quoteDisposition ? command("恢复报价", CirclePlay, () => actions.disposition?.(item, "active"))
+        : command("暂不报价", CirclePause, () => actions.disposition?.(item, "later"))}
+      {item.quoteDisposition !== "cancelled" && command("取消该项报价", CircleMinus, () => actions.disposition?.(item, "cancelled"))}
+    </>}
     {command("复制产品", Copy, () => actions.copy(item), actions.copyBlock(item))}
     {separator()}
     {command("上移", ArrowUp, () => move(index - 1), index === 0 ? "已在首位" : "")}
